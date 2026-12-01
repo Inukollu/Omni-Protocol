@@ -1787,7 +1787,7 @@ export type TeamBreakCommand =
   | { type: "set-break-policy"; policy: "approval-required" | "automatically-approved" | "requests-suspended" }
   /** Prompts the member to take a break. `reasonId` selects a published `BreakReason.id`, required when reasons are published; `reason` is the lead's words. The member answers it. */
   | { type: "prompt-break"; memberId: UserId; reasonId?: string; reason?: string; durationSeconds?: DurationSeconds }
-  /** Withdraws the member's ask, standing or declined. */
+  /** Withdraws the member's prompt, standing or declined. */
   | { type: "withdraw-prompt"; memberId: UserId }
   /** Stops this provider giving the member work. `reason` is shown to them. Without `durationSeconds` it stands until lifted. */
   | { type: "ban"; memberId: UserId; reason?: string; durationSeconds?: DurationSeconds }
