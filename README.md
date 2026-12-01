@@ -19,6 +19,7 @@ system.
 | `src/testing.ts` | The test an adapter runs against its own test state. |
 | `tests/` | One test file per source module, plus the guards over the guide and the repository's own text. |
 | `GLOSSARY.md` | **The words.** Every term in plain language, with what the larger contact-centre platforms call it. |
+| `docs/features.md` | **The features.** Every capability the protocol carries, where it lives, and the other names it goes by. |
 | `CALL_FLOW.md`, `CHAT_FLOW.md`, `EMAIL_FLOW.md` | **The flows.** How a task moves on each channel, from the offer to its end, as diagrams. |
 
 ## Entry points
