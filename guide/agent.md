@@ -167,6 +167,7 @@ time. Runtime conformance checks also require the task channel to match its prov
 | `completionMode` | `agent-command` waits for the channel's `complete` command; `provider-automatic` completes without one, and takes the agent's `complete` as finishing early. A required outcome binds the agent's `complete` under either mode. |
 | `wrapAllowance` | Fixed time allowed to complete the task after primary interaction ends. For real-time audio, it begins after `task-audio-ended`. Required under `provider-automatic`, where the provider acts on it. Optional under `agent-command`: omitted says the provider imposes no deadline, and Omni counts nothing down; stated, it is the expected wrap, shown and never acted on. `0` under `provider-automatic` is no wrap at all, so such a task publishes no `outcomes` (`task.outcomes.wrapAllowance`). |
 | `wrapEndsInSeconds` | In `completing`, wherever `wrapAllowance` is stated: how much of the wrap is left, in whole seconds from this publication, restated on every publication that carries it (`task.completing.wrapEndsInSeconds`, `.required`, `.unexpected`). A reloaded agent computer and a lead's screen count down the same number. See **Completion timing**. |
+| `externalClosure` | In `completing` only: another system will close this task, so the agent is not offered Complete. `system` is its name as agents know it. See **Closed by another system**. |
 | `attributes` | Optional ordered, typed `TaskAttribute` entries with keys unique within the task. Each contact or timestamp is a separate array item; new attribute shapes require new union members. |
 | `history` | The call record: `steps` — the ordered interaction history of this open task, one entry per occurrence, oldest first — and what they add up to before this agent, `interactionSeconds`, `holdSeconds`, `queueSeconds`, `transfers`, each present when the provider knows it. Live task data restated with the task, not a permanent archive. See **Interaction history**. |
 | `onCall` | Voice only. Who is on the call, or being brought onto it, as the provider states it, replaced whole with the task: `party` is the customer -- carrying a `stage` while being dialled again on the same task, a connect-back with the agent application's `dialId` or a platform's callback without, ringing from the moment the dial is placed and joined on its answered outcome --, `agent` a person by user id -- marked `coaching: true` while a lead coaches the agent, heard by the agent alone --, `added` somebody a dial is bringing in, listed from the moment the dial is placed -- with the `contactId` of the contact dialled, a typed number's included, the `dialId` where an agent application placed it, the `stage` reached (`ringing` until answered, `joined` after), and `held: true` on anyone joined and parked. `label` names a destination -- a person, a queue -- not a phrase; the agent application supplies the verb. Present when the provider knows the room, absent when it does not. See **Every dial has an outcome** in `guide/voice.md`. |
@@ -337,6 +338,32 @@ Here the customer has hung up, `task-audio-ended` has been sent on time, the tas
 and the agent takes as long as the work needs. Moving the task to `completing` late to avoid a
 deadline is not an alternative on an audio channel: the clock starts at a real event, and delaying
 that event would falsify the phase and everything timed from it.
+
+#### Closed by another system
+
+Some queues leave the close to another system, such as the customer's CRM: when that system has
+finished with the call, the provider closes the task for it, with any outcome it sent. The agent is
+not asked. The task says so in wrap-up as `externalClosure` (`task.externalClosure.phase`):
+
+```ts
+const closedByTheCrm = {
+  externalClosure: { system: "the CRM" },
+} satisfies Pick<Task<"voice">, "externalClosure">;
+```
+
+While it stands:
+
+- **The agent sees no Complete, and is told why.** The agent application shows "Waiting for the CRM
+  to close this call", with `system` as agents know it. Without a name it shows "Waiting for another
+  system to close this call". The name is never empty (`task.externalClosure.system`), and the field
+  carries nothing else (`task.externalClosure.field`).
+- **A `complete` is refused before it is sent** (`command.complete.externalClosure`). One that
+  raced the field answers `failed` with `omni.closing-externally`.
+- **The provider ends it.** When the other system closes the call, the task ends `completed` with
+  `by: "provider"`. If that system does not answer in time, the provider either closes the task
+  itself, also `by: "provider"`, or removes `externalClosure`, and the agent is offered Complete
+  again. How long it waits, and which of the two it does, are the provider's own: the agent
+  application counts nothing down and decides nothing.
 
 ### History
 
@@ -1078,7 +1105,7 @@ is authorized by what the provider declared, or by the phase it is issued in:
 | `remove-from-call` | The `addToCall` capability, and somebody else on the call: a remove that would leave the agent alone is `end-call`, and a provider answers it `failed`. |
 | `decline` | The `decline` capability on any channel, **and** Omni local policy permitting it. One word for refusing an offer, whatever the channel. |
 | `dial` | The `preview` phase. A record put in front of an agent is there to be called, so the phase is the gate and there is no capability. It is a dial, with a `dialId` and a `dial-outcome`. |
-| `complete` | A wrap to cut short: any task but a `provider-automatic` one with `wrapAllowance: 0`, under either completion mode (`command.complete.wrapAllowance`). The `outcomes` capability decides whether a code travels with the command, never whether the command exists — a task Omni cannot complete never ends. What travels is what the capability published: a code from its list where it has one (`command.complete.outcome.unknown`), a code at all where it requires one (`.outcome.required`), notes as it said (`.notes.required`, `.notes.unexpected`), and neither where the task declares no outcomes (`.outcome.unexpected`). |
+| `complete` | A wrap to cut short: any task but a `provider-automatic` one with `wrapAllowance: 0`, under either completion mode (`command.complete.wrapAllowance`), and none that another system is closing (`command.complete.externalClosure`). The `outcomes` capability decides whether a code travels with the command, never whether the command exists — a task Omni cannot complete never ends. What travels is what the capability published: a code from its list where it has one (`command.complete.outcome.unknown`), a code at all where it requires one (`.outcome.required`), notes as it said (`.notes.required`, `.notes.unexpected`), and neither where the task declares no outcomes (`.outcome.unexpected`). |
 | `connect-back` | The `connectBack` capability **and** the `completing` phase. It exists to reach the party again after the call, so it has no meaning while the call is up. |
 | `schedule` | The `schedule` capability, on any channel, in `in-progress`, `paused` or `completing`: a follow-up is promised on the call and written up in wrap alike. The manifest declares `calendar` for it to land on. |
 | `lead-assist` with `action: "request"` or `"cancel"` | The `leadAssist` capability. `cancel` needs a request standing -- `Task.leadAssist` with `stage: "requested"`. |
@@ -1165,6 +1192,7 @@ react rather than only display the message:
 | `omni.on-hold` | Refused because the caller is on hold: the agent application's own Mute begun on a `paused` task, or `end-call` there. The agent application says resume first. The test expects this code on both (`test.recordStep.held`, `test.command.held`). |
 | `omni.banned` | The agent is banned on this provider: a dial, a break request, a prompt accepted, or an offer that raced the ban. Also a lead lifting a ban the platform placed, which the platform lifts. See **Bans** in `guide/breaks.md`. |
 | `omni.tools-not-ready` | The agent's tools are not ready for this provider's work: a dial, or an offer that raced it. See **Tools not ready** in `guide/breaks.md`. |
+| `omni.closing-externally` | The agent pressed Complete on a task another system is closing. See **Closed by another system**. |
 | `omni.prompt-gone` | The agent answered a prompt that no longer stands: answered already, withdrawn, or overtaken by a break of their own. See **A lead prompts a break** in `guide/breaks.md`. |
 
 They are published as `OMNI_FAILURE_CODES`.

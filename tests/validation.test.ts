@@ -2552,6 +2552,9 @@ describe("validateTaskCommand", () => {
     // Under agent-command the allowance is the expected wrap: the task waits for complete however long it takes.
     expect(cmd({ type: "complete" }, task({ completionMode: "agent-command", wrapAllowance: 0 }))).toEqual([]);
     expect(cmd({ type: "complete" }, task({ completionMode: "agent-command", wrapAllowance: 10 }))).toEqual([]);
+    // Another system is closing it: the agent is not offered Complete.
+    expect(cmd({ type: "complete" }, task({ phase: "completing", externalClosure: { system: "the CRM" } }))).toEqual(["command.complete.externalClosure"]);
+    expect(cmd({ type: "complete" }, task({ phase: "completing", externalClosure: {} }))).toEqual(["command.complete.externalClosure"]);
   });
 
   it("lets a remove take one person off a call with somebody else still on it, never the last", () => {
@@ -3040,6 +3043,18 @@ describe("every screen counts a call from the provider's answer", () => {
     const lead = { capabilities: { lead: EVERY_LEAD_CAPABILITY }, leadFeatures: true };
     expect(rules(validateSnapshot(snapshot({ team: { members: [member] } }), manifest(), "snapshot", lead))).toEqual(["manifest.timeCheck.required"]);
     expect(rules(validateSnapshot(snapshot({ team: { members: [member] }, providerTime: at }), timed(), "snapshot", lead))).toEqual([]);
+  });
+
+  it("lets another system close a task in wrap-up, named as agents know it or not at all", () => {
+    const wrap = (over: Record<string, unknown>) =>
+      check({ phase: "completing", audio: "ended", onCall: [], completionMode: "agent-command", ...over });
+    expect(wrap({ externalClosure: { system: "the CRM" } })).toEqual([]);
+    expect(wrap({ externalClosure: {} })).toEqual([]);
+    expect(wrap({ externalClosure: { system: "" } })).toEqual(["task.externalClosure.system"]);
+    expect(wrap({ externalClosure: { system: "the CRM", inSeconds: 60 } })).toEqual(["task.externalClosure.field"]);
+    expect(wrap({ externalClosure: "the CRM" })).toEqual(["task.externalClosure.shape"]);
+    // Before the call ends there is nothing for another system to close.
+    expect(check({ phase: "in-progress", externalClosure: {} })).toEqual(["task.externalClosure.phase"]);
   });
 
   it("says how far over the expected wrap a task is, once none is left", () => {

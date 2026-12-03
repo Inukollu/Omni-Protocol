@@ -703,6 +703,10 @@ type TaskPhase =
 
 type CompletionMode = "agent-command" | "provider-automatic";
 
+type ExternalClosure = {
+  system?: string;
+};
+
 type TaskAttributeBase = {
   key: string;
   label?: string;
@@ -811,6 +815,7 @@ type Task<C extends Channel = Channel> = {
   atDeadline?: PreviewDeadline;
   wrapEndsInSeconds?: DurationSeconds;
   wrapOverSeconds?: DurationSeconds;
+  externalClosure?: ExternalClosure;
   reference?: string;
   attributes?: TaskAttribute[];
   history?: TaskHistory;
@@ -1436,6 +1441,7 @@ const OMNI_FAILURE_CODES = [
   "omni.banned",
   "omni.tools-not-ready",
   "omni.prompt-gone",
+  "omni.closing-externally",
 ] as const;
 type OmniFailureCode = (typeof OMNI_FAILURE_CODES)[number];
 ```
