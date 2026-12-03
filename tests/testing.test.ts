@@ -1152,11 +1152,11 @@ describe("testAdapter", () => {
     // The rich task carries browsers, history, an outcome policy, add-to-call destinations and a
     // custom control, but no attributes and nobody on the call, no lead asked for, and nobody assisted.
     const rich = await run({});
-    expect(state(rich)).toEqual(["task.attributes", "task.onCall", "task.leadAssist", "task.takenOver", "task.acceptance", "task.locked", "break.reasons", "break.pendingPrompt", "ban", "ban.signIn", "toolsNotReady", "team.members", "team.request", "team.tasks", "team.listening", "team.shift", "team.phone", "team.nextCall", "team.linedUp", "team.pendingPrompt", "team.ban", "team.toolsNotReady", "phone", "nextCall", "linedUp", "labels", "team.policies"]);
+    expect(state(rich)).toEqual(["task.attributes", "task.onCall", "task.leadAssist", "task.takenOver", "task.externalClosure", "task.acceptance", "task.locked", "break.reasons", "break.pendingPrompt", "ban", "ban.signIn", "toolsNotReady", "team.members", "team.request", "team.tasks", "team.listening", "team.shift", "team.phone", "team.nextCall", "team.linedUp", "team.pendingPrompt", "team.ban", "team.toolsNotReady", "phone", "nextCall", "linedUp", "labels", "team.policies"]);
     expect(events(rich)).toEqual(everyEvent);
     const bare = await run({ manifest: plainManifest, snapshot: minimalSnapshot });
     expect(state(bare)).toEqual([
-      "tasks", "task.browsers", "task.attributes", "task.history", "task.onCall", "task.leadAssist", "task.takenOver",
+      "tasks", "task.browsers", "task.attributes", "task.history", "task.onCall", "task.leadAssist", "task.takenOver", "task.externalClosure",
       "task.audio", "task.acceptance", "task.outcomes", "task.destinations", "task.custom", "task.locked", "break.reasons", "break.pendingPrompt", "ban", "ban.signIn", "toolsNotReady", "team.members", "team.request", "team.tasks", "team.listening", "team.shift", "team.phone", "team.nextCall", "team.linedUp", "team.pendingPrompt", "team.ban", "team.toolsNotReady",
       "shift", "phone", "nextCall", "linedUp", "labels", "contacts", "calendar", "team.policies",
     ]);
@@ -1168,9 +1168,9 @@ describe("testAdapter", () => {
     } satisfies Snapshot<"voice">;
     const asking = teamEvent("evt-team", { type: "team-updated", team: { members: [{ id: "A-2", availability: "on-task", request: { assignmentId: "alloc-42", since: "2026-08-21T09:04:00Z" } }] } });
     expect(state(await run({ capabilities: { lead: EVERY_LEAD_CAPABILITY }, snapshot: reached, emitOnLeadFeatures: listener => listener(asking) })))
-      .toEqual(["task.attributes", "task.onCall", "task.leadAssist", "task.takenOver", "task.acceptance", "task.locked", "ban", "ban.signIn", "toolsNotReady", "team.tasks", "team.listening", "team.shift", "team.phone", "team.nextCall", "team.linedUp", "team.pendingPrompt", "team.ban", "team.toolsNotReady", "phone", "nextCall", "linedUp", "labels", "team.policies"]);
+      .toEqual(["task.attributes", "task.onCall", "task.leadAssist", "task.takenOver", "task.externalClosure", "task.acceptance", "task.locked", "ban", "ban.signIn", "toolsNotReady", "team.tasks", "team.listening", "team.shift", "team.phone", "team.nextCall", "team.linedUp", "team.pendingPrompt", "team.ban", "team.toolsNotReady", "phone", "nextCall", "linedUp", "labels", "team.policies"]);
     const withTeam = await run({ capabilities: { lead: EVERY_LEAD_CAPABILITY } });
-    expect(state(withTeam)).toEqual(["task.attributes", "task.onCall", "task.leadAssist", "task.takenOver", "task.acceptance", "task.locked", "break.reasons", "break.pendingPrompt", "ban", "ban.signIn", "toolsNotReady", "team.members", "team.request", "team.tasks", "team.listening", "team.shift", "team.phone", "team.nextCall", "team.linedUp", "team.pendingPrompt", "team.ban", "team.toolsNotReady", "phone", "nextCall", "linedUp", "labels", "team.policies"]);
+    expect(state(withTeam)).toEqual(["task.attributes", "task.onCall", "task.leadAssist", "task.takenOver", "task.externalClosure", "task.acceptance", "task.locked", "break.reasons", "break.pendingPrompt", "ban", "ban.signIn", "toolsNotReady", "team.members", "team.request", "team.tasks", "team.listening", "team.shift", "team.phone", "team.nextCall", "team.linedUp", "team.pendingPrompt", "team.ban", "team.toolsNotReady", "phone", "nextCall", "linedUp", "labels", "team.policies"]);
     expect(events(withTeam)).toEqual(everyEvent.filter(subject => subject !== "event.team-updated"));
     const oneByOne = await run({ capabilities: { lead: EVERY_LEAD_CAPABILITY }, emitOnLeadFeatures: listener => {
       listener(teamEvent("evt-team", { type: "team-updated", team: { members: [{ id: "A-2", availability: "ready" }] } }));
@@ -1178,7 +1178,7 @@ describe("testAdapter", () => {
       listener(teamEvent("evt-gone", { type: "team-member-removed", memberId: "A-2" }));
       listener(teamEvent("evt-policies", { type: "team-policies-updated", policies: { hold: { setting: "off", setBy: "team" } } }));
     } });
-    expect(state(oneByOne)).toEqual(["task.attributes", "task.onCall", "task.leadAssist", "task.takenOver", "task.acceptance", "task.locked", "break.reasons", "break.pendingPrompt", "ban", "ban.signIn", "toolsNotReady", "team.request", "team.tasks", "team.listening", "team.shift", "team.phone", "team.nextCall", "team.linedUp", "team.pendingPrompt", "team.ban", "team.toolsNotReady", "phone", "nextCall", "linedUp", "labels"]);
+    expect(state(oneByOne)).toEqual(["task.attributes", "task.onCall", "task.leadAssist", "task.takenOver", "task.externalClosure", "task.acceptance", "task.locked", "break.reasons", "break.pendingPrompt", "ban", "ban.signIn", "toolsNotReady", "team.request", "team.tasks", "team.listening", "team.shift", "team.phone", "team.nextCall", "team.linedUp", "team.pendingPrompt", "team.ban", "team.toolsNotReady", "phone", "nextCall", "linedUp", "labels"]);
     expect(events(oneByOne)).toEqual(everyEvent.filter(subject => !subject.startsWith("event.team-")));
   });
 

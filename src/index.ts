@@ -969,6 +969,15 @@ export type PreviewDeadline =
   /** Preparation target has elapsed; remain in preview until the agent presses Call. */
   | "waits";
 
+/**
+ * Another system is closing the task. `system` is that system's name as agents know it, such as
+ * "the CRM", shown in "Waiting for the CRM to close this call". Absent, the agent application says
+ * "Waiting for another system to close this call".
+ */
+export interface ExternalClosure {
+  system?: string;
+}
+
 /** Who ends the task: the agent issuing `complete`, or the provider deciding it is over. */
 export type CompletionMode = "agent-command" | "provider-automatic";
 
@@ -1202,6 +1211,13 @@ export type Task<C extends Channel = Channel> = {
    * reloaded agent computer and a lead's screen count on from the same number.
    */
   wrapOverSeconds?: DurationSeconds;
+  /**
+   * In `completing` only: another system will close this task, so the agent is not asked to. While
+   * it stands the agent application offers no Complete, and tells the agent the call will be closed
+   * for them. The provider removes it when the agent should close the task after all, and ends the
+   * task itself when the other system closes it or when the provider closes it in its place.
+   */
+  externalClosure?: ExternalClosure;
   /** The identifier an agent reads back to a customer, where the provider has one. */
   reference?: string;
   attributes?: TaskAttribute[];
@@ -2040,6 +2056,8 @@ export const OMNI_FAILURE_CODES = [
   "omni.tools-not-ready",
   /** The agent answered a prompt that is no longer standing: answered already, withdrawn, or overtaken by a break. */
   "omni.prompt-gone",
+  /** The agent pressed Complete on a task another system is closing (`Task.externalClosure`). */
+  "omni.closing-externally",
 ] as const;
 
 export type OmniFailureCode = (typeof OMNI_FAILURE_CODES)[number];

@@ -68,6 +68,7 @@ The unit of work on every channel: one assignment, from offer through wrap.
 | Automatic or explicit acceptance | `AcceptanceMode`, `ConnectContext.autoAcceptTasks` (src/index.ts; guide/agent.md **Acceptance modes**) | auto-answer, auto-accept, forced acceptance |
 | Where the work stands | `TaskPhase`: `pending`, `confirmed`, `preview`, `in-progress`, `paused`, `completing` (src/index.ts; guide/agent.md **Tasks**) | state, status, alerting / connected / wrap-up |
 | Wrap-up after the work, and who ends it | `completing`, `CompletionMode`, `wrapAllowance`, `wrapEndsInSeconds`, `wrapOverSeconds`, `complete` command, `task-ended` (src/index.ts; guide/agent.md **Completion timing**) | after-call work (ACW), wrap time, disposition time, auto-wrap |
+| Another system closes the task, not the agent | `Task.externalClosure`, `ExternalClosure`, `omni.closing-externally` (src/index.ts; guide/agent.md **Closed by another system**) | disposed by integration, CRM disposition, auto-disposition, external wrap-up |
 | Codes and notes when finishing | `TaskCapabilities.outcomes`, `OutcomeRules`, `OutcomeCode`, `OutcomePayload` (src/index.ts; guide/agent.md **`outcomes`**) | disposition, wrap-up code, contact disposition, call result, notes |
 | How the work ended | `TaskOutcome`: `completed`, `cancelled`, `expired`, `failed`, `taken-over` (src/index.ts) | end reason, abandon, disconnect cause |
 | Who the work is with | `Task.party`, `Contact` (src/index.ts; guide/agent.md **`Task`**) | customer, caller, ANI / caller ID, contact, end user |

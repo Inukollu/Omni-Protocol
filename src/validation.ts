@@ -1448,6 +1448,20 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
     into.add("task.completing.wrapOverSeconds.unexpected", `${path}.wrapOverSeconds`,
       "wrapOverSeconds belongs to a completing agent-command task whose wrapEndsInSeconds is 0; before the wrap runs out there is nothing over");
   }
+  // Another system closing the task is a wrap-up matter: before it, there is nothing to close.
+  if (task.externalClosure !== undefined) {
+    const closure = task.externalClosure;
+    into.require(task.phase === "completing", "task.externalClosure.phase", `${path}.externalClosure`,
+      "externalClosure belongs to a task in wrap-up: before the call ends there is nothing for another system to close");
+    if (!isPlainObject(closure)) {
+      into.add("task.externalClosure.shape", `${path}.externalClosure`, "externalClosure is an object, {} where the system has no name to show");
+    } else {
+      if (closure.system !== undefined) into.filled(closure.system, "task.externalClosure.system", `${path}.externalClosure.system`,
+        "system is the name agents know the closing system by; omit it rather than send it empty");
+      for (const key of Object.keys(closure)) into.require(key === "system", "task.externalClosure.field", `${path}.externalClosure.${key}`,
+        "unsupported field on externalClosure: the time limit and what happens after it are the provider's own");
+    }
+  }
 
   // The channel is fixed per provider by its manifest, so a task claiming another one is a
   // task Omni would render with the wrong controls.
@@ -3337,6 +3351,9 @@ export function validateTaskCommand(command: unknown, task?: unknown, path = "co
       break;
     }
     case "complete": {
+      // Another system is closing it: the agent is not offered Complete until the provider says otherwise.
+      into.require(task.externalClosure === undefined, "command.complete.externalClosure", path,
+        "another system is closing this task, so the agent is not offered Complete");
       // The agent may finish early under either mode; the provider is free to end at once. With
       // no wrap at all there is no window to cut short, and nothing for the command to do.
       into.require(!(task.completionMode === "provider-automatic" && task.wrapAllowance === 0), "command.complete.wrapAllowance", path,

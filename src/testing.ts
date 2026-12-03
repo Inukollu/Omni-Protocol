@@ -72,6 +72,7 @@ const STATE_SUBJECTS = [
   "task.onCall",
   "task.leadAssist",
   "task.takenOver",
+  "task.externalClosure",
   "task.audio",
   "task.acceptance",
   "task.outcomes",
@@ -137,6 +138,7 @@ function observeTask(value: unknown, seen: Set<ContractSubject>): void {
   if (some(value.onCall)) seen.add("task.onCall");
   if (value.leadAssist !== undefined) seen.add("task.leadAssist");
   if (value.takenOver !== undefined) seen.add("task.takenOver");
+  if (value.externalClosure !== undefined) seen.add("task.externalClosure");
   if (value.audio !== undefined) seen.add("task.audio");
   if (value.acceptance !== undefined) seen.add("task.acceptance");
   const capabilities = isRecord(value.capabilities) ? value.capabilities : {};
