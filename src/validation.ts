@@ -27,6 +27,7 @@ import {
   BROWSER_ISOLATION_SCHEMES,
   HISTORY_STEPS_THAT_DIAL,
   IDLE_CAPABILITIES,
+  PAST_CALL_OUTCOMES,
   OMNI_FAILURE_CODES,
   OMNI_SUPPORTED_PROTOCOL_VERSIONS,
   TASK_COMMAND_NAMES,
@@ -192,8 +193,8 @@ true satisfies [keyof IdleCapabilities<"voice">] extends [IdleCapability]
 /** Idle capabilities each channel may declare. Only voice may dial, and runtime has to say so too. */
 const IDLE_CAPABILITIES_BY_CHANNEL: Readonly<Record<Channel, readonly string[]>> = {
   voice: IDLE_CAPABILITIES,
-  chat: IDLE_CAPABILITIES.filter(name => name !== "dial"),
-  email: IDLE_CAPABILITIES.filter(name => name !== "dial"),
+  chat: IDLE_CAPABILITIES.filter(name => name !== "dial" && name !== "callHistory"),
+  email: IDLE_CAPABILITIES.filter(name => name !== "dial" && name !== "callHistory"),
 };
 
 const isChannel = (value: string): value is Channel => (CHANNELS as readonly string[]).includes(value);
@@ -417,7 +418,7 @@ function validateIdleCapabilities(value: unknown, channel: string, path: string,
         "manifest.dial.destinations", `${path}.dial.destinations`);
     }
   }
-  for (const flag of ["calendar", "contacts"] as const) {
+  for (const flag of ["calendar", "contacts", "callHistory"] as const) {
     if (value[flag] !== undefined) {
       into.require(value[flag] === true, `manifest.idleCapability.value`, `${path}.${flag}`,
         `${flag} is declared by presence: send true or omit it`);
@@ -3524,6 +3525,64 @@ export function validateTimeZone(value: unknown, path = "context.timeZone"): Pro
  * The provider may answer fewer than asked, which is what "unknown to it" looks like; it never
  * answers somebody nobody asked about.
  */
+/**
+ * One page of the agent's call history, held to the request that asked for it: no more calls than
+ * the limit, none before `since`, newest first, and each call whole. A failure is a failure's shape.
+ */
+export function validateCallHistory(result: unknown, request: { since: string; limit: number }, levels: readonly string[], path = "getCallHistory"): ProtocolViolation[] {
+  const into = new Collector();
+  if (!isPlainObject(result) || (result.status !== "page" && result.status !== "failed")) {
+    into.add("callHistory.shape", path, "getCallHistory answers { status: \"page\", calls, next? } or { status: \"failed\", failure }");
+    return into.violations;
+  }
+  if (result.status === "failed") {
+    validateFailureInto(result.failure, `${path}.failure`, into);
+    return into.violations;
+  }
+  if (result.next !== undefined) into.filled(result.next, "callHistory.next", `${path}.next`, "next, when present, is a non-empty cursor; leave it out on the last page");
+  if (!Array.isArray(result.calls)) {
+    into.add("callHistory.calls", `${path}.calls`, "a page carries calls, [] when there are none");
+    return into.violations;
+  }
+  into.require(result.calls.length <= request.limit, "callHistory.limit", `${path}.calls`,
+    `${result.calls.length} calls answered a request for at most ${request.limit}`);
+  const since = Date.parse(request.since);
+  const ids = new Set<string>();
+  let previous: number | undefined;
+  result.calls.forEach((call: unknown, index: number) => {
+    const at = `${path}.calls[${index}]`;
+    if (!isPlainObject(call)) {
+      into.add("callHistory.call.shape", at, "a past call must be an object");
+      return;
+    }
+    if (into.filled(call.id, "callHistory.call.id", `${at}.id`, "a past call needs the provider's id")) {
+      into.require(!ids.has(call.id as string), "callHistory.call.id.unique", `${at}.id`, `${call.id} appears twice`);
+      ids.add(call.id as string);
+    }
+    into.oneOf(call.direction, ["inbound", "outbound"], "callHistory.call.direction", `${at}.direction`);
+    validateContactInto(call.party, `${at}.party`, into, levels);
+    into.oneOf(call.outcome, PAST_CALL_OUTCOMES, "callHistory.call.outcome", `${at}.outcome`);
+    if (into.timestamp(call.startedAt, "callHistory.call.startedAt", `${at}.startedAt`)) {
+      const instant = Date.parse(call.startedAt as string);
+      into.require(instant >= since, "callHistory.call.since", `${at}.startedAt`, `${call.startedAt} is before since, ${request.since}`);
+      if (previous !== undefined) {
+        into.require(instant <= previous, "callHistory.order", `${at}.startedAt`, "calls come newest first");
+      }
+      previous = instant;
+    }
+    if (call.agentSeconds !== undefined) {
+      into.require(call.outcome === "answered", "callHistory.call.agentSeconds.answered", `${at}.agentSeconds`,
+        "only an answered call has the agent's time on it; leave agentSeconds out");
+      into.require(Number.isInteger(call.agentSeconds) && (call.agentSeconds as number) >= 0, "callHistory.call.agentSeconds", `${at}.agentSeconds`,
+        "agentSeconds is a whole number of seconds, 0 or more");
+    }
+    if (call.recorded !== undefined) {
+      into.require(call.recorded === true, "callHistory.call.recorded", `${at}.recorded`, "recorded is declared by presence: send true or omit it");
+    }
+  });
+  return into.violations;
+}
+
 export function validateUserDetails(users: unknown, asked: readonly string[], path = "getUserDetails"): ProtocolViolation[] {
   const into = new Collector();
   if (!Array.isArray(users)) {

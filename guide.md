@@ -224,7 +224,7 @@ type IdleCapabilities<C extends Channel = Channel> = {
   personalBrowser?: PersonalBrowserCapability;
   calendar?: true;
   contacts?: true;
-} & (C extends "voice" ? { dial?: DialCapability } : { dial?: never });
+} & (C extends "voice" ? { dial?: DialCapability; callHistory?: true } : { dial?: never; callHistory?: never });
 
 type Manifest<C extends Channel = Channel> = {
   id: string;
@@ -592,6 +592,28 @@ type DialRequest = {
 
 type DialResult =
   | { status: "dialling"; dialId: DialId }
+  | { status: "failed"; failure: ProtocolFailure };
+
+type PastCallOutcome = "answered" | "no-answer" | "busy" | "unreachable" | "caller-left" | "withdrawn";
+
+type PastCall = {
+  id: string;
+  direction: "inbound" | "outbound";
+  party: Contact;
+  startedAt: IsoTimestamp;
+  outcome: PastCallOutcome;
+  agentSeconds?: number;
+  recorded?: true;
+};
+
+type CallHistoryRequest = {
+  since: IsoTimestamp;
+  before?: string;
+  limit: number;
+};
+
+type CallHistoryResult =
+  | { status: "page"; calls: PastCall[]; next?: string }
   | { status: "failed"; failure: ProtocolFailure };
 ```
 
@@ -1364,6 +1386,7 @@ type Connection<C extends Channel = Channel> = {
 
   getUserDetails?(ids: UserId[]): Promise<User[]>;
   dial?(request: DialRequest): Promise<DialResult>;
+  getCallHistory?(request: CallHistoryRequest): Promise<CallHistoryResult>;
 
   requestBreak?(request: BreakRequest): Promise<BreakRequestResult>;
   commitBreak?(): Promise<BreakCommitResult>;
@@ -1392,7 +1415,7 @@ type Adapter<C extends Channel = Channel> = {
 ```ts
 const ALLOWED_BROWSER_URL_SCHEMES = ["http:", "https:"] as const;
 
-const IDLE_CAPABILITIES = ["dial", "personalBrowser", "calendar", "contacts"] as const;
+const IDLE_CAPABILITIES = ["dial", "personalBrowser", "calendar", "contacts", "callHistory"] as const;
 type IdleCapability = (typeof IDLE_CAPABILITIES)[number];
 
 const IDLE_CAPABILITY_UI = {
@@ -1400,6 +1423,7 @@ const IDLE_CAPABILITY_UI = {
   personalBrowser: "Browser",
   calendar: "Calendar",
   contacts: "Contacts",
+  callHistory: "Call history",
 } as const;
 
 const BREAK_KINDS = [
@@ -2512,6 +2536,7 @@ surface in one place, and what obliges an adapter to implement each one.
 | `execute(request)` | Always. Every channel has commands no capability gates — see **Which commands need a capability** in `guide/agent.md`. |
 | `getUserDetails(ids)` | The adapter publishes any `UserId`: on a lead's `PendingPrompt.by`, on `Ban.by` where a person placed it, a team member list, or `history[].by`. A `User` carries `timeZone` where the provider knows where that person last signed in from, and omits it where it does not. |
 | `dial(request)` | The manifest declares `idleCapabilities.dial`, and with it `dialOutcomes`. |
+| `getCallHistory(request)` | The manifest declares `idleCapabilities.callHistory`. See **The agent's call history** in `guide/voice.md`. |
 | `requestBreak(request)` | The user's capabilities include `breaks`. |
 | `commitBreak()` | The user's capabilities include `breaks`. Commit and cancel are not optional halves of it. |
 | `cancelBreak()` | The user's capabilities include `breaks`. |

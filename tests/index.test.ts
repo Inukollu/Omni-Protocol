@@ -63,8 +63,8 @@ describe("Omni protocol", () => {
   });
 
   it("publishes the idle capabilities and what Omni calls them", () => {
-    expect(IDLE_CAPABILITIES).toEqual(["dial", "personalBrowser", "calendar", "contacts"]);
-    expect(IDLE_CAPABILITY_UI).toEqual({ dial: "Dialpad", personalBrowser: "Browser", calendar: "Calendar", contacts: "Contacts" });
+    expect(IDLE_CAPABILITIES).toEqual(["dial", "personalBrowser", "calendar", "contacts", "callHistory"]);
+    expect(IDLE_CAPABILITY_UI).toEqual({ dial: "Dialpad", personalBrowser: "Browser", calendar: "Calendar", contacts: "Contacts", callHistory: "Call history" });
   });
 
   it("names every phase for every channel, so no task is ever unlabelled", () => {

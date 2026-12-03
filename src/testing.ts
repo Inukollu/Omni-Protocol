@@ -33,6 +33,7 @@ import {
   validateHostGuarantees,
   validateHostReport,
   validateUserDetails,
+  validateCallHistory,
   observeRules,
   ruleTested,
   validateHostMute,
@@ -487,6 +488,7 @@ export async function testAdapter<C extends Channel>(
       // Dial is declared by presence: the capability object carries a destination policy rather
       // than an `enabled` flag, so its presence is the declaration.
       if (adapter.manifest.idleCapabilities?.dial !== undefined) requireMethod(on, "dial", "the manifest declares dial");
+      if (adapter.manifest.idleCapabilities?.callHistory === true) requireMethod(on, "getCallHistory", "the manifest declares callHistory");
       // On a softphone the call's audio lands in Omni, so the adapter has to open it; on a hardphone the host opens nothing.
       if (softphone) requireMethod(on, "openAudio", "the session is on a softphone");
       // The microphone is the host's, so on a softphone every call can be muted by it, and the
@@ -641,6 +643,23 @@ export async function testAdapter<C extends Channel>(
     };
     const snapshot = await connection.snapshot() as Snapshot;
     await snapshotRead(live, snapshot, "snapshot");
+    // A declared history is read once, the last week a page at a time up to two pages, and each page held to the request.
+    if (adapter.manifest.idleCapabilities?.callHistory === true && typeof live.getCallHistory === "function") {
+      const since = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
+      let before: string | undefined;
+      for (let page = 0; page < 2; page += 1) {
+        let answered: unknown;
+        try {
+          answered = await live.getCallHistory({ since, limit: 20, ...(before === undefined ? {} : { before }) });
+        } catch (error) {
+          violations.push({ rule: "connection.getCallHistory.rejected", path: "connection.getCallHistory", message: `getCallHistory rejected rather than answered: ${String(error)}` });
+          break;
+        }
+        violations.push(...validateCallHistory(answered, { since, limit: 20 }, declaredLevels(adapter.manifest), `connection.getCallHistory[${page}]`));
+        before = isRecord(answered) && typeof answered.next === "string" ? answered.next : undefined;
+        if (before === undefined) break;
+      }
+    }
     stream.seed(snapshot);
     violations.push(...breaks.seed(snapshot));
     team.seed(snapshot);

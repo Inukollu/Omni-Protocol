@@ -321,6 +321,56 @@ The resulting call is offered through the normal `task-offered` event, and how t
 arrives on `dial-outcome` under the same `dialId`. A `dialling` result does not manufacture a task
 inside Omni.
 
+### The agent's call history
+
+An agent looks back at their own calls to find a number, see what they missed and call it back.
+A voice provider that keeps that history declares it, and answers when the agent opens it:
+
+```ts
+idleCapabilities: { callHistory: true }
+```
+
+The agent application asks for one page at a time, newest first. The history only grows and the
+agent reads it rarely, so it is never sent whole the way contacts are.
+
+- `since` is the oldest moment to include. It is always stated: there is no default range.
+- `limit` is the most calls to return, 1 or more. A page never carries more.
+- `before` is the `next` of the page before, passed back untouched. The newest page has none.
+- A page is `{ status: "page", calls, next? }`. `next` is absent on the last page.
+- `failed` carries a `ProtocolFailure`. History switched off on the platform's side is
+  `omni.capability-not-enabled`; history out of reach for now is `omni.unavailable`. The manifest
+  does not change while the agent is signed in, so the capability stays declared and the failure
+  says why there is nothing.
+
+Each call carries:
+
+| Field | Contract |
+| --- | --- |
+| `id` | Required. The provider's id for the call, unique on the page (`callHistory.call.id.unique`). |
+| `direction` | Required: `inbound` or `outbound`. |
+| `party` | Required. The other side, as a `Contact`. The number may be locked, as on a live task. |
+| `startedAt` | Required. When the call was offered to the agent, or placed by them, with an explicit offset. Never before `since` (`callHistory.call.since`), and each call no newer than the one before it (`callHistory.order`). |
+| `outcome` | Required. How the call ended for this agent, below. |
+| `agentSeconds` | The agent's own time on the call, in whole seconds. Only on an answered call (`callHistory.call.agentSeconds.answered`). |
+| `recorded` | `true` when the call was recorded, and absent otherwise. There is no playback. |
+
+| `outcome` | Means | The agent reads |
+| --- | --- | --- |
+| `answered` | The agent took the call. | Answered |
+| `no-answer` | It rang out. | Not answered |
+| `busy` | An outbound call found the line busy. | Busy |
+| `unreachable` | An outbound call never reached the party. | Couldn't connect |
+| `caller-left` | The caller hung up before the agent answered. | Caller hung up |
+| `withdrawn` | The platform stopped offering it to this agent. | Stopped ringing |
+
+The words the agent reads are `DEFAULT_PAST_CALL_OUTCOME_LABELS`.
+
+**A missed call is an inbound call the agent did not answer**: `isMissedCall()`. There is no
+separate list. An outbound call nobody picked up is not missed; the agent made it.
+
+The harness asks for the last week, up to two pages, and holds each page to the request
+(`validateCallHistory`).
+
 ## Every dial has an outcome
 
 Four commands place a call: `dial()` from the idle dialpad, the `dial` command from preview, a
