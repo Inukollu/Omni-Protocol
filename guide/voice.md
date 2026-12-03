@@ -347,7 +347,7 @@ Each call carries:
 | Field | Contract |
 | --- | --- |
 | `id` | Required. The provider's id for the call, unique on the page (`callHistory.call.id.unique`). |
-| `direction` | Required: `inbound` or `outbound`. |
+| `direction` | `inbound`, `outbound`, or `internal` for a call between colleagues. Absent where the platform did not record one: it is never guessed. |
 | `party` | Required. The other side, as a `Contact`. The number may be locked, as on a live task. |
 | `startedAt` | Required. When the call was offered to the agent, or placed by them, with an explicit offset. Never before `since` (`callHistory.call.since`), and each call no newer than the one before it (`callHistory.order`). |
 | `outcome` | Required. How the call ended for this agent, below. |
@@ -366,7 +366,8 @@ Each call carries:
 The words the agent reads are `DEFAULT_PAST_CALL_OUTCOME_LABELS`.
 
 **A missed call is an inbound call the agent did not answer**: `isMissedCall()`. There is no
-separate list. An outbound call nobody picked up is not missed; the agent made it.
+separate list. An outbound call nobody picked up is not missed; the agent made it. Nor is a
+colleague's call, or one whose direction is unknown.
 
 The harness asks for the last week, up to two pages, and holds each page to the request
 (`validateCallHistory`).

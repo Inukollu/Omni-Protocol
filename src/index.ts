@@ -1402,7 +1402,8 @@ export const DEFAULT_PAST_CALL_OUTCOME_LABELS = {
 export interface PastCall {
   /** The provider's id for the call, unique within the history. */
   id: string;
-  direction: "inbound" | "outbound";
+  /** `internal` is a call between colleagues. Absent where the platform did not record a direction. */
+  direction?: "inbound" | "outbound" | "internal";
   /** The other side: their number, or `{ lockedBy }` where the agent may not see it. */
   party: Contact;
   /** When the call was offered to the agent, or placed by them, with an explicit offset. */
@@ -1414,7 +1415,7 @@ export interface PastCall {
   recorded?: true;
 }
 
-/** A missed call is an inbound one the agent did not answer. */
+/** A missed call is an inbound one the agent did not answer. A colleague's call, or one of unknown direction, is not. */
 export const isMissedCall = (call: Pick<PastCall, "direction" | "outcome">): boolean =>
   call.direction === "inbound" && call.outcome !== "answered";
 

@@ -598,7 +598,7 @@ type PastCallOutcome = "answered" | "no-answer" | "busy" | "unreachable" | "call
 
 type PastCall = {
   id: string;
-  direction: "inbound" | "outbound";
+  direction?: "inbound" | "outbound" | "internal";
   party: Contact;
   startedAt: IsoTimestamp;
   outcome: PastCallOutcome;

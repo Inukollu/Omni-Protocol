@@ -3559,7 +3559,7 @@ export function validateCallHistory(result: unknown, request: { since: string; l
       into.require(!ids.has(call.id as string), "callHistory.call.id.unique", `${at}.id`, `${call.id} appears twice`);
       ids.add(call.id as string);
     }
-    into.oneOf(call.direction, ["inbound", "outbound"], "callHistory.call.direction", `${at}.direction`);
+    if (call.direction !== undefined) into.oneOf(call.direction, ["inbound", "outbound", "internal"], "callHistory.call.direction", `${at}.direction`);
     validateContactInto(call.party, `${at}.party`, into, levels);
     into.oneOf(call.outcome, PAST_CALL_OUTCOMES, "callHistory.call.outcome", `${at}.outcome`);
     if (into.timestamp(call.startedAt, "callHistory.call.startedAt", `${at}.startedAt`)) {
