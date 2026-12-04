@@ -60,7 +60,7 @@ are used precisely throughout and mean nothing looser here.
 | **Workspace** | What Omni shows the agent. The **task workspace** holds the selected task, its controls and its browsers; the **idle workspace** holds what a provider contributes when no task is selected — dialpad, contacts, calendar, team member list. |
 | **Dial** | One outbound call the agent application asks a provider to place — from the idle dialpad, a preview's Call, an add to the call, or a connect-back. Identified by the agent application's `dialId`, accepted as `dialling`, and ended by exactly one `dial-outcome`. See **Every dial has an outcome** in `guide/voice.md`. |
 | **Listen** | A lead's channel in a member's call, unasked, from the team member list: `listen` in silence, `coach` heard by the agent alone, `join-call` heard by everyone. It is a team act naming the member, never a task on the lead's computer; `listen` and `coach` leave no trace on the member's task, while a lead heard by everyone is on its `onCall` as an `agent`. Every lead sees every lead on the call. A lead who wants the call takes it over. See **Listening to a call** in `guide/lead.md`. |
-| **On the call** | Who a voice task's audio joins, or is bringing in, as the provider states it on `Task.onCall`: the party, the agents, and anyone added from the moment their dial is placed. |
+| **On the call** | Who a voice task's audio joins, or is bringing in, as the provider states it on the task's `onCall`: the party, the agents, and anyone added from the moment their dial is placed. |
 
 These fields describe state within their containing objects. Both authentication and break
 state use `status`; name the object when discussing them to avoid ambiguity.
@@ -73,11 +73,6 @@ state use `status`; name the object when discussing them to avoid ambiguity.
 | `status` | An authentication session | `signed-out`, `authenticating`, `authenticated`, `refreshing`, `expired`, `terminated` |
 | `status` | The agent’s break lifecycle | `not-requested`, `awaiting-approval`, `granted`, `starting-after-task`, `on-break` |
 | `availability` | A team member | `ready`, `on-task`, `on-break`, `elsewhere`, `signed-out` |
-
-Migration: describeUsers is now `getUserDetails`, and validateDescribedUsers is now
-`validateUserDetails`. Related diagnostics use getUserDetails. Hosts and providers must
-update together; the old method and validator have no compatibility aliases. The requested
-user IDs, returned user details and directory requirements are unchanged.
 
 ## Versioning
 
@@ -1515,8 +1510,8 @@ labels: {
 application finds the agent's language with `localizedText(text, languages)`, which tries each of
 the agent's languages in order, the tag whole and then without its last subtag, so `hi-IN` finds
 `hi`. When the provider wrote none of them, it returns nothing and the agent application shows its
-own word; it never shows another language in their place. A single string is the former shape and
-is refused (`labels.phases.label`, `labels.historySteps.label`,
+own word; it never shows another language in their place. A single string is
+refused (`labels.phases.label`, `labels.historySteps.label`,
 `labels.taskTypes.singular`), as are an empty text (`….text`), a key that is not a language tag
 (`….language`) and one language given twice in different case (`….language.unique`). This is how
 Genesys Cloud words its presence definitions and NICE CXone its agent states: the value is the
@@ -3191,9 +3186,6 @@ once where the record has two self-service entries in a row, with each entry's o
 A span states no total: the provider rounds each entry to the second, so a sum of them could
 differ from the provider's own. Only neighbours are grouped: a hold, an answer and another hold
 are three spans. See **Shown as spans** in `guide/agent.md`.
-
-Migration: a span no longer carries a `seconds` total. Show each entry's `seconds`, or a total
-the provider states.
 
 ## Runtime validation
 

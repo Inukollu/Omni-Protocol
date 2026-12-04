@@ -255,9 +255,6 @@ with no wrap at all -- `provider-automatic` with `wrapAllowance: 0` -- has nothi
 the command is refused there (`command.complete.wrapAllowance`). An ending the agent asked for says
 so, `completed` with `by: "agent"`, whichever mode the task was under.
 
-Migration: a required outcome under `provider-automatic` is no longer refused; the former
-`task.outcomes.required.mode` rule is gone.
-
 **A required outcome binds the agent's close.** `required: true` says the agent's `complete`
 carries a code from the list (`command.complete.outcome.required`): a person who closes the task
 chooses how it went. It says nothing about the provider's own close. Under `agent-command` the
@@ -366,76 +363,6 @@ While it stands:
   application counts nothing down and decides nothing.
 
 ### History
-
-The record is the call's, not the task's: most of what it holds happened before this agent, and
-`queued` and `offered` are not interactions at all, so the field is `history` and its types are
-`TaskHistory`, `TaskHistoryStep`, `HistoryStep`, `HistoryReport` and `HistoryReportResult`.
-*Interaction* keeps the one meaning **Terms** in `guide.md` gives it, the agent's time on the call, which is why
-the total of earlier agents' time is `interactionSeconds` and the phase rules are
-`command.phase.interaction`. Hosts and providers adopt these names together; no legacy aliases
-are provided. The manifest's `settleMs` bounds final task completion, not entry into
-the `completing` wrap-up phase, and bounds an applied `schedule` the same way. The `recordStep` method and `complete` command keep their names.
-
-Migration from the earlier spellings:
-
-| Former API | Current API |
-| --- | --- |
-| Task.handlingHistory, Task.interactionHistory | `Task.history` |
-| TaskHandlingHistory, TaskInteractionHistory | `TaskHistory` |
-| TaskHandlingStep, HandlingStep, TaskInteractionStep, InteractionStep | `TaskHistoryStep`, `HistoryStep` |
-| HandlingReport, HandlingReportResult, validateHandlingReport, and their Interaction spellings | `HistoryReport`, `HistoryReportResult`, `validateHistoryReport` |
-| HANDLING_STEPS_WITH_A_PERSON, HANDLING_STEPS_THAT_DIAL, and their INTERACTION spellings | `HISTORY_STEPS_WITH_A_PERSON`, `HISTORY_STEPS_THAT_DIAL` |
-| handlingStepExpectsAPerson, handlingStepDials, and their interaction spellings | `historyStepExpectsAPerson`, `historyStepDials` |
-| handleSeconds | `interactionSeconds` |
-| Task.allocationId, AllocationId, allocationExpiresAt | `Task.assignmentId`, `AssignmentId`, `expiresInSeconds` |
-| Task.id, TpromptId, and `tpromptId` on every event, command, report and lead request | gone: a task is named by `assignmentId` alone, and `assignmentKey(providerId, assignmentId)` scopes it |
-| taskKey, omni.task-not-found, PROVIDER_NAME__TASK_ID__TAB_NAME (ProviderName.TpromptId.TabName) | `assignmentKey`, `omni.assignment-not-found`, `PROVIDER_NAME__ASSIGNMENT_ID__TAB_NAME` (`ProviderName.AssignmentId.TabName`) |
-| Manifest.disposalSettleMs, Manifest.completionSettleMs | `Manifest.settleMs` (`manifest.settleMs`, `manifest.settleMs.renamed`): the bound after `applied` for `complete` and `schedule` alike |
-| the call command, atDeadline calls and host-calls | `dial`, `"provider-dials"`, `"host-dials"` |
-| media: task-media-started/-ended, team-media-*, Task.media, TaskMediaState, openMedia, OpenMediaRequest/Result, VoiceMediaSession and its session field | audio: `task-audio-started`, `task-audio-ended`, `audio` on the task, `TaskAudioState`, `openAudio`, `OpenAudioRequest`, `OpenAudioResult`, `CallAudio` on the result's `audio`; there is no team audio, the lead's follows `listening` on the member |
-| capabilitySource values ungoverned and undetermined | `nobody`, `not-yet-read` (`capabilitySource.notYetRead`) |
-| Snapshot.scheduledActivities, and scheduledActivities on calendar-updated | `calendar` in both |
-| availability reserved | `elsewhere` |
-| recording destinationId, HostRecording.destinationIds | `storageId`, `storageIds` (`recording.storage`, `recording.host.storage`) |
-| coldTransfer, warmTransfer, the transfer command and its four actions, the consulted role, the transferred outcome | gone: help arrives by **Lead assist** in `guide/lead.md`; the `transferred` history step and the `transfers` total stay, since the platform's own routing still changes hands |
-| assignmentExpiresAt on task-offered, previewEndsAt on the task | `expiresInSeconds`, `previewEndsInSeconds`: seconds left from the publication, never an instant (`event.taskOffered.expiresInSeconds`, `task.preview.previewEndsInSeconds`) |
-| TeamMembers.requests, LeadRequest | `TeamMember.request` (`MemberRequest`): the ask rides on the member (`team.member.request.*`) |
-| team-updated on every change | `team-updated` whole once after the switch and on snapshots; `team-member-updated`, `team-member-removed`, `team-policies-updated` after (`stream.team.baseline`, `stream.teamMember.unknown`) |
-| RecordingCommand.requestId | gone: no request identity; a partial effect is a settled `failed` under `omni.recording-unsettled` |
-| command.complete.mode | `command.complete.wrapAllowance`: `complete` under either mode, refused only on `provider-automatic` with no wrap |
-| expiresInSeconds on task-offered | `Task.expiresInSeconds`, in `pending` (`task.pending.expiresInSeconds`, `.unexpected`; `event.taskOffered.expiresInSeconds.unexpected`) |
-| the expired outcome naming preview | gone: nothing expires a preview; withdrawn, it is `cancelled` by the provider |
-| schedule on voice alone | `schedule` on every channel, under a manifest that declares `calendar` (`task.capability.calendar.required`), bounded by `settleMs` (`test.schedule.unsettled`) |
-| a forced break: the break state's forced field, force-break, force-team-break, end-forced-break, end-team-break | retired (`break.forced.retired`): a lead prompts, `prompt-break`, and the agent answers with `answerPrompt`; every break in effect says its `type`: `break`, `ban` or `tools-not-ready`; a lead or the platform bans, `ban`, on that provider only, and the ban survives sign-out (`test.signIn.ban`); the platform's holds are `tools-not-ready`; a team break is one prompt per member. See **Migration** in `guide/breaks.md` |
-| MemberShift; the day on the lead's list alone | `Shift`, on `Snapshot.shift` and `shift-updated` for the agent, on `TeamMember.shift` for the lead |
-| TeamMember.listening as this lead's one entry | `MemberListening[]`, every lead's, each with `leadId` (`team.member.listening.leadId`, `.unique`, `.empty`, `.entry`, `.heard`) |
-| a member's history trimmed on the lead's list | the record whole, as the member's computer holds it |
-| durations counted from the screen's clock | the provider's: `timeCheck` required of a provider publishing a running instant (`manifest.timeCheck.required`), `Snapshot.providerTime` with it (`snapshot.providerTime`, `.unexpected`) |
-| a wrap the agent computer timed from an event's receipt | `Task.wrapEndsInSeconds` in `completing`, restated (`task.completing.wrapEndsInSeconds`, `.required`, `.unexpected`) |
-| MemberTask.capabilities, capabilitySource, browsers | gone: the workspace never travels to a lead (`team.member.task.workspace`); the record and the completion terms do |
-| a member republished on a hold, a mute, a take-over | on every publication of the member's task to the member |
-| two clients on one session | the later wins; the first is ended with `recovery: "displaced"` |
-| the phone unspoken | `PhoneState` -- the device, its mute, its channels -- on `Snapshot.phone`, `phone-updated` and `TeamMember.phone`, from a manifest declaring `phoneStatus` (`snapshot.phone.required`, `.unexpected`, `phone.*`, `phone.channel.*`, `event.phone.capability`) |
-| the agent's readiness for the next call read into setCapacity | the agent's own queue: `capabilities.nextCall`, `requestNextCall`/`cancelNextCall`/`releaseLinedUp`, `Snapshot.nextCall` and `linedUp`, the `next-call` and `lined-up` events (`snapshot.nextCall.idle`, `nextCall.*`, `linedUp.*`) |
-| a harness that exercised an adapter, drove a call and evaluated rules | the harness reads as a test: `testAdapter`, `withCall`, `timeoutMs`, `notTested`, `rulesTested`, rules `test.*` (`test.timeout`, `test.offer.expired`, `test.preview.deadline`, ...) |
-| a `callback-requested` step, and a callback task starting its history afresh | a `callback-requested` step, never with `by` (`task.history.by.unexpected`); a callback's task carries the earlier call's steps, oldest first |
-| a recording state with an observation id, an observation instant and a validity window, and the helpers that aged it | `recordings` on the task and on `HostRecordingReport`: a list, each recording with `id`, `follows` (`party` or `agent`), `status` (`starting`, `recording`, `paused`, `not-recording`, `unknown`) and a `reason` where paused or unknown; nothing expires; commands name `follows` for a start and `recordingId` otherwise; `validateRecordings` (`recording.task.renamed` refuses the former field) |
-| a refusal on hold under `omni.command-not-permitted` | `omni.on-hold` |
-| outbound work's terms reported as `queue` | `dialer`: the dialer that declared the task chose its capabilities |
-| an `end-call` while the caller was on hold | refused: a `paused` task is resumed first (`command.endCall.held`), the agent computer shows End call disabled on hold, the provider answers `failed`, and the test names an adapter that ends from hold (`test.command.held`); `terminate-call` is not gated, it ends the caller's channel too |
-| the handset spelled by its place on a desk | `hardphone`, on the manifest's `phones` and the session's `phone`; the former spelling is refused |
-| the desk | the agent computer, in the guide's prose |
-| the agent application's Mute on hold | unavailable while the task is `paused`, promised at sign-in by a softphone session's agent application (`host.guarantees.muteUnavailableOnHold`, required there and refused of a hardphone session); a host mute beginning on a paused task is refused (`historyReport.muted.held`) and the test names an adapter that records one (`test.recordStep.held`) |
-| a session ended from outside the agent computer, reported as `expired` | `terminated`, with `by` (a person or `provider`) and a reason never retryable; `signed-out` is only the agent's own Sign out here; an ended session's secrets are deleted before the ending is published (`authentication.secrets.retained`), kept only for an `expired` whose failure is retryable; the agent application clears the store after, and resumes no stored token |
-
-Update producers, consumers, saved task snapshots, and validation-rule assertions together.
-History and report rule names use `history` and `historyReport`; assignment rules use
-`assignment` (`task.assignmentId`, `stream.taskOffered.duplicate`, `stream.assignment.ended`);
-phase and conformance rules use `interaction` and final-task rules use `completion`. The former
-fields are refused even when the new field is also supplied (`task.history.renamed`,
-`task.assignmentId.renamed` for a task's `id` or `allocationId`, `event.assignmentId.renamed`,
-`command.request.assignmentId.renamed` and `historyReport.assignmentId.renamed` for a `tpromptId`).
-
 
 `Task.history` is the call record: the steps that brought the task to the agent, oldest
 first, and what they add up to before this agent:
@@ -951,22 +878,6 @@ the directory is the control.
 An outcome describes what happened; completion finishes the task. Outcome codes are selected
 from the task's own published list. They are distinct from `DialOutcome`, which reports the
 result of a dial attempt.
-
-Migration requires providers and hosts to adopt the renamed types and fields together:
-
-| Former API | Current API |
-| --- | --- |
-| DispositionCode | `OutcomeCode` |
-| DispositionRules | `OutcomeRules` |
-| DispositionPayload | `OutcomePayload` |
-| Task.capabilities.dispositions | `Task.capabilities.outcomes` |
-| complete.disposition | `complete.outcome` |
-
-Validation and conformance diagnostics use `task.outcomes`, `task.outcome`, and
-`command.complete.outcome` in place of the former names. Update retained task snapshots and
-command producers as well as imports. Old capability and command fields are rejected, including
-payloads containing both names; there are no compatibility aliases. Code IDs, notes, required
-selection rules, and completion behavior are unchanged.
 
 ```ts
 capabilities: {
