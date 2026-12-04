@@ -78,7 +78,8 @@ state use `status`; name the object when discussing them to avoid ambiguity.
 
 ### `OMNI_PROTOCOL_VERSION`
 
-The exact protocol version implemented by this package. The current value remains `1` during pre-release development. Recording contract changes do not introduce a new protocol version. Hosts and adapters adopt the current declarations together; there is no compatibility mapping for older recording shapes.
+The exact protocol version implemented by this package. The current value is `1` during
+pre-release development.
 
 ### `Manifest.supportedProtocolVersions`
 
@@ -88,11 +89,6 @@ An adapter declares **every** version it can speak, not just the one it was comp
 supportedProtocolVersions: [1]        // v1 only
 supportedProtocolVersions: [1, 2]     // can serve either agent application
 ```
-
-A single pinned version would make migration impossible: recompiling against a newer package
-would silently move an adapter to the new version with no window in which both sides
-interoperate. Declaring a set lets an adapter support the old and new agent application at once, so the two
-can be deployed independently.
 
 ### `negotiateProtocolVersion(adapterVersions, hostVersions?)`
 
@@ -239,15 +235,9 @@ type Manifest<C extends Channel = Channel> = {
 };
 ```
 
-**Closed sets are string-literal unions, never `enum`.** An `enum` is the one TypeScript construct
-that is not type-only — it emits runtime code, which no other declaration here does — and it does
-not narrow inside a union as cleanly. Where a wire value is also the name you would want to type,
-as `"contacts-only"` is, the union alone is enough.
-
-A named constant is added only where the wire value is *not* something to type at a call site.
-`BROWSER_ISOLATION_SCHEMES` is the one case: its values are structured strings, easy to mistype and
-unreadable as an argument, so the symbolic name earns its keep — and the constant-plus-derived-union
-pattern is the same one `TASK_COMMAND_NAMES` and `TaskCommandName` already use.
+**Closed sets are string-literal unions, never `enum`.** A named constant is added only where the
+wire value is not something to type at a call site. `BROWSER_ISOLATION_SCHEMES` is the one case,
+with its union derived from the constant, as `TaskCommandName` is from `TASK_COMMAND_NAMES`.
 
 These serialized strings are stable protocol values and must not be renamed or reused.
 
@@ -953,8 +943,7 @@ level that says anything wins. The protocol names a level by the id the manifest
 never describes the chain between them: which levels a person passes through is the structure's to
 know. Every provider states its whole ladder in `Manifest.orgLevels` — a typical organisation's is
 `org`, `site`, `team`, `person` — each level with the label an agent computer shows, in the languages
-its agents read. There is no ladder by default: a default would carry its labels in one language
-only. The ladder includes `person`, and it is the whole ladder: what the list carries is in force, and what it
+its agents read. There is no default ladder. The ladder includes `person`, and it is the whole ladder: what the list carries is in force, and what it
 leaves out does not exist — a structure with no site level declares `org`, `team`, `person`, and
 `site` is refused on its wire. A declared level is one the provider's own store actually resolves
 at: a label with no policy behind it decides nothing. `lockedBy` is any level in force except `person`, who never locks their own value;
@@ -973,8 +962,7 @@ against them, not only the sign-in. What the wire carries is the resolution:
 is the effective set. What the queue does not allow is absent and nothing is shown. What the queue
 allows and a level above the person locked is present as `{ lockedBy, reason? }` where the control's
 value would be — `recording: { lockedBy: "team", reason: "Nobody on this team records" }` — and Omni
-renders that control disabled, saying who decided, so an agent who cannot press Record knows whether
-to ask their lead or their site. `lockedBy` is the discriminant: a value that carries it is the
+renders that control disabled, saying who decided. `lockedBy` is the discriminant: a value that carries it is the
 lock, so nothing that can be locked — a directory, a number — may carry that key itself. A
 contact's number and email are the same, since each identifies a person: where the queue says
 the agent may not see it, the provider sends `{ lockedBy }` in its place — the last digits or
@@ -982,11 +970,10 @@ nothing — and a CRM link carries a token, never the value with a flag the agen
 **What the queue locks is locked on the whole task.** A number the agent may not see appears
 nowhere else they read — not in the title, the reference, an attribute, a custom control's label,
 or a browser URL the agent computer shows; a browser whose URL must carry it says `urlVisibility: "hidden"`.
-The adapter is the one that knows the value, so it is the one held to it: given the values the
-queue locked, the validator refuses any other field carrying one, digits compared as digits so no
-formatting hides them (`task.locked.leak`), and a conformance run whose tasks lock a party's number
-or email states those values in `lockedValues`, since a run that cannot ask the question is not a
-pass. An agent application never has the value and never asks. A name is not locked.
+The adapter is held to it. Given the values the queue locked, the validator refuses any other
+field carrying one, digits compared as digits so no formatting hides them (`task.locked.leak`). A
+conformance run whose tasks lock a party's number or email states those values in `lockedValues`.
+An agent application never has the value and never asks. A name is not locked.
 
 **The lock is per audience.** Who sees the number is the provider's choice for each copy of the
 task: the member's, on their agent computer, and the leads', on the team member list. Hidden from the agent
@@ -1015,7 +1002,7 @@ inherit: true }` to give it up and inherit again — answered `applied` and repu
 `authenticated` state when something changed, a state and not a flicker, as every republish of
 `authenticated` is; and it is durable: the person's across sessions. A lead may also set a
 person's preference from their own screen, which arrives the same way. A preference is keyed by
-the capability's own name because it is the same capability at another level: effective in
+the capability's own name: effective in
 `Task.capabilities`, set for the team in `policies`, left to the person in `preferences`. The
 command `hold` acts on one call; the preference `hold` says whether the person wants the control
 at all, and an agent application renders it in its settings, never as the button on a call. Mute is in none of
@@ -1341,10 +1328,6 @@ type ProviderEventEnvelope<C extends Channel = Channel> = {
 };
 ```
 
-`ProviderEvent` and its envelope keep a `Provider` prefix where nothing else does, for a mechanical
-reason rather than a naming one: `Event` is a DOM global, and a bare one would shadow it for every
-adapter compiled against the browser lib.
-
 ### Adapter and connection
 
 ```ts
@@ -1487,13 +1470,10 @@ interface ProtocolViolation {
 
 **Each customer's admin chooses the words its agents see, in each language it serves**, in the
 provider, and the provider publishes them for the signed-in customer as `Snapshot.labels`,
-replaced whole by `labels-updated` when the admin changes them. Customer A's agents read *New call*
-where customer B's read *Entered*, on the same adapter, and a change reaches agents without an
-adapter release. That is how Genesys Cloud loads an organisation's presence names at sign-in and
-pushes the change when an admin edits one, and how Amazon Connect and NICE CXone keep agent state
-names per instance or business unit. A manifest is fixed when the adapter ships, so it carries no
-labels (`manifest.labels.moved`). `labels` is omitted, or `labels-updated` carries `{}`, when the
-customer set nothing, and the agent application shows its own words throughout.
+replaced whole by `labels-updated` when the admin changes them. Customer A's agents may read *New
+call* where customer B's read *Entered*, on the same adapter. The manifest carries no labels.
+`labels` is omitted, or `labels-updated` carries `{}`, when the customer set nothing, and the agent
+application shows its own words throughout.
 
 ```ts
 labels: {
@@ -1513,25 +1493,21 @@ the agent's languages in order, the tag whole and then without its last subtag, 
 own word; it never shows another language in their place. A single string is
 refused (`labels.phases.label`, `labels.historySteps.label`,
 `labels.taskTypes.singular`), as are an empty text (`….text`), a key that is not a language tag
-(`….language`) and one language given twice in different case (`….language.unique`). This is how
-Genesys Cloud words its presence definitions and NICE CXone its agent states: the value is the
-platform's, and the words are per language.
+(`….language`) and one language given twice in different case (`….language.unique`).
 
-The values underneath never change: a customer renames what its agents see, so a lead's counts by
-phase or by step still add up.
+The values underneath never change: a customer renames only what its agents see.
 
 ### Renaming a phase
 
 `labels.phases` renames the canonical `TaskPhase` values for the agent. It never adds a
 phase or removes one (`labels.phases.phase`).
 
-`TaskPhaseLabels` is `Partial` so that renaming one phase keeps the default wording for the rest —
-a customer changing "On Call" does not restate the other five.
+`TaskPhaseLabels` is `Partial`: renaming one phase keeps the default wording for the rest.
 
 **A task is labelled by the provider that owns it**, from that provider's `labels` merged over its
 channel defaults. Two adapters may word the same phase differently and each is right about its own
 tasks: a call reads as the voice platform names it while a chat beside it reads as its own does.
-How Omni words a view spanning several providers is its own presentation problem, not a provider's.
+How Omni words a view spanning several providers is Omni's concern, not a provider's.
 
 ### Naming the history steps
 
@@ -1600,8 +1576,7 @@ const DEFAULT_TASK_PHASE_LABELS = {
 
 `TaskTypePresentation` says what one kind of work is called, in `labels.taskTypes`. Unlike
 `labels.phases`, an entry **replaces the channel default outright** rather than merging.
-`singular` and `plural` are required together because pluralisation is not mechanical, and a
-half-supplied entry would leave Omni pairing one provider's noun with another's plural.
+`singular` and `plural` are required together.
 
 ### `DEFAULT_TASK_TYPE_PRESENTATION`
 
@@ -1651,10 +1626,9 @@ channel's entry in `DEFAULT_TASK_TYPE_PRESENTATION`. A mixed-channel list falls 
 `referenceLabel` labels `Task.reference`; it does not label `assignmentId`. Omni shows a
 reference only when both values are present.
 
-**So supply it whenever the task type has references.** Because an entry replaces the channel
-default outright, naming a task type and omitting `referenceLabel` removes the reference from the
-agent's view — the case or call number simply stops appearing, with nothing to indicate it was
-dropped. An adapter that wanted only a better noun loses a field it never meant to touch.
+**Supply it whenever the task type has references.** An entry replaces the channel default
+outright, so naming a task type and omitting `referenceLabel` removes the reference from the
+agent's view.
 
 ## Protocol contract rules
 
@@ -1670,15 +1644,11 @@ Report only values the provider can observe. Omit an unknown optional value; if 
 unknown, do not publish the structure that requires it. Never substitute a default, placeholder,
 or inference.
 
-Omni cannot distinguish an asserted zero from an unknown, and will present it to the agent as
-fact.
-
 ### 3. Omitted and empty are different claims
 
 Omitting a field says *I cannot see this*. An empty value says *I looked, and there is nothing*.
 
-Send whichever is true. An agent application renders them differently and cannot recover the distinction once
-it is lost.
+Send whichever is true. An agent application renders them differently.
 
 The same distinction applies to nested fields. Omit a nested field only when its value is unknown;
 use an explicit empty value when the provider knows it contains nothing.
@@ -1703,12 +1673,9 @@ Snapshots establish and replace provider state when an agent signs in, reconnect
 state read that answers unknown — a session not yet associated, a backend mid-failover — is not an
 empty state: the adapter keeps what it holds, stays `connecting`, and publishes a snapshot only
 once the provider has actually answered for this session, exactly as `connect()` may not resolve
-before it can provide a meaningful one. And emptiness is stated, never inferred: every snapshot
+before it can provide a meaningful one. Emptiness is stated, never inferred: every snapshot
 carries `taskCount`, the provider's own count reconciled against `tasks.length`, so a snapshot
-with no work says `taskCount: 0` in so many words and a blank or half-built state — which lacks
-the count — can never pass as a confirmed empty. Absence of knowledge is never evidence of
-absence, and every place "empty" is allowed to carry both meanings will eventually clear
-somebody's live call.
+with no work says `taskCount: 0`.
 
 Events report completed transactions after that baseline. Nothing is missed while the connection
 holds; when it drops, the reconnect snapshot re-establishes the baseline before any further event
@@ -1738,22 +1705,16 @@ A command therefore carries no key. The provider names the assignment, the membe
 member, and Omni refers to them by those names; **Omni never asks a provider to remember a name
 Omni made up.**
 
-A command whose second execution changes nothing needs no protection: committing a break that is
-already committed stops an agent who is already stopped. A command whose second execution has a
-cost — a dial places a second call — is not made safe by anyone, which is why it is never repeated
-without a person deciding to.
+A command is never repeated without a person deciding to.
 
 An agent dials. The provider places the call and the `dialling` answer is lost. Omni shows the dial
-as unknown, not failed. Within a moment the provider offers the resulting call through
-`task-offered` and reports the dial's `dial-outcome` under the `dialId` Omni sent, and the agent is
-on it; had nothing been placed, nothing arrives and the agent dials again. What Omni must not do is
-dial again on the agent's behalf — the one outcome worse than a lost answer is two phones ringing
-at the customer.
+as unknown, not failed. The provider offers the resulting call through `task-offered` and reports
+the dial's `dial-outcome` under the `dialId` Omni sent. Had nothing been placed, nothing arrives
+and the agent dials again. Omni never dials again on the agent's behalf.
 
 An agent presses Hold while the provider is reconnecting. Nothing is queued at either end: the
 adapter answers `failed` with `omni.unavailable`, Omni shows the refusal, and the agent presses
-again once the provider is `active` — against the state as it is then, rather than a held press
-fired into a state that has moved on.
+again once the provider is `active`.
 
 ### 7. Work is pulled, never pushed
 
@@ -1778,11 +1739,9 @@ normative definition; matching names alone do not establish shared meaning.
 
 A list the provider publishes — a destination directory, outcome codes, a task's custom
 controls, its browsers — is in the order the provider wants it shown, and an agent application keeps that order.
-A reader will find meaning in position unless something says there is none, so the provider
-decides: where it has an intention, an administrator's sequence, it lists in that order; where it
-has none, it orders by the label, so the order is visibly arbitrary and does not move under the
-reader. A directory that reorders itself as colleagues become free is a list lying about what it
-means. A record's steps are the exception with a stated order of their own, oldest first.
+Where the provider has an intention, an administrator's sequence, it lists in that order; where it
+has none, it orders by the label, so the order does not move under the reader. A directory does not
+reorder itself as colleagues become free. A record's steps are the exception with a stated order of their own, oldest first.
 
 ## Provider adapter requirements
 
@@ -1797,13 +1756,12 @@ Omni composes providers into one agent. No adapter needs to know another exists.
 
 An adapter reaches its platform over a WebSocket or a SignalR connection. Which of the two, which
 library, which framing and how it reconnects are the adapter's business and reach nothing in this
-contract — but that it is **one long-lived, ordered, bidirectional connection** is not optional,
-because the rest of this document rests on it.
+contract — but that it is **one long-lived, ordered, bidirectional connection** is not optional.
 
-Two properties are what everything else assumes. Events arrive in the order the provider observed
-them, and loss shows up as the connection dropping rather than as a message quietly going missing.
-That is why there is no sequence number to reconcile and no event log to replay: while the
-connection is up nothing has been lost, and when it comes back the adapter sends a snapshot.
+Events arrive in the order the provider observed them, and loss shows up as the connection dropping
+rather than as a message quietly going missing. There is no sequence number to reconcile and no
+event log to replay: while the connection is up nothing has been lost, and when it comes back the
+adapter sends a snapshot.
 
 Request/response polling does not have those properties and is not a transport for this contract.
 
@@ -1816,13 +1774,10 @@ never a flag set when the audio was opened; per session, the phone the agent hol
 platform restates on activation, not a mapping read once over HTTP. What the platform cannot hold
 -- an agent application's muted leg -- goes in `ConnectContext.store`, keyed by the task and gone with it.
 
-A fact read once over a connection and kept in the adapter object dies with the client. An agent application
-reload is the first client dying and a second coming up for the same session, and the second
-publishes the same truth about the same task as the first did, or the first was publishing
-something it made up: an assignment minted for the connection, audio remembered as a boolean, a
-phone the second never read. Three pieces of exactly that state were found in one adapter in an
-afternoon, and none of it was visible until the adapter was built twice. The test's `rebuild` is the test of this
-principle: given a way to build the adapter again, the run hands the session over and holds the
+A fact read once over a connection and kept in the adapter object dies with the client. An agent
+application reload is the first client dying and a second coming up for the same session, and the
+second publishes the same truth about the same task as the first did. The test's `rebuild` tests
+this: given a way to build the adapter again, the run hands the session over and holds the
 second to what the first published (`test.reload.snapshot`, `.history`, `.openAudio`, and the
 stream's own rules across the resync). An adapter that cannot be built twice against its platform
 and publish the same task is not a conformant adapter yet, whatever a single run says.
@@ -1917,8 +1872,7 @@ The list must not be empty or contain duplicates. It declares available sign-in 
 credentials and tokens never belong in the manifest.
 
 `manifest.id` partitions the `SecretStore`, so an id is first-claimed: an adapter whose id another
-loaded adapter already holds fails to load and is reported. It is never renamed to make room —
-that would move its secrets to a partition it has never used.
+loaded adapter already holds fails to load and is reported. It is never renamed to make room.
 
 ### Idle capabilities
 
@@ -1938,9 +1892,7 @@ They are published through `IDLE_CAPABILITIES`, with UI metadata in
 provider's contribution when that provider becomes inactive.
 
 **There is no `enabled` flag. Presence is the permission**, here as everywhere: a capability the
-provider names is offered, and one it omits is not. A boolean on top of an optional field would be
-a second way to say what absence already says, and **Omitted and empty are different claims** only
-holds while each says something different.
+provider names is offered, and one it omits is not.
 
 #### Dialpad (`dial`)
 
@@ -1962,8 +1914,7 @@ idleCapabilities: {
 
 **A contact restriction is scoped to the provider that declared it.** Omni's idle contact list is
 aggregated from every provider, but a `contacts-only` dialpad offers only the entries this provider
-contributed. Any other reading lets a second provider put destinations into a directory the first
-restricted precisely so it could control what was dialled.
+contributed.
 
 A declared dial capability requires `Connection.dial()` and a `dialOutcomes` declaration, since a
 dialpad dials. Omni sends the destination as the agent selected or typed it, under a `dialId` of
@@ -2003,25 +1954,20 @@ hidden when no active provider contributes one.
 
 `accessAppliesTo: "all-navigation"` has every redirect and subsequent navigation validated
 against the current combined policy, not only the starting URL. A provider may set
-`initial-url` to check the first hop alone, but that has to be asked for. A `block-all` policy
-enforced only on the initial URL stops nothing — one redirect leaves it — so the permissive
-reading is not something to inherit from a default.
+`initial-url` to check the first hop alone, but that has to be asked for.
 
 ##### Combining policies
 
 The personal browser is one browser shared by every provider that contributes to it, so their
 policies have to be combined. Omni does it in the order that fails closed:
 
-1. **An explicit `blockList` match denies the URL, whoever wrote it.** A block is a deliberate
-   statement about one address, and it is honoured across the whole combined policy — not only
-   within the policy that declared it.
+1. **An explicit `blockList` match denies the URL, whoever wrote it.** A block is honoured across
+   the whole combined policy, not only within the policy that declared it.
 2. Otherwise a URL is available when **any** contributing provider allows it, by its `allowList`
    or by an `allow-all` mode.
 3. Omni's own local policy denies on top of both.
 
-Allow-lists are contributions and blocks are vetoes. Without step 1 a single provider declaring
-`mode: "allow-all"` would silently undo every block every other provider had written, and nothing
-in the agent's view would show that it had happened.
+Allow-lists are contributions and blocks are vetoes.
 
 #### Calendar (`calendar`)
 
@@ -2051,14 +1997,7 @@ changes.
 | `party` | The person the activity reaches — a callback's customer — as a `Contact`. Optional. |
 | `attributes` | Optional ordered `Attribute` entries. Keys must be non-empty. |
 
-**There is no `type` field**, for the reason there is none on `Contact`: an open category is
-matched by nobody and defined by nobody, and calendars merge across providers exactly as contacts
-do, so one provider's `Callback` and another's `Call back` fragment a list that looks organised.
-Send the category as an attribute and Omni displays it.
-
-Nothing is lost by that here, because there is nothing for a category to drive. Nothing on the
-calendar varies by kind -- `schedule` takes no category -- and what an activity *is* already shows
-in what it carries: a callback has a `party`, a training does not.
+**There is no `type` field.** Send the category as an attribute and Omni displays it.
 
 #### Contacts (`contacts`)
 
@@ -2090,15 +2029,10 @@ Every other field is optional:
 | `email` | Optional original email address, preserved for display. |
 | `attributes` | Optional ordered `Attribute` entries. Keys must be non-empty. |
 
-**Nothing is required, because every field is genuinely unknown somewhere.** A call from an
-unrecognised number has an address and no name. A directory seeded from a mailbox has a name and an
-email and no number. A task's party on a withheld caller ID may have none of them. Requiring any
-one field would force exactly what **Never report a value you cannot observe** forbids — a
-fabricated "Unknown caller" that Omni cannot tell from a real one.
-
-So `Contact` is deliberately broad, and the same shape serves a directory entry the agent reaches
-out to and the party already on a task. Send what you can see. Omni shows the `name` where there is
-one and falls back to the number or email where there is not.
+**Nothing on `Contact` is required.** Send what you can see, and never a placeholder such as
+"Unknown caller". The same shape serves a directory entry the agent reaches out to and the party
+already on a task. Omni shows the `name` where there is one and falls back to the number or email
+where there is not.
 
 `normalizeContactNumber()` and `normalizeContactEmail()` produce the internal comparison keys.
 Adapters may use these exported helpers when they need identical indexing behavior, but must keep
@@ -2114,15 +2048,8 @@ Unicode dash, and rewrites a leading `00` to `+`. So `+1 (415) 555-0100`, `+1.41
 > with another provider's must publish `+`-prefixed numbers.
 
 **There is no `type` field, and Omni does not group the directory.** A category is an attribute
-like any other: send it as one and it is displayed with the rest. A closed set of categories would
-have to be defined member by member to mean anything across providers — see **Define a vocabulary;
-do not merely list it** — and an open one is worse than none, because two providers publishing
-`Lead` and `Prospect` for the same person produce a directory that looks organised and is not.
-
-That is the line `attributes` stays on the right side of. Omni renders keys and values and does not
-compute on them, so a provider writing `Dept` where another writes `Department` costs nothing;
-grouping on those keys would fragment the directory exactly as a free-form `type` did. Search
-across an agent's own contacts does the work a category was reaching for.
+like any other: send it as one and it is displayed with the rest. Omni renders attribute keys and
+values and does not compute on them.
 
 Merging follows the rule already stated for names. Where providers disagree on an attribute for the
 same contact, Omni keeps one value and adds each distinct alternative to the merged attributes,
@@ -2180,30 +2107,26 @@ reports later changes.
 | `authenticated` | A usable session exists. Includes the provider identity, the user's `capabilities` for the session, and optional token expiry time. |
 | `refreshing` | The adapter is refreshing its session. Existing provider identity and capabilities remain available, unchanged: a change to either is published as `authenticated`. |
 | `expired` | The session's time ran out, or its refresh is failing. It may include an identity and typed failure. The agent signs in again on the same session, and the workspace stays. |
-| `terminated` | The session was ended from outside this agent computer: by a lead, by the agent on another screen, or by the platform itself. `by` says who, a person by `UserId` or `provider` where no person was behind it (`authentication.terminated.by`), and `failure` says why and is never retryable (`authentication.terminated.failure`, `.retryable`). It is never reported as `expired`, which would hide who ended it, nor as `signed-out`, which is the agent's own act. The session's ending is the whole message: the agent application disposes the connection with `disconnect()` and shows `failure.message` on the sign-in, and the adapter reports no transport `error` beside it -- `reauthenticate` would say this session is restored, and it is not. |
+| `terminated` | The session was ended from outside this agent computer: by a lead, by the agent on another screen, or by the platform itself. `by` says who, a person by `UserId` or `provider` where no person was behind it (`authentication.terminated.by`), and `failure` says why and is never retryable (`authentication.terminated.failure`, `.retryable`). It is never reported as `expired` or `signed-out`. The agent application disposes the connection with `disconnect()` and shows `failure.message` on the sign-in, and the adapter reports no transport `error` beside it. |
 
 Omni calls `connect()` only after authentication reaches `authenticated`. Token refresh remains
 adapter-owned; the adapter publishes `refreshing`, followed by `authenticated` or `expired`.
 `refreshing` asks nothing of the agent and Omni shows nothing for it. If authentication expires
 during active work, Omni preserves the task workspace and shows reauthentication for that
-provider: the transport is still up and the tasks still on it, so this is a session problem with a
-session fix, rendered apart from a provider Omni cannot reach. Commands meanwhile answer
+provider, rendered apart from a provider Omni cannot reach. Commands meanwhile answer
 `omni.not-authenticated`.
 
 **Re-authentication restores the session; it does not replace it.** It runs on the session Omni
 kept, under the same `sessionId` — the old `flowId` died with the expiry, so the adapter issues a
 new challenge — and when the state returns to `authenticated` the connection and everything on it
-carry on: Omni does not call `connect()` again, since a second connection would be a second
-session for one agent. The exception is a transport that reported `error` with `recovery:
+carry on: Omni does not call `connect()` again. The exception is a transport that reported `error` with `recovery:
 "reauthenticate"`: that connection is finished, and once the session is restored Omni disposes it and
 calls `connect()` afresh, as for `reconnect` -- see **`transport-status`**. What "signing in again
 replaces the session" describes is a new `AuthenticationSession` under a new `sessionId`, after
 `signed-out`.
 
 **A sign-in the platform no longer allows is ended, not restored.** A role changed mid-shift can
-take away what the session was built on -- an agent made a lead may no longer have a phone, and
-the platform refuses to renew the softphone. Retrying cannot help and the same session cannot carry
-on, so the adapter deletes the secrets and publishes `terminated`, `by: "provider"`, with a failure
+take away what the session was built on, such as a phone. The adapter deletes the secrets and publishes `terminated`, `by: "provider"`, with a failure
 in the agent's words: `{ code: "phone-not-allowed", message: "Your sign-in no longer allows a phone.
 Sign in again.", retryable: false }`. The agent application disposes the connection and shows that
 message on the sign-in.
@@ -2212,9 +2135,8 @@ message on the sign-in.
 
 `capabilities` declares provider actions available to this user for the session rather than to one task: whether
 the agent may ask for a break, and whether they lead a team. It is declared by presence, like every
-capability in this contract, and it travels with the identity because it is part of who the agent
-is on this provider: the provider knows the roles, and says so at sign-in rather than leaving Omni
-to infer them from what arrives later.
+capability in this contract, and it travels with the identity: the provider states the roles at
+sign-in.
 
 | Field | Contract |
 | --- | --- |
@@ -2228,16 +2150,13 @@ A session action is available only when both the capability and Omni local polic
 **Capabilities are current, not fixed.** They describe the session as of its latest `authenticated`
 state. A provider that reads roles live — a lead demoted mid-shift — republishes `authenticated`
 with the new set through `subscribe()` on the authentication session, which Omni keeps open for
-the life of the connection for exactly this reason, and the next snapshot agrees with it. Omni
+the life of the connection, and the next snapshot agrees with it. Omni
 provisions what the capabilities call for at sign-in — a team panel for a lead, empty until the
 team member list arrives, and nothing for anybody else — and withdraws it on the next render when the
 capability goes. A command that arrives after its capability was withdrawn is answered `failed`
-with `omni.capability-not-enabled`: the provider names it, so Omni never has to infer from a
-capability change it may not have rendered yet that "you are no longer a lead" is the message
-rather than "that did not work". One trap for adapter authors: the natural guard on a republish
-compares the identity, and a demotion does not touch it — compare the capabilities, field by
-field, which is what `sameCapabilities()` does. The thing that changed is not the thing you are
-comparing, and `assertCapabilityWithdrawal` is the test that catches a guard which never fires.
+with `omni.capability-not-enabled`. A guard on a republish compares the capabilities field by
+field, with `sameCapabilities()`, not the identity, which a demotion does not touch.
+`assertCapabilityWithdrawal` tests this.
 
 ### Starting authentication
 
@@ -2247,12 +2166,9 @@ short-lived, opaque `flowId`; rejection returns `AuthenticationFailure`.
 
 #### Browser SSO
 
-**The redirect URI is fixed, never minted per flow.** An issuer that follows current guidance
-compares the redirect URI exactly against the one registered (RFC 9700 §2.1, §4.1.3), so a path
-carrying a request id is refused by every one of them. The host states the URI once, for this host
+**The redirect URI is fixed, never minted per flow.** The host states the URI once, for this host
 and adapter, as `AuthenticationContext.redirectUri`, and the provider registers it on its public
-client ahead of time. It takes one of the three forms RFC 8252 gives a native or browser app, as
-Google, Microsoft Entra and Okta register them:
+client ahead of time. It takes one of the three forms RFC 8252 gives a native or browser app:
 
 | Form | Example | When |
 | --- | --- | --- |
@@ -2356,13 +2272,11 @@ token on the agent's machine. If it was not told, `signOut()` still deletes and 
 `signed-out`, and answers `failed`, so the agent application can show that a session may remain at
 the provider. `close()` stops authentication-state observation but does not sign the agent out.
 The agent application ends the connection itself, with `disconnect()`: the sign-out is its own act,
-so the adapter reports no transport `error` for it, and a connection closed by the platform as the
-sign-out lands is not news to anyone.
+so the adapter reports no transport `error` for it.
 
 **The final moments are the agent application's to finish.** Its own steps before signing out --
 stopping capacity, putting tasks down -- may be retried within a short bound it states, and then
-given up; a step that failed never skips `signOut()`. A desk that skipped the adapter's sign-out
-because its own retirement failed left the token behind, and the next reload restored the session.
+given up; a step that failed never skips `signOut()`.
 
 ### How a session's secrets end
 
@@ -2372,8 +2286,8 @@ secrets **before** it publishes the ending, so that nothing is left for a reload
 | Ending | Secrets | The provider |
 | --- | --- | --- |
 | `signed-out` | Deleted, whether or not the provider was told. | Told where supported, as above. |
-| `terminated` | Deleted. | Never told: the session is already over, and a sign-out sent now could end the agent's newer session somewhere else. |
-| `expired` with a failure that says `retryable: true` | Kept, for the retry: a network outage does not sign out a floor. | Retried by the adapter. |
+| `terminated` | Deleted. | Never told. |
+| `expired` with a failure that says `retryable: true` | Kept, for the retry. | Retried by the adapter. |
 | `expired` otherwise | Deleted: the provider refused the token, or its time ran out. | Not told. |
 
 **The agent application makes sure after the adapter.** Once a session is `signed-out`,
@@ -2410,8 +2324,7 @@ Creates one live provider connection for the signed-in agent.
   that already has a live client is the agent moving agent computers -- an agent computer left open at work, signed in
   from home. The provider takes the new connection, and ends the first with `transport-status`
   `error` and `recovery: "displaced"`, so the first agent computer stops stating capacity and reporting legs
-  and shows the agent they are signed in elsewhere. Two live clients on one session would be two
-  sources for one agent, and the lead's list would follow whichever spoke last.
+  and shows the agent they are signed in elsewhere.
 - The returned connection owns reconnect until Omni calls `disconnect()` or aborts `context.signal`.
 - May be called again on the same session after that: once per `Connection`, not once per session.
   Omni disposes a connection whose `error` named `recovery: "reconnect"` with `disconnect()` and
@@ -2429,10 +2342,10 @@ Creates one live provider connection for the signed-in agent.
 | `autoAcceptTasks` | The one piece of local policy relayed to the provider, at connect, stated by the agent application on every connection and never assumed from its absence. When `true`, a pending task states its `acceptance`; when `false`, every task requires agent acceptance. Fixed for this connection, like everything else here: the provider states or omits `acceptance` by the value it was sent, and Omni validates by that same value, not by a policy that has since moved — a change reaches the provider through a fresh `connect()`. |
 | `timeZone` | The same value passed as `AuthenticationContext.timeZone`. The provider carries it on the identity and cuts every day-scoped figure this session reads by it. See **The agent's day**. |
 | `languages` | The same value passed as `AuthenticationContext.languages`. See **The agent's languages**. |
-| `phone` | The same value passed as `AuthenticationContext.phone`: how this session hears its calls. The type ties `host.mute` to it: a `softphone` session's agent application states what its Mute does, and a hardphone or conversation session's agent application cannot, so the omission is a compile error rather than a live seat's discovery. See **The station is the agent application's** in `guide/phone.md`. |
-| `store` | The session's operational store, kept by the agent application for the life of the session, across a reload of the agent application, and cleared at sign-out: where an adapter that composes a record keeps what its platform cannot hold for it, such as the interaction legs an agent application reported. Three functions, by key. Never for anything sensitive, which is `AuthenticationContext.secrets`, a store an agent application may clear aggressively. **A task's keys carry its assignment id and go with the task**: a key written about a task names the assignment id in the key, and is deleted before the task's end is published, so that nothing of a closed task survives its ending and nothing is left for whatever comes next -- a record with legs the agent application never reported against it. A session-scoped key carries no assignment id and outlives any task. The harness requires the store of every connection (`store.shape`, `store.get`, `.set`, `.delete`), watches the one it hands over, and names a task's key still held after `task-ended` (`test.store.retained`) or written about the task after its end -- a persist hung off a timer that saw the task as it was (`test.store.late`). The ordinary late write is the agent application's, not the adapter's: an agent application reports a leg without waiting for the answer, so an unmute can follow `complete` by a tick, and the adapter answers a report about a task that has ended `failed` with `omni.assignment-not-found` and writes nothing -- the agent application ends its own open legs at the task's end, so such a report is the agent application's error to see, and an agent application reads every `recordStep` answer and awaits the one for the leg it closes at a task's end, the only moment a refusal is expected, since a report nobody waits for is an error nobody can see; an adapter that names no task in its keys gets no cleanup check, which is a gap rather than a pass, never an exemption: the obligation is that nothing of a closed task survives its ending, and an adapter that keeps every open task in one session-scoped value owes exactly that inside the value, where the harness cannot look. One key per task, named for it, is the shape the harness can hold, and the shape to reach for. The store lists nothing, so an adapter that needs to find its tasks keeps a session-scoped index of ids beside them; at the task's end it deletes the body first and reindexes after, since a crash between the two then leaves an index naming a task with no body, which a reader skips, where the other order leaves a body for a task that has ended, which is the hazard itself. A reader of the index tolerates an id with no body as an ending that was underway, not as corruption. |
+| `phone` | The same value passed as `AuthenticationContext.phone`: how this session hears its calls. The type ties `host.mute` to it: a `softphone` session's agent application states what its Mute does, and a hardphone or conversation session's agent application cannot, and the omission is a compile error. See **The station is the agent application's** in `guide/phone.md`. |
+| `store` | The session's operational store, kept by the agent application for the life of the session, across a reload of the agent application, and cleared at sign-out: where an adapter that composes a record keeps what its platform cannot hold for it, such as the interaction legs an agent application reported. Three functions, by key. Never for anything sensitive, which is `AuthenticationContext.secrets`, a store an agent application may clear aggressively. **A task's keys carry its assignment id and go with the task**: a key written about a task names the assignment id in the key, and is deleted before the task's end is published, so that nothing of a closed task survives its ending. A session-scoped key carries no assignment id and outlives any task. The harness requires the store of every connection (`store.shape`, `store.get`, `.set`, `.delete`), watches the one it hands over, and names a task's key still held after `task-ended` (`test.store.retained`) or written about the task after its end (`test.store.late`). An agent application reports a leg without waiting for the answer, so an unmute can follow `complete` by a tick: the adapter answers a report about a task that has ended `failed` with `omni.assignment-not-found` and writes nothing. The agent application ends its own open legs at the task's end, reads every `recordStep` answer, and awaits the one for the leg it closes at a task's end. An adapter that names no task in its keys gets no cleanup check, but the obligation still holds: an adapter that keeps every open task in one session-scoped value removes a closed task from inside the value. Prefer one key per task, named for it. The store lists nothing, so an adapter that needs to find its tasks keeps a session-scoped index of ids beside them; at the task's end it deletes the body first and reindexes after. A reader of the index tolerates an id with no body as an ending that was underway, not as corruption. |
 | `host` | The agent application's report of the agent's station — devices, permissions, network — to consult before declaring the agent ready to the platform, and on every change. See **The agent application reports, the adapter decides** in `guide/phone.md`. |
-| `signal` | Optional cancellation signal: the agent application giving up on this sign-in. When it is aborted, stop startup promptly, begin no new work, and reject `connect()` with `signal.reason`, as the web platform's own fetch does. The harness hands `connect()` a signal already aborted and names a connection made anyway (`connect.signal.aborted`) or a failure with anything but `signal.reason` (`connect.signal.reason`). |
+| `signal` | Optional cancellation signal: the agent application giving up on this sign-in. When it is aborted, stop startup promptly, begin no new work, and reject `connect()` with `signal.reason`. The harness hands `connect()` a signal already aborted and names a connection made anyway (`connect.signal.aborted`) or a failure with anything but `signal.reason` (`connect.signal.reason`). |
 | `log` | Optional structured logging callback. Never include credentials, tokens, or sensitive contact data. |
 | `transportStatus` | Optional. The `connecting` arm of **`transport-status`**, for while `connect()` is still pending: same shape, same rule that `message` is safe for the agent to see. Callable only until `connect()` settles. See **Before the connection exists**. |
 
@@ -2449,8 +2362,7 @@ the count are the same for both; only the day they fall in follows whoever is lo
 
 So the agent application says which zone the session sees days in, and it says so first.
 `AuthenticationContext.timeZone` is that zone as an IANA name -- `Asia/Kolkata`, `America/Chicago` --
-never an offset, since an offset cannot survive a daylight-saving boundary and a day boundary is
-exactly where that bites (`context.timeZone`). It is stated before any identity exists, and
+never an offset (`context.timeZone`). It is stated before any identity exists, and
 `ConnectContext.timeZone` is the same value again. The provider carries it as `identity.timeZone`
 on every `authenticated` state, and cuts every day-scoped figure this session reads by it: the
 agent's own `shift`, and every member's `shift` on a lead's team list.
@@ -2472,9 +2384,8 @@ No figure is cut by it.
 Everything the provider writes for the agent to read -- a failure's `message`, a transport
 `message`, a refusal's reason -- is written for one person, and the agent application says which
 languages that person reads: `languages`, BCP 47 tags in order of preference, on both contexts and
-the same value in each. It is stated, never assumed, as the zone is: never empty, because an empty
-list would be a default nobody chose, and the provider's own default is what the agent application
-falls back to only when no tag it was given matches. The provider picks a language the way
+the same value in each. It is stated, never assumed, as the zone is, and never empty. The
+provider's own default is the fallback only when no tag it was given matches. The provider picks a language the way
 `localizedText()` does -- each tag whole, then without its last subtag, in the agent's order -- and
 words its messages in the first it has. The harness holds the host to the shape (`validateLanguages`).
 
@@ -2502,7 +2413,7 @@ a capability it agrees with the user's capabilities: a lead's snapshot carries `
 | `providerTime` | The provider's own instant of this read. Required of a provider that declares `timeCheck` (`snapshot.providerTime`), forbidden of one that does not (`snapshot.providerTime.unexpected`): a clock sample the agent computer counts durations from, saving it a `checkTime`. |
 | `break` | Complete break state, including status, its type -- the agent's own break, a ban, or tools not ready -- whether the agent may ask, reasons, retry details, a ban's terms, and any lead's prompt. See **Breaks** in `guide/breaks.md`. |
 | `tasks` | Complete set of tasks currently offered to or owned by this agent. |
-| `taskCount` | The provider's own count of those tasks, stated rather than inferred, and it must equal `tasks.length`. A snapshot with no work says `taskCount: 0` in so many words — a blank or unanswered state lacks the count and cannot pass as a confirmed empty. |
+| `taskCount` | The provider's own count of those tasks, stated rather than inferred, and it must equal `tasks.length`. A snapshot with no work says `taskCount: 0`. |
 | `contacts` | Required complete contact contribution when the manifest declares `contacts`; `[]` clears it. Omitted only when it does not. |
 | `calendar` | Required complete calendar contribution when the manifest declares `calendar`; `[]` clears it. Omitted only when it does not. |
 | `phone` | The phone as the platform sees it -- the device, whether it can take a call, its own mute where observed -- from a provider whose manifest declares `phoneStatus`; required there (`snapshot.phone.required`) and forbidden otherwise (`snapshot.phone.unexpected`). Replaced whole by `phone-updated`. See **The phone's own view** in `guide/phone.md`. |
@@ -2535,16 +2446,14 @@ surface in one place, and what obliges an adapter to implement each one.
 | `cancelBreak()` | The user's capabilities include `breaks`. |
 | `endBreak()` | The user's capabilities include `breaks`. |
 | `answerPrompt(answer)` | The user's capabilities include `breaks`. |
-| `requestNextCall()`, `cancelNextCall()`, `releaseLinedUp()` | The user's capabilities include `nextCall`. The three stand together: a lined-up call the agent could neither withdraw nor let go is a promise with no way out. See **The agent's own queue** in `guide/queue.md`. |
+| `requestNextCall()`, `cancelNextCall()`, `releaseLinedUp()` | The user's capabilities include `nextCall`. The three stand together. See **The agent's own queue** in `guide/queue.md`. |
 | `executeTeam(request)` | The user's capabilities include `lead`: the lead commands its lead capabilities allow, on the team surface and nowhere else. See **Lead commands** in `guide/lead.md`. |
-| `setPreference(request)` | The user's capabilities include `preferences`: the person's choice has to have somewhere to go. |
+| `setPreference(request)` | The user's capabilities include `preferences`. |
 | `recordStep(report)` | The manifest lists `softphone` among its `phones`. On a softphone the agent application mutes its own microphone on any call, and the provider's record has to have somewhere to take that leg; a hardphone's microphone is the phone's. See **The agent application records what it performs** in `guide/agent.md`. |
 | `openAudio(request)` | The manifest lists `softphone` among its `phones`. On a softphone the call's audio lands in Omni, so the adapter has to open it; a platform of hardphones alone never does. |
 
-**The four break methods stand or fall together.** Declaring `capabilities.breaks` at sign-in and then
-implementing `requestBreak` without `commitBreak` leaves an agent granted a break that can never
-start, and the two-phase coordination in **Coordinating a multi-provider break** in `guide/breaks.md` has no way to
-report that: `granted` is a promise to honour a later commit.
+**The four break methods stand or fall together.** `granted` is a promise to honour a later
+commit; see **Coordinating a multi-provider break** in `guide/breaks.md`.
 
 ### `Connection.snapshot()`
 
@@ -2587,17 +2496,13 @@ getUserDetails(ids: UserId[]): Promise<User[]>
 ```
 
 Required of any adapter that publishes a `UserId` — on a lead's `PendingPrompt.by`, on `Ban.by` where a person placed it, a
-team member list, or `history[].by`. Publishing an identifier Omni cannot resolve puts a name on screen
-that reads as a database key.
+team member list, or `history[].by`.
 
 - **Omit an id you cannot resolve; do not invent a name for it.** A missing entry says *I do not
   know this person*, which Omni renders as such. Ordering is not significant and the response may
   be shorter than the request.
-- **Take the whole list in one call.** Omni resolves a team member list or an interaction history as a batch, and
-  a per-id round trip multiplies that by its length.
-- **Omni caches a result for one hour, then resolves it again.** The identifier is stable across
-  sessions but the name behind it is not, so the cache expires on a clock rather than living for the
-  session. One hour is a starting figure and may be tuned; an adapter must not depend on any
+- **Take the whole list in one call.** Omni resolves a team member list or an interaction history as a batch.
+- **Omni caches a result for one hour, then resolves it again.** One hour is a starting figure and may be tuned; an adapter must not depend on any
   particular value, or on Omni asking again at any particular moment.
 
 This is the only place a name comes from. Task data carries identifiers alone —
@@ -2619,8 +2524,8 @@ Stops the connection and releases adapter-owned resources.
 
 | Field | Contract |
 | --- | --- |
-| `id` | Required identifier for this event, unique within the session. Omni does not act on it; it exists so an agent application log line and an adapter log line can be matched when something has to be traced. |
-| `sessionId` | The session that produced the event. Omni rejects any other value, which only reaches it if an adapter kept an old connection emitting after signing in again. |
+| `id` | Required identifier for this event, unique within the session. Omni does not act on it; it matches an agent application log line to an adapter log line. |
+| `sessionId` | The session that produced the event. Omni rejects any other value. |
 | `occurredAt` | Valid RFC-3339 timestamp with an explicit timezone, representing provider observation time. |
 | `event` | Typed `ProviderEvent` payload. |
 
@@ -2638,15 +2543,15 @@ identifies an instant; it does not prove that the agent application and provider
 Use an explicitly trusted clock in the relevant domain. Do not infer a general clock offset
 from event arrivals, shift source timestamps, or use an estimate to order events or create history.
 
-The current exceptions and their reasons are:
+The exceptions are:
 
 | Case | Exception and reason |
 | --- | --- |
 | Agent application display of provider deadlines (`expiresInSeconds`, `previewEndsInSeconds`, `wrapEndsInSeconds`, and `wrapOverSeconds` past the wrap) | Each is seconds from the publication that carried it, counted down -- or, for the overrun, on -- on the agent computer from receipt: the provider's own arithmetic, so no clock is compared and the transport delay is the only error. The countdown estimates the display only; it does not establish that the provider acted. Without usable time, show timing uncertainty. |
 | Agent application-triggered preview end | The agent computer counts `previewEndsInSeconds` down from receipt and issues `dial` when it reaches zero: the provider owns the deadline and the agent computer owns the trigger. It does not dial before the countdown has run out, and a reload restarts it from the next publication. |
 | Direct snapshot reads and method requests/results | These are reads/operations, not event envelopes, and their current types have no general event timestamp. A snapshot event still carries `occurredAt`; embedded source instants remain unchanged. Do not treat a method result or read completion time as an occurrence boundary. |
-| Agent application-provided provider-clock estimate | Best-effort ISO time may be supplied by the agent application for optional comparisons; it is not a source observation or accuracy guarantee. The reason is that the agent application does not own the provider clock. |
-| Provider receipt timestamps | The provider may use its own receipt instant for final records of receipt/processing because agent application timestamps are untrusted advisory input. Receipt must not be presented as an earlier action or capture boundary. |
+| Agent application-provided provider-clock estimate | Best-effort ISO time may be supplied by the agent application for optional comparisons; it is not a source observation or accuracy guarantee. |
+| Provider receipt timestamps | The provider may use its own receipt instant for final records of receipt/processing; agent application timestamps are advisory input. Receipt must not be presented as an earlier action or capture boundary. |
 | Optional source instants and deadlines | Omit only where the declared type permits absence and the source has no evidence or the policy has no deadline (for example unlimited preview). Do not replace absence with agent application time. |
 
 Every additional exception must be listed with its scope and reason before adoption. Estimates
@@ -2662,9 +2567,8 @@ nothing the agent computer shows is its own count. **The one sum a screen does i
 adds the seconds that have passed to a figure the provider stated, so a running duration moves
 without a trip to the provider every second. The figure and the clock it ticks on are both the
 provider's. The call under way is no exception: its timer counts from the provider's `answered`
-step's `at` against the provider's clock, never from the moment a screen saw the call begin, so the
-agent's own screen, a reloaded one and a lead's all show 12:40 together and none shows 0:05. A voice call
-under way -- `in-progress` or `paused` -- therefore carries its `answered` step (`task.history.answered.required`), and a screen
+step's `at` against the provider's clock, never from the moment a screen saw the call begin. A
+voice call under way -- `in-progress` or `paused` -- therefore carries its `answered` step (`task.history.answered.required`), and a screen
 with no answered step shows no timer rather than one of its own. A leg that has closed shows the
 provider's `seconds` on every screen, never a count a screen kept. Everything else comes from the
 wire.
@@ -2680,22 +2584,18 @@ and no count. A provider that publishes any of these instants therefore declares
 (`manifest.timeCheck.required`) and states `providerTime` on every snapshot
 (`snapshot.providerTime`). Two screens then differ by their delay and nothing else. Nothing
 assumes the screen's clock is set right, by NTP or otherwise: the screen's wall clock is never
-read for a duration, only its monotonic timer since a provider sample, so a computer whose clock
-is minutes out still shows the provider's numbers.
+read for a duration, only its monotonic timer since a provider sample.
 
 **Seconds left are worked out at each publication.** `expiresInSeconds`, `previewEndsInSeconds`,
 `wrapEndsInSeconds` and `endsInSeconds` are each the provider's arithmetic at the instant
-of the publication that carries them, never a value copied from an earlier one. A provider that
-builds the next publication by spreading the last one forward hands a reloaded agent computer a countdown
-already spent -- sixty seconds shown beside a lead's screen showing twenty -- and the stream
-names it: between two publications of one countdown the value loses at least the seconds the
+of the publication that carries them, never a value copied from an earlier one. The stream checks
+it: between two publications of one countdown the value loses at least the seconds the
 provider's own clock says passed, within a second of rounding (`stream.countdown.copied`, on an
 update against the last publication, and on a snapshot from a provider with a clock against its
 `providerTime`). Under `agent-command` the wrap's value reaches `0` and stays there while the agent
 overruns; that is the true value, not a copy. From then on the task carries `wrapOverSeconds`, how
-far past the expected wrap it is at that publication (`task.completing.wrapOverSeconds.required`),
-so a screen that reloads mid-overrun shows the same overrun as one that watched it happen. It
-counts the other way and is held the other way: between two publications it gains at least the
+far past the expected wrap it is at that publication (`task.completing.wrapOverSeconds.required`).
+It counts the other way and is held the other way: between two publications it gains at least the
 seconds that passed, within a second of rounding (`stream.overrun.copied`).
 
 **A deadline stated is a deadline kept.** The provider that says how long an offer has ends it
@@ -2737,7 +2637,7 @@ agent application implements the scheduler and the provider implements the clock
 The agent application may also expose `Host.estimateProviderTime({ providerId, sessionId })`. It returns an ISO
 `at` in that provider's clock domain, the same explicit scope and `clockId`, or `undefined` when
 unavailable. Optional `uncertaintyMs` is an estimate, not a guaranteed bound. The method is optional
-at the agent application level and is deliberately absent from `HostGuarantees`. A provider declaring time
+at the agent application level and is absent from `HostGuarantees`. A provider declaring time
 checks does not require the agent application to expose estimates, and an estimate need not originate from
 this check if the agent application has another explicitly configured source for that provider clock.
 
@@ -2757,8 +2657,7 @@ is inferred. Successful `recordStep` responses identify the provider-selected hi
 see **The agent application records what it performs** in `guide/agent.md` for correlation and retained bindings.
 
 A provider need not trust or adopt any agent application-supplied timestamp. It may timestamp an incoming
-message using its own clock at receipt and use that for its own processing/accounting. The reason
-for this exception is that agent application clocks and agent application estimates are not authoritative at the provider.
+message using its own clock at receipt and use that for its own processing/accounting.
 Receipt time must be described as receipt/observation time, not relabeled as the original agent application
 action, a recording's start or stop, or proof an operation applied. An existing field with a
 specific occurrence meaning still requires that evidence; this option does not silently redefine
@@ -2798,8 +2697,7 @@ missing from the snapshot, or ended during the read and still carried, is named
 
 `transport-status` is the only signal Omni has that a transport died. An adapter must emit
 `transport-status` with `connecting` or `error` as soon as it loses its transport, rather than
-leaving a stale `active` in place while it retries internally; Omni cannot distinguish a quiet
-healthy provider from a dead one. And what Omni is told, the agent is shown — see **The status is
+leaving a stale `active` in place while it retries internally. What Omni is told, the agent is shown — see **The status is
 seen, not merely known** under `transport-status`.
 
 #### Requesting a resync
@@ -2829,8 +2727,7 @@ safe for the agent to see.
 | `active` | The transport is up and the provider is serving this session. It is the only value under which work arrives. |
 | `error` | The adapter cannot serve the session and is not simply mid-reconnect. Say why in `message` (`event.transportStatus.message.required`), and say what revives it in `recovery` — both required here, and `recovery` forbidden on any other status. It is not terminal: an adapter that recovers on its own still reports `connecting` and then `active`, and one that cannot is revived as `recovery` says. |
 
-**An error names its recovery, and the agent application acts on that word.** The adapter knows why its session
-died; the agent application knows how to run a sign-in. `recovery` joins the two:
+**An error names its recovery, and the agent application acts on that word:**
 
 - **`reconnect`** — the session is good and this connection is not: a backend restart, a session the
   platform no longer recognises. Omni calls `disconnect()` on the dead connection and then
@@ -2848,16 +2745,14 @@ died; the agent application knows how to run a sign-in. `recovery` joins the two
   `reconnect`, and the fresh snapshot re-establishes state. The adapter tears nothing down itself
   and expects nothing to carry on: the connection that reported `error` is finished.
 - **`displaced`** — another client connected on this session and took it: the agent moved agent computers.
-  Nothing revives this connection on its own -- Omni does not reconnect, or it would take the
-  session straight back from the agent computer the agent just sat down at -- and the agent computer shows the agent
+  Nothing revives this connection on its own: Omni does not reconnect, and the agent computer shows the agent
   they are signed in elsewhere, with a way to take the session back, which is a `connect()` that
   displaces the other. See **`Adapter.connect(context)`**.
 
 **Before the connection exists.** A provider can hold a sign-in back before any connection
 stands: every agent licence on the site in use, a sign-in queue. The adapter retries as
 **Patience is the agent application's** asks, but until `connect()` resolves the agent application
-holds no `Connection` to hear `transport-status` from, and a first sign-in to a full site would
-just hang. So the adapter reports through `ConnectContext.transportStatus` -- `{ status:
+holds no `Connection` to hear `transport-status` from. The adapter reports through `ConnectContext.transportStatus` -- `{ status:
 "connecting", message }`, the same arm and the same safety rule -- and the agent application
 renders it exactly as it renders `connecting`. Only `connecting`: a sign-in that cannot succeed
 rejects `connect()`. It is callable only until `connect()` settles, and from then on the
@@ -2868,8 +2763,7 @@ it only where it is present.
 
 **Patience is the agent application's.** An adapter in `connecting` retries for as long as it takes and never
 has to decide when to stop. Omni owns giving up: after however long it chooses to wait, it may
-call `disconnect()` and either `connect()` afresh or surface the failure — so neither side waits
-for the other to blink.
+call `disconnect()` and either `connect()` afresh or surface the failure.
 
 **`transport` is about the transport, nothing else.** It does not say whether the agent is available,
 whether they are on a break, or how much work they can take: capacity travels on `setCapacity`,
@@ -2878,17 +2772,14 @@ availability on `BreakState`. Nor does it carry authentication — a session tha
 the transport underneath may be perfectly `active`. Provider sign-in identity likewise belongs to
 authentication state, not here.
 
-**Only `active` means work can arrive.** Omni stops expecting assignments in any other value, so an
-adapter that leaves a stale `active` in place is telling Omni to keep waiting for work that cannot
-come — see **Liveness**.
+**Only `active` means work can arrive.** Omni stops expecting assignments in any other value. See
+**Liveness**.
 
 **The status is seen, not merely known.** An agent application renders the transport's status where the agent
 works — `connecting` from the moment it is reported, `error` with what revives it — and shows the
-provider's `message` as written, never a generic "disconnected" in its place: the provider knows why,
-and the words are what tell the agent whether to wait, sign in again or call somebody. The same holds
-for the `failure.message` of an `expired` or `terminated` session. Never a
-healthy workspace over a transport that cannot serve it: an agent talking on an agent computer whose transport
-died was an incident, and it happened because the agent computer knew and did not say. The same obligation
+provider's `message` as written, never a generic "disconnected" in its place. The same holds
+for the `failure.message` of an `expired` or `terminated` session. Never show a
+healthy workspace over a transport that cannot serve it. The same obligation
 covers a `diagnostic`: shown where the agent works, and counted.
 
 ### `break-state`
@@ -2951,11 +2842,10 @@ not implement or assume invocation of Protocol's two-phase request/commit coordi
 
 
 For a multi-provider break attempt, "every provider" is the set of providers frozen when the
-attempt entered `requesting-break`. Omni commits only after every asked provider reports `granted` —
-that one is unconditional, because nothing has stopped yet and waiting costs only time. It enters
-`on-break` once every kept provider reports `on-break`; the commit bound decides who is kept,
-setting aside a provider that has not applied the commit rather than holding a break that has
-already begun elsewhere. Otherwise it follows the two-phase rules under **Coordinating a
+attempt entered `requesting-break`. Omni commits only after every asked provider reports
+`granted`, unconditionally. It enters `on-break` once every kept provider reports `on-break`; the
+commit bound decides who is kept, setting aside a provider that has not applied the commit.
+Otherwise it follows the two-phase rules under **Coordinating a
 multi-provider break**.
 
 ### `task-offered`
@@ -2968,8 +2858,7 @@ snapshots until it ends.
 
 **Every offer is owed an ending.** An assignment the provider introduced is an assignment it ends,
 with `task-ended` and an outcome, whatever became of the call: answered and completed, declined,
-withdrawn, abandoned in the ring, lapsed, taken over. An offer that is simply never mentioned
-again leaves the agent computer holding a task nobody will close, and the test names it
+withdrawn, abandoned in the ring, lapsed, taken over. The test names an offer that never ends
 (`stream.taskOffered.unended`). **Every dial is owed its outcome** the same way: a dial the test
 placed and the provider answered `dialling` with no `dial-outcome` by the end of the run is named
 (`stream.dialOutcome.missing`).
@@ -2987,16 +2876,15 @@ earlier event brought — and renders the call as live from that word, never fro
 precedes `openAudio` and is never a reply to it: a provider whose audio state comes from the
 platform, a station going in use the moment a call is answered, sends it then, before any agent application has
 opened anything, and `openAudio` has its own answer for what the agent application did. It
-names a task whose work has begun, and it alternates with `task-audio-ended`: audio that never
-started cannot end, so a live call whose provider says nothing about its audio is a provider in
-breach, not a state an agent computer fills in from its own devices.
+names a task whose work has begun, and it alternates with `task-audio-ended`. A live call whose
+provider says nothing about its audio is a provider in breach; an agent computer never fills that
+in from its own devices.
 
 The event is the transition and the task's `audio` field is the state. A `task-updated` re-states
 the audio its task already holds — republishing `started` on a hold is a statement, not a second
 arrival — but it does not move it: an update that itself flips the field is refused
 (`stream.taskUpdated.audio`), and the pairing at the moment audio arrives is the phase change
-without the field, then the event. Releasing `ended` is the one move an update may make, since
-wrapped audio has nothing left to end.
+without the field, then the event. Releasing `ended` is the one move an update may make.
 
 ### `task-audio-ended`
 
@@ -3026,7 +2914,7 @@ manifest's `settleMs`. A provider never answers `applied` for a completion it ha
 performed. Past the bound the agent application calls `snapshot()`: a snapshot still carrying the task is a task
 held open by a provider that said it was done, and the agent computer shows it as unsettled -- "Completing...
 the provider has not confirmed" -- naming the command; a snapshot no longer carrying it clears the
-task, since the ending was owed and lost. The test holds a provider to the same bound
+task. The test holds a provider to the same bound
 (`test.completion.unsettled`). The `task-audio-ended` event and the `completing` phase are likewise
 non-terminal. A replacement
 snapshot that no longer contains the task also clears it. Repeated `task-ended` delivery with the
@@ -3055,12 +2943,10 @@ state read that contradicted itself, a `task-ended` naming a task nobody held, a
 without a name. `expected` is the rule as a sentence, `observed` is what came instead, and
 `assignmentId` names the task where there is one. **Informational, never behavioural**: the provider has
 already done the safe thing before it speaks, and nothing in the task or break machinery reacts to
-a diagnostic. It exists so that the loudness reaches a person — an agent application renders each one where the
-agent works and keeps a count an operator can read, because a healthy workspace over a shouting
-console is the silence problem one layer up. One event per occurrence; the agent application counts, the
-provider does not batch. `testAdapter` treats a diagnostic delivered during a run as a
-violation (`diagnostic.raised`): a conformance run against a platform that is breaking its rules
-fails loudly rather than passing with a note. A task published under `capabilitySource:
+a diagnostic. An agent application renders each one where the agent works and keeps a count an
+operator can read. One event per occurrence; the agent application counts, the provider does not
+batch. `testAdapter` treats a diagnostic delivered during a run as a violation
+(`diagnostic.raised`). A task published under `capabilitySource:
 "not-yet-read"` is the same kind of fact, stated on the task instead, and fails a run the same way
 (`capabilitySource.notYetRead`); see **Task capabilities** in `guide/agent.md`.
 
@@ -3164,9 +3050,8 @@ never across providers.
 
 ### `userKey(providerId, userId)`
 
-The same treatment for a `UserId`, and needed for the same reason: user identifiers are
-issued by each provider independently, so two providers will eventually issue the same string for
-different people. Encode and join before storing or comparing.
+The same treatment for a `UserId`, which each provider issues independently. Encode and join
+before storing or comparing.
 
 Use it for every `UserId` — `history[].by`, team members, `memberId` on a
 lead command, `PendingPrompt.by`, and `Ban.by` where it names a person rather than `"provider"`. A bare one is only ever compared against another from the **same** provider; anything
@@ -3183,15 +3068,14 @@ Whether two sessions declare the same capabilities, field by field — key order
 Groups a record's consecutive entries of one step into a `HistorySpan` each — `step`, the first
 entry's `at`, and the `entries` themselves — so every agent application shows *Self-service*
 once where the record has two self-service entries in a row, with each entry's own `seconds`.
-A span states no total: the provider rounds each entry to the second, so a sum of them could
-differ from the provider's own. Only neighbours are grouped: a hold, an answer and another hold
+A span states no total. Only neighbours are grouped: a hold, an answer and another hold
 are three spans. See **Shown as spans** in `guide/agent.md`.
 
 ## Runtime validation
 
 Structural rules in this document are executable through the runtime validators Omni applies to
 adapter output. Behavioral rules are exercised through deterministic conformance scenarios. The
-same exported checks are used by Omni and adapter tests so their interpretations do not drift.
+same exported checks are used by Omni and adapter tests.
 
 | Function | Validates |
 | --- | --- |
@@ -3216,7 +3100,7 @@ same exported checks are used by Omni and adapter tests so their interpretations
 | `validateLanguages(languages)` | The agent's languages a host states on both contexts: a non-empty list (`context.languages`) of well-formed BCP 47 tags (`context.languages.tag`), none twice ignoring case (`context.languages.unique`). The harness holds `ConnectContext.languages` to it. |
 | `validateSessionStore(store)` | The session's store the agent application hands every connection: an object with `get`, `set` and `delete` (`store.shape`, `store.get`, `.set`, `.delete`). The harness holds `ConnectContext.store` to it. |
 | `validateCapacity(capacity)` | What the agent application states as capacity: a whole number of zero or more (`capacity.count`), zero being stopped by the agent application. The harness states one on connect and two, one and zero after the test, each answered `applied`, and holds any offer to the count in force (`stream.taskOffered.overCapacity`). |
-| `validateAuthenticationResult(result, method, path, { levels })` | What `start()` or `complete()` answered: a challenge or a rejection, a session or a rejection. A rejection's failure is held to its rules -- an `omni.` code the contract lists, and `omni.phone-not-permitted` never retryable, since the agent's station is configuration. `validateAuthenticationFailure(failure)` is the same check on a failure alone. |
+| `validateAuthenticationResult(result, method, path, { levels })` | What `start()` or `complete()` answered: a challenge or a rejection, a session or a rejection. A rejection's failure is held to its rules -- an `omni.` code the contract lists, and `omni.phone-not-permitted` never retryable. `validateAuthenticationFailure(failure)` is the same check on a failure alone. |
 | `validateRedirectUri(uri, path?)` | A host's fixed redirect URI in one of RFC 8252's forms: `https`, a reverse-domain private-use scheme, or loopback http to `127.0.0.1` or `[::1]`, with no fragment (`redirectUri.*`). |
 | `validateTaskCommand(command, task?, path, { levels })` | What a command needs to be issuable, against the task it names: its own shape -- a dial's `dialId`, an add's contact or number, a schedule's time, a remove naming exactly one person -- and, with the task, the capability the table above gates it on (`command.capability.<name>`, `.locked`), the phase it belongs to (`command.phase.*`, `command.phase.interaction` for every control on the call or the conversation), and the state that has to stand: a lead requested, somebody else still on the call (`command.removeFromCall.alone`), the caller off hold before the agent's part ends (`command.endCall.held`). An agent application validates before sending and an adapter before acting. |
 | `validateResult(result, method)` | What a connection method answered: the status it gives, a failure where the status says so and nowhere else, the failure's shape, and that an `omni.` code is one this contract names. |
@@ -3237,7 +3121,7 @@ Some rules need to know who is reading. `validateTeamMembers`, `validateSnapshot
 carries that agent reports `team.member.self`, on a `team-member-updated` and a `team-member-removed` as on the list. Given `capabilities`, a team member list published to a user who does not lead
 reports `team.unentitled`, and a team event to such a session reports `event.team.capability`; given
 `leadFeatures: true`, a snapshot without a team reports `team.required`, and given `leadFeatures: false`,
-anything of the team reaching the lead reports `team.unexpected` or `event.team.features`. Without them those rules are not checked, because they cannot be.
+anything of the team reaching the lead reports `team.unexpected` or `event.team.features`. Without them those rules are not checked.
 `testAdapter` passes all three, holding the switch off until it has sent it. Given the manifest, a
 snapshot or event that carries an instant the agent computer renders as a running duration under a manifest
 without `timeCheck` reports `manifest.timeCheck.required`.
@@ -3245,10 +3129,8 @@ without `timeCheck` reports `manifest.timeCheck.required`.
 `assertNoViolations(violations)` throws `ProtocolConformanceError` — which carries the full
 `violations` array — when the list is non-empty.
 
-**Omni must validate at runtime, not only in tests.** An adapter is loaded from a separate package
-and may be compiled against a different protocol version, so its output is untrusted input.
-Validating a snapshot before it replaces provider state is what stops a malformed task from
-reaching the workspace.
+**Omni must validate at runtime, not only in tests.** An adapter's output is untrusted input.
+Omni validates a snapshot before it replaces provider state.
 
 ### What the agent application does with what it refuses
 
@@ -3256,19 +3138,13 @@ A refusal has an aftermath on the agent computer and a report to the provider, a
 
 - **A refused snapshot replaces nothing.** The agent application keeps the last state it took from this
   provider whole, and shows the provider as faulted -- the transport as it stands, and the words
-  "last update refused" with the rule -- so the agent knows the view is standing still rather than
-  believing it current. It does not adopt the good half of a snapshot: a task the agent is on would
-  vanish from the agent computer while the call is up.
+  "last update refused" with the rule. It does not adopt the good half of a snapshot.
 - **A refused event is dropped and counted.** The state the agent application holds does not move for it. The
   provider is told, and may republish a corrected state or raise a `diagnostic`; the agent application retries
-  nothing. The agent computer shows nothing for it: the view kept moving for every other event, so "last
-  update refused" would be false of it, and a chip that said nothing would be right about the
-  transport. Counted, and the provider told, is all an agent application can truthfully do for one event.
+  nothing. The agent computer shows nothing for it.
 - **The provider is told, every time.** `refused(report)` carries the artefact, the envelope id for
   an event, and every violation with its rule and path. An adapter logs it at error and treats it as
-  its own defect until shown otherwise: what the agent application refused never reached the agent, and a
-  provider that hears nothing runs a whole shift beside a frozen agent computer with nothing wrong on its
-  side. The harness tells an adapter under test exactly as an agent application does
+  its own defect until shown otherwise. The harness tells an adapter under test exactly as an agent application does
   (`connection.refused.required`, `connection.refused.rejected`).
 
 ## Testing an adapter
@@ -3303,13 +3179,11 @@ A capability granted by a later session requires its methods just as one declare
 optional part of a task (`task.browsers`, `task.history`, `task.leadAssist`, …), the break's
 `reasons`, `pendingPrompt`, a ban and tools not ready, the team member list's `members` and a member's `request`, each declared contribution, and
 each event type (`event.task-ended`, …) — and so what a clean `violations` says nothing about.
-Nothing there is a violation: an adapter with no team has nothing to exercise. But a fixture with
-no tasks exercises no task rule, and a pass over it reads as coverage it is not.
+Nothing there is a violation.
 
 **A static run never answers a call.** It states a capacity and disconnects, so everything
 downstream of `answer` -- the room, the stage, audio, every phase past `pending`, every dial
-outcome -- stays in `notTested` for every adapter, and a rule about a live call is enforced only
-in each adopter's own tests. `{ withCall: true }` closes that: the test takes the first task the
+outcome -- stays in `notTested` for every adapter. With `{ withCall: true }` the test takes the first task the
 provider offers through one ordinary lifecycle -- accept it, wait for its audio and open it on a
 softphone, hold and resume where the task offers `hold`, end the call where it offers `endCall`,
 complete it with an outcome where the agent completes -- and holds every step to the rules an
@@ -3329,16 +3203,15 @@ the second adapter a `rebuild` gives comes up signed in as the same session from
 before it reads anything (`test.reload.session`), and is then held to everything the first was on
 connect: the methods its declarations call for, the agent application's report, a capacity stated to it, its
 snapshot read as the connect snapshot was, and its audio opened afresh on a task carried with
-`audio: "started"`, since the first client's session died with it. The result also says which rules the
-run evaluated, pass or fail, in `rulesTested`: the validators' as each was applied, the stream's
-as each case was considered, so a test that needs a rule to have run asserts it there rather than
-inferring it from an empty `violations`, and a rule absent from it was never looked at, which is a
-gap and not a pass. With the audio open on a softphone,
+`audio: "started"`. The result also says which rules the run evaluated, pass or fail, in
+`rulesTested`: the validators' as each was applied, the stream's as each case was considered. A
+test that needs a rule to have run asserts it there, not from an empty `violations`; a rule absent
+from it was never looked at. With the audio open on a softphone,
 the test mutes it for one second and reports the leg through `recordStep`, begun and then ended,
 and with the task on hold sends a mute begun there past the validator and expects `failed`, naming an
 adapter that records it (`test.recordStep.held`);
 expecting each report `recorded` with the provider-selected history `at` (`test.recordStep.failed`, `.rejected`, `result.recordStep.at`); then it mutes again and
-ends the call muted, as agents do, so the leg is open when the audio ends, the provider closes it
+ends the call muted, so the leg is open when the audio ends, the provider closes it
 in the completing publication or the open entry is refused (`task.history.muted.open`),
 and the test's closing report after the audio ended is expected `recorded` and to change nothing:
 a record restated afterwards with that leg's duration altered is named (`test.recordStep.overwritten`).
@@ -3348,44 +3221,34 @@ does, the test reloads the agent application as a reload happens: the first clie
 disconnected and its session closed (`test.reload.handover`), and only then is a second adapter
 built and connected for the same session with the same context and the same `store`; its snapshot
 must carry the task with that leg at its acknowledged provider timestamp and the reported actor, and the run goes on with the second as its
-connection to the end. A platform that holds the record hands it back, and an adapter that composed
-the record in memory has nothing and is named (`test.reload.snapshot`, `test.reload.history`,
-`.rejected`). The second adapter's snapshot is taken as any resync is: held to what the stream knew
+connection to the end. An adapter that composed the record in memory is named
+(`test.reload.snapshot`, `test.reload.history`, `.rejected`). The second adapter's snapshot is taken as any resync is: held to what the stream knew
 before it replaces it, so a phase gone backwards, a record that shrank or audio forgotten on a task
 still at work is named by the stream's own rules (`stream.snapshot.phase`, `.history`,
-`.audio`) and a reload is a place those rules keep working, not one where they stop. The second
-adapter is held to what the first was: the same provider
+`.audio`). The second adapter is held to what the first was: the same provider
 (`test.reload.manifest`), a snapshot that stands as any snapshot must, and a record that lost none
-of the entries the first had published -- a record once read is not unread across a reload either.
-A reconnect on the same adapter object would prove nothing, since an in-process adapter's memory
-survives it; only a second object separates kept-in-the-store from never-lost. And because the
-first client is gone before the second connects, there is no client for the platform to push the
-open task back to, and nothing about the reload is exempt from any rule. The second adapter opens its session from the same
-`secrets`, so the reload is a restore before it is anything else: an adapter that holds a session
-has already put what would rebuild it into the secrets store, from the moment it was handed one,
-not only when a flow completes -- the session is the adapter's, the store is the agent application's, and a
-agent application reload is exactly when no flow will run. And once the task has ended, the store the test
-handed the adapter holds no key naming the task's assignment id, delimited, never as a run of characters inside
-another id (`test.store.retained`); an adapter whose keys never named the task leaves the rule
-unevaluated, and the result says so rather than passing it: a task's keys go
-with the task, or whatever comes next inherits them. Outside the
+of the entries the first had published. Nothing about the reload is exempt from any rule. The
+second adapter opens its session from the same `secrets`: an adapter that holds a session has
+already put what would rebuild it into the secrets store, from the moment it was handed one, not
+only when a flow completes. Once the task has ended, the store the test handed the adapter holds no
+key naming the task's assignment id, delimited, never as a run of characters inside another id
+(`test.store.retained`); an adapter whose keys never named the task leaves the rule unevaluated,
+and the result says so. Outside the
 interaction phases with `hold` still declared -- in
 `confirmed`, where the provider publishes it, and in `completing` once this agent's interaction has ended -- the
-test sends `hold` past the validator that would hold it back, and expects `failed`: the adapter
-is the second gate on a control on the contact, and one that applies it outside this task's
-current interaction is named (`test.command.interaction`). With the task on hold, the test sends `end-call` past the
+test sends `hold` past the validator that would hold it back, and expects `failed`: an adapter
+that applies it outside this task's current interaction is named (`test.command.interaction`). With the task on hold, the test sends `end-call` past the
 validator the same way and expects `failed`, naming an adapter that ends the agent's part with the caller in the
 hold (`test.command.held`). The test cannot put a task into a phase the provider
 never publishes, so a provider that goes straight from `pending` to `in-progress` is checked in
 `completing` alone. A task the agent completes is
 completed from wherever it stands once the test has nothing left to do on it -- from `completing`
 after an `end-call`, or from `in-progress` where there is no call to end, which is every chat and
-email and a voice task offering no `endCall` -- so a conversation reaches its end as a call does.
+email and a voice task offering no `endCall`.
 The test stops where the task offers no way on and says nothing about what it could not reach. A
 softphone adapter written for a browser needs its audio APIs supplied by whatever runs the
-harness: the test opens audio outside a browser, and a provider that quietly stopped carrying audio
-where `AudioContext` was missing would be lying about the one thing the channel is for. It is off by default because it issues
-commands against whatever platform the adapter is connected to: turn it on against a test backend.
+harness: the test opens audio outside a browser. It is off by default: it issues commands against
+whatever platform the adapter is connected to. Turn it on against a test backend.
 
 ```ts
 const tested = await testAdapter(adapter, context, { collectOnly: true, withCall: true });
@@ -3393,18 +3256,11 @@ expect(tested.violations).toEqual([]);
 assertReached(tested, ["task.onCall", "task.audio", "event.task-ended"]);
 ```
 `assertReached(result, subjects)` is the paired assertion: it throws naming every subject the run
-never met, so a test that meant to check a team member list cannot pass on a fixture that never produced one.
-It reads like a guarantee and is a claim the adopter keeps making: it catches an adapter that
-stopped reaching a subject, not a list that stopped asking, so a list can rot to nothing and stay
-green. Keep it honest with a control beside it -- one subject the run genuinely cannot reach,
-asserted to throw -- so the assertion is shown to be looking rather than agreeing.
+never met. Pair it with a control: one subject the run cannot reach, asserted to throw.
 
 Three properties of the harness matter to adapter authors:
 
-- **Violations are collected, never thrown from inside the subscribe listener.** Throwing there
-  would unwind through the provider's own dispatch for a synchronous emitter, and would be
-  swallowed as an unhandled rejection for an asynchronous one — letting a non-conforming async
-  adapter pass.
+- **Violations are collected, never thrown from inside the subscribe listener.**
 - **Resources are released even when the adapter fails.** Every unsubscribe, `disconnect()`, and
   `close()` run in a `finally` block, and a throw from any of them is reported as
   `disconnectWasClean: false` rather than being hidden.
@@ -3438,8 +3294,7 @@ cannot be established from TypeScript structure alone.
 Adapters should run the relevant scenarios against deterministic test state before publishing.
 
 > **Assert both directions.** Each helper above rejects a violating input as well as accepting a
-> conforming one. A suite that only ever asserts "this conforming case does not throw" passes
-> unchanged if the helper is gutted, so pair every positive case with the violating twin.
+> conforming one. Pair every positive case with the violating twin.
 
 ## A provider does not style the workspace
 

@@ -4,19 +4,10 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// The guide's examples are documentation that can be wrong in shape, not only in name: one
-// declared a capability over an empty array for two releases, another satisfied an event type
-// without the event's own `type` field, and both read fine. Every ```ts block is compiled against
-// the package, and every type the guide declares under Shapes is compared with the package's type
-// of the same name in both directions, so the mirror cannot drift from what it mirrors.
-//
-// A block that does not parse -- a lone property, a bare literal, a method signature -- is a
-// fragment by design and is left to the identifier test. A block that parses is a complete
-// example and must type-check with no error at all. Names an example uses without declaring
-// (`createConnection`, `expect`) are placeholders, declared as `any` here and policed by the
-// identifier test.
+// A ```ts block that parses must type-check, and each type it declares must match the package's.
+// A block that does not parse is a fragment, left to guide.test.ts.
 
-/** Names an example uses without declaring them: stand-ins for the adapter's own code. Kept equal to the list in guide.test.ts. */
+/** Stand-ins for the adapter's own code. Kept equal to the list in guide.test.ts. */
 const PLACEHOLDERS = new Set(["adapter", "context", "createAcmeAuthentication", "createConnection", "execute", "executeTeam", "expect"]);
 
 const root = join(__dirname, "..");
@@ -53,7 +44,7 @@ const blocks: Block[] = GUIDE_FILES.flatMap(file => { const guide = readFileSync
   return block;
 }); });
 
-/** The file compiled for one block: its own imports pointed at the source, the rest supplied, and the mirror checked. */
+/** The file compiled for one block. */
 function fileFor(block: Block, placeholders: readonly string[]): string {
   const body = block.body.replace(/from "@xema\/omni-protocol(?:\/([a-z]+))?"/g, (_, sub: string | undefined) => `from "${source(sub === undefined ? modules.index : `${sub}.ts`)}"`);
   const preamble = Object.entries(modules).map(([key, file]) => {
@@ -62,11 +53,9 @@ function fileFor(block: Block, placeholders: readonly string[]): string {
   }).filter(line => line.length > 0);
   const real = exports.index;
   const mirror = block.types.filter(type => real.includes(type.name)).flatMap(({ name, generic, defaulted }) => {
-    // Both directions, so a field added on either side is a drift; a generic type is compared at
-    // each channel, and at its default where it has one.
+    // A generic type is compared at each channel, and at its default where it has one.
     const pairs = generic ? [...(defaulted ? [""] : []), '<"voice">', '<"chat">', '<"email">'] : [""];
-    // Assignability both ways catches a required field on either side; an optional field added
-    // on one side passes it, so the key sets are compared as well.
+    // Key sets are compared too, since assignability misses an optional field.
     return pairs.flatMap((args, index) => [
       `type __${name}_${index}_a = Real.${name}${args} extends ${name}${args} ? true : never; const __${name}_${index}_a: __${name}_${index}_a = true;`,
       `type __${name}_${index}_b = ${name}${args} extends Real.${name}${args} ? true : never; const __${name}_${index}_b: __${name}_${index}_b = true;`,
@@ -76,7 +65,7 @@ function fileFor(block: Block, placeholders: readonly string[]): string {
   });
   return [
     `import type * as Real from "${source(modules.index)}";`,
-    // Distributes over a union, so a field added to one variant on either side is a drift too.
+    // Distributes over a union.
     "type __Keys<T> = T extends unknown ? keyof T : never;",
     ...preamble,
     ...placeholders.map(name => `declare const ${name}: any;`),
@@ -128,25 +117,21 @@ describe("the guide's examples compile", () => {
       for (const block of blocks) writeFileSync(join(work, `${nameOf(block)}.ts`), fileFor(block, placeholders.get(nameOf(block)) ?? []));
     };
 
-    // A fragment is a block that does not parse, and that is decided by the parser alone -- not
-    // by tsc's error codes, which include import mistakes a complete example could make. tsc
-    // reports no semantic error while any file in the program fails to parse, so the fragments
-    // are taken out before the complete examples are checked.
+    // tsc reports no semantic error while any file fails to parse, so fragments are removed first.
     const fragments = new Set(blocks
       .filter(block => (ts.transpileModule(block.body, { reportDiagnostics: true, compilerOptions: { target: ts.ScriptTarget.ES2022 } }).diagnostics ?? []).length > 0)
       .map(block => nameOf(block)));
     write(new Map());
     for (const name of fragments) rmSync(join(work, `${name}.ts`));
 
-    // A name an example uses without declaring is a placeholder; it is declared and the block
-    // is checked again for everything else.
+    // A name used without a declaration is declared as a placeholder, and the block checked again.
     const second = compile();
     const placeholders = new Map<string, string[]>();
     for (const [name, found] of second) {
       const missing = found.filter(error => error.code === "TS2304").map(error => /Cannot find name '([^']+)'/.exec(error.text)?.[1]).filter((n): n is string => n !== undefined);
       if (missing.length > 0) placeholders.set(name, [...new Set(missing)]);
     }
-    // A placeholder is a name the guide chose, not one the code dropped: every one is on the list.
+    // Every placeholder is on the list.
     const strangers = [...placeholders.entries()].flatMap(([name, names]) => names.filter(n => !PLACEHOLDERS.has(n)).map(n => `${n} (${placeOf.get(name) ?? name})`));
     expect(strangers).toEqual([]);
     for (const block of blocks) {
@@ -157,16 +142,12 @@ describe("the guide's examples compile", () => {
     const wrong = [...third.entries()].map(([name, found]) => `${placeOf.get(name) ?? name} — ${found.map(error => `${error.code} ${error.text} (line ${error.line})`).join("; ")}`);
     expect(wrong).toEqual([]);
 
-    // The test is only as good as what it reaches: most blocks are complete examples and the
-    // Shapes section declares dozens of mirrored types, and it says so.
     const complete = blocks.filter(block => !fragments.has(nameOf(block)));
-    // And the mirror is whole: every type the package exports is declared under Shapes, so a
-    // type added to the code without a place in the guide is a failing build, not a gap found later.
+    // Every type the package exports is declared in the guide.
     const declared = new Set(blocks.flatMap(block => block.types.map(type => type.name)));
     const exportedTypes = [...readFileSync(join(root, "src", "index.ts"), "utf8").matchAll(/^export (?:type|interface) ([A-Za-z_$][A-Za-z0-9_$]*)/gm)].map(match => match[1] as string);
     expect(exportedTypes.filter(name => !declared.has(name))).toEqual([]);
     expect(complete.length).toBeGreaterThanOrEqual(35);
     expect(complete.flatMap(block => block.types).filter(type => exports.index.includes(type.name)).length).toBeGreaterThanOrEqual(60);
-    // Two bounded compiler processes plus parsing can exceed Vitest's 5s default on Node 20 CI.
   }, 30_000);
 });

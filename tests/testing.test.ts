@@ -52,8 +52,7 @@ describe("assertAuthenticationRestoreAndExpiry", () => {
   });
 
   it("validates every state, not only their order", () => {
-    // The same sequence three ways: as published, with a state that forgot what the session may
-    // do, and with a refresh that quietly changed it.
+    // The same sequence as published, with a state that forgot, and with a refresh that changed it.
     const ada = { id: "A-1", displayName: "Ada", timeZone: "Pacific/Chatham" };
     const sequence = (refreshing: AuthenticationState) => () => assertAuthenticationRestoreAndExpiry([
       { status: "authenticated", identity: ada, capabilities: { breaks: true } },
@@ -63,7 +62,7 @@ describe("assertAuthenticationRestoreAndExpiry", () => {
     expect(sequence({ status: "refreshing", identity: ada, capabilities: { breaks: true } })).not.toThrow();
     expect(sequence({ status: "refreshing", identity: ada } as unknown as AuthenticationState)).toThrow(/capabilities/);
     expect(sequence({ status: "refreshing", identity: ada, capabilities: {} })).toThrow(/refreshing/);
-    // Each state against the manifest's ladder: a level it does not declare is refused.
+    // A level the manifest does not declare is refused.
     const decidedBy = (setBy: string) => sequence({ status: "refreshing", identity: ada, capabilities: { breaks: true, preferences: [{ id: "hold", label: "Hold", enabled: true, setBy }] } });
     expect(decidedBy("team")).toThrow(/refreshing/);
     expect(decidedBy("teem")).toThrow(/preference.setBy.unknown/);
@@ -97,7 +96,7 @@ describe("assertCapabilityWithdrawal", () => {
   });
 
   it("holds a snapshot to withdrawn breaks", () => {
-    // Breaks withdrawn: nothing on the snapshot depends on it, so the lead's snapshot agrees.
+    // Breaks withdrawn, with nothing on the snapshot depending on them.
     const noBreaks = { ...lead, capabilities: { lead: EVERY_LEAD_CAPABILITY } } satisfies AuthenticationState;
     expect(() => assertCapabilityWithdrawal([lead, noBreaks], withMembers, manifest)).not.toThrow();
   });
@@ -151,7 +150,7 @@ describe("assertTaskCapabilityWithdrawal", () => {
 
   it("accepts a control withdrawn by a republish, refusing the command it governed and nothing else", () => {
     expect(() => assertTaskCapabilityWithdrawal([withHold, withoutHold], manifest, hold)).not.toThrow();
-    // The control: the same sequence, and a command under a capability that stayed, is not refused.
+    // The control: a command under a capability that stayed is not refused.
     expect(() => assertTaskCapabilityWithdrawal([withHold, withoutHold], manifest, { type: "end-call" })).toThrow(/for want of hold; it was accepted/);
   });
 
@@ -256,7 +255,7 @@ describe("assertBreakFollowsItsRequests", () => {
     // A reconnect snapshot resets where the break stands; the same state twice is nothing.
     const reconnect: ProviderEventEnvelope<"voice"> = { id: "r", sessionId: "session-1", occurredAt: at, event: { type: "snapshot", reason: "reconnected", snapshot: { ...idle, break: { status: "granted", canRequestBreak: true } } } };
     expect(rulesOf(() => assertBreakFollowsItsRequests([reconnect, state("starting-after-task"), state("starting-after-task", {}, "again")], idle))).toEqual([]);
-    // No implied baseline: a first delta cannot establish its own ordering preconditions.
+    // A first delta has no baseline.
     expect(rulesOf(() => assertBreakFollowsItsRequests([state("on-break")]))).toEqual(["stream.breakState.baseline"]);
   });
 
@@ -278,7 +277,7 @@ describe("assertAudioFollowsTheTask", () => {
   const call = (phase: Task<"voice">["phase"]): Task<"voice"> => ({ ...voiceTask, phase });
   const offered = (): ProviderEventEnvelope<"voice"> => ({ id: "e1", sessionId: "session-1", occurredAt: at, event: { type: "task-offered", task: { ...call("pending"), acceptance: "consent" } } });
   const updated = (phase: Task<"voice">["phase"], id = "e2"): ProviderEventEnvelope<"voice"> => ({ id, sessionId: "session-1", occurredAt: at, event: { type: "task-updated", task: call(phase) } });
-  // A connect-back brings a completing task back, and the update shows it: the party being dialled, ringing with the host's dial.
+  // A connect-back returns a completing task, with the party ringing on the host's dial.
   const connectingBack = (id: string): ProviderEventEnvelope<"voice"> => ({ id, sessionId: "session-1", occurredAt: at,
     event: { type: "task-updated", task: { ...call("in-progress"), onCall: [{ role: "party", dialId: "dial-9", stage: "ringing", since: at }] } } });
   const audioReady = (id = "e2b"): ProviderEventEnvelope<"voice"> => ({ id, sessionId: "session-1", occurredAt: at, event: { type: "task-audio-started", assignmentId: voiceTask.assignmentId } });
@@ -303,9 +302,9 @@ describe("assertAudioFollowsTheTask", () => {
   });
 
   it("refuses a task that completes around its audio: completing while the audio the stream holds is still started", () => {
-    // The stream holds the audio from the events, so an update that omits audio and moves to completing is caught too.
+    // An update that omits audio and moves to completing is caught too.
     expect(rulesOf(() => assertAudioFollowsTheTask([offered(), updated("in-progress"), audioReady(), updated("completing", "e5")]))).toEqual(["stream.taskUpdated.audioOpen", "stream.taskUpdated.audio"]);
-    // The control: audio ended first, as the guide orders it, and a completing task that never had audio.
+    // The control: audio ended first, and a task that never had audio.
     expect(rulesOf(() => assertAudioFollowsTheTask([offered(), updated("in-progress"), audioReady(), audioEnded, updated("completing", "e5"), ended]))).toEqual([]);
     expect(rulesOf(() => assertAudioFollowsTheTask([offered(), updated("in-progress"), updated("completing", "e5"), ended]))).toEqual([]);
   });
@@ -351,11 +350,10 @@ describe("assertAudioFollowsTheTask", () => {
     const party = (id: string, entry: Record<string, unknown>): ProviderEventEnvelope<"voice"> => ({ id, sessionId: "session-1", occurredAt: at, event: { type: "task-updated", task: { ...call("in-progress"), onCall: [{ role: "party", since: at, ...entry }] } } });
     const joined = { stage: "joined", dialId: "dial-9" };
     const back = [offered(), updated("in-progress"), audioReady(), audioEnded, updated("completing", "e5"), connectingBack("e6"), outcome("e7", "dial-9")];
-    // joined is transient: stated once on the publication after the answered outcome, and a party with no stage is on the call.
+    // joined is stated once, after the answered outcome; a party with no stage is on the call.
     expect(rulesOf(() => assertAudioFollowsTheTask([...back, party("e8", joined), party("e9", {})]))).toEqual([]);
     expect(rulesOf(() => assertAudioFollowsTheTask([...back, party("e8", joined), party("e9", joined)]))).toEqual(["stream.taskUpdated.stage.lingering"]);
-    // A completing task comes back on a party ringing, or joined by a dial whose answered outcome the stream saw: a stale copy
-    // carrying joined from a dial it never saw answered is the ending the agent never saw.
+    // A completing task comes back on a party ringing, or joined by a dial the stream saw answered.
     expect(rulesOf(() => assertAudioFollowsTheTask([...back, party("e8", joined)]))).toEqual([]);
     expect(rulesOf(() => assertAudioFollowsTheTask([offered(), updated("in-progress"), audioReady(), audioEnded, updated("completing", "e5"), party("e6", { stage: "joined", dialId: "dial-old" })])))
       .toEqual(["stream.taskUpdated.phase"]);
@@ -371,7 +369,7 @@ describe("assertAudioFollowsTheTask", () => {
   it("holds a resync snapshot to what the stream knew: no phase backwards, and no audio forgotten on a task still at work", () => {
     const resync = (task: Record<string, unknown>, id = "s1") => ({ id, sessionId: "session-1", occurredAt: at,
       event: { type: "snapshot", reason: "reconnected", snapshot: { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [task], taskCount: 1 } } }) as unknown as ProviderEventEnvelope<"voice">;
-    // The audio was up; a snapshot carrying the task at work without it lost state. One carrying it started, or completing with it ended, did not.
+    // A snapshot that carries the task at work without its audio lost state.
     expect(rulesOf(() => assertAudioFollowsTheTask([offered(), updated("in-progress"), audioReady(), resync(call("in-progress"))]))).toEqual(["stream.snapshot.audio"]);
     expect(rulesOf(() => assertAudioFollowsTheTask([offered(), updated("in-progress"), audioReady(), resync({ ...call("paused") })]))).toEqual(["stream.snapshot.audio"]);
     expect(rulesOf(() => assertAudioFollowsTheTask([offered(), updated("in-progress"), audioReady(), resync({ ...call("in-progress"), audio: "started" })]))).toEqual([]);
@@ -379,16 +377,16 @@ describe("assertAudioFollowsTheTask", () => {
     // A task does not go backwards on a resync either; the same phase, or a later one, stands.
     expect(rulesOf(() => assertAudioFollowsTheTask([offered(), updated("in-progress"), resync(call("confirmed"))]))).toEqual(["stream.snapshot.phase"]);
     expect(rulesOf(() => assertAudioFollowsTheTask([offered(), updated("in-progress"), resync(call("in-progress"))]))).toEqual([]);
-    // A task the snapshot carries under another assignment is another life, and is held to nothing the old one said.
+    // A task under another assignment is a new task.
     expect(rulesOf(() => assertAudioFollowsTheTask([offered(), updated("in-progress"), audioReady(), resync({ ...call("pending"), assignmentId: "alloc-43" })]))).toEqual([]);
   });
 
   it("refuses audio that moves before the work began, arrives twice, or ends where none arrived", () => {
     expect(rulesOf(() => assertAudioFollowsTheTask([offered(), audioReady()]))).toEqual(["stream.taskAudioStarted.beforeWork"]);
-    // A completing task's call is over: a connect-back returns it to in-progress before any audio arrives.
+    // A connect-back returns a completing task to in-progress before any audio arrives.
     expect(rulesOf(() => assertAudioFollowsTheTask([offered(), updated("in-progress"), audioReady(), audioEnded, updated("completing", "e5"), audioReady("e6")]))).toEqual(["stream.taskAudioStarted.beforeWork"]);
     expect(rulesOf(() => assertAudioFollowsTheTask([offered(), audioEnded]))).toEqual(["stream.taskAudioEnded.beforeWork", "stream.taskAudioEnded.silent"]);
-    // The defect this rule is for: a live call whose provider said nothing about its audio.
+    // A live call whose provider said nothing about its audio.
     expect(rulesOf(() => assertAudioFollowsTheTask([offered(), updated("in-progress"), audioEnded]))).toEqual(["stream.taskAudioEnded.silent"]);
     expect(rulesOf(() => assertAudioFollowsTheTask([offered(), updated("in-progress"), audioReady(), audioReady("e2c")]))).toEqual(["stream.taskAudioStarted.duplicate"]);
     expect(rulesOf(() => assertAudioFollowsTheTask([audioReady()]))).toEqual(["stream.assignment.unknown"]);
@@ -500,9 +498,9 @@ describe("TaskStream holds a task to the table: it does not go backwards", () =>
     // A callback the platform places on the same task shows the same thing without a host dial.
     const callingBack = [{ role: "party" as const, stage: "ringing" as const, since: at }, { role: "agent" as const, userId: "1042", since: at }];
     expect(rulesOf(seeded("completing").apply(update("in-progress", { onCall: callingBack })))).toEqual([]);
-    // The control: the same move with nobody being dialled is a stale republish, the ending the agent never saw.
+    // The control: the same move with nobody being dialled is refused.
     expect(rulesOf(seeded("completing").apply(update("in-progress")))).toEqual(["stream.taskUpdated.phase"]);
-    // And the party joins only on an answered outcome for that dial, as an added colleague does.
+    // The party joins only on an answered outcome for that dial.
     const ringing = new TaskStream(); ringing.seed({ tasks: [inPhase("in-progress", { onCall: dialled })] });
     const joined = [{ ...dialled[0]!, stage: "joined" as const }, dialled[1]!];
     expect(rulesOf(ringing.apply(update("in-progress", { onCall: joined })))).toEqual(["stream.taskUpdated.stage"]);
@@ -535,17 +533,17 @@ describe("TaskStream holds a record once read", () => {
     // Lost: an entry the host read is gone, or the whole record is.
     expect(rulesOf(seeded([answered, held]).apply(update([answered])))).toEqual(["stream.taskUpdated.history"]);
     expect(rulesOf(seeded([answered, held]).apply(update(undefined)))).toEqual(["stream.taskUpdated.history"]);
-    // An entry is known by its step and instant: the same hold restated with its final seconds is the same entry.
+    // An entry is known by its step and instant.
     expect(rulesOf(seeded([answered, { ...held, seconds: undefined }]).apply(update([answered, held])))).toEqual([]);
   });
 
   it("holds a resync snapshot to the same rule", () => {
     expect(rulesOf(seeded([answered, held]).apply(resync([answered])))).toEqual(["stream.snapshot.history"]);
     expect(rulesOf(seeded([answered, held]).apply(resync(undefined)))).toEqual(["stream.snapshot.history"]);
-    // The control: a snapshot restating the record, or adding to it, is what a snapshot is for.
+    // The control: a snapshot may restate the record or add to it.
     expect(rulesOf(seeded([answered, held]).apply(resync([answered, held])))).toEqual([]);
     expect(rulesOf(seeded([answered]).apply(resync([answered, held, muted])))).toEqual([]);
-    // And a snapshot replaces what is known: after it, the shorter record is the one held.
+    // After a snapshot, the shorter record is the one held.
     const stream = seeded([answered]); stream.apply(resync([answered, held]));
     expect(rulesOf(stream.apply(update([answered])))).toEqual(["stream.taskUpdated.history"]);
   });
@@ -576,7 +574,7 @@ describe("TaskStream holds terms once read", () => {
       ({ id: "s1", sessionId: "session-1", occurredAt: at, event: { type: "snapshot", reason: "reconnected", snapshot: { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [{ ...voiceTask, capabilitySource }], taskCount: 1 } } });
     expect(rulesOf(seeded("queue").apply(resync("not-yet-read")))).toEqual(["stream.snapshot.capabilitySource"]);
     expect(rulesOf(seeded("nobody").apply(resync("not-yet-read")))).toEqual(["stream.snapshot.capabilitySource"]);
-    // The control: terms arriving on a snapshot, or restated by one, are what a snapshot is for.
+    // The control: a snapshot may bring or restate the terms.
     expect(rulesOf(seeded("not-yet-read").apply(resync("queue")))).toEqual([]);
     expect(rulesOf(seeded("queue").apply(resync("queue")))).toEqual([]);
     // And a task the stream never knew arrives under whatever terms it has.
@@ -604,7 +602,7 @@ describe("TaskStream places a dial outcome", () => {
     const s = stream();
     s.dialled("dial-7f2");
     expect(rulesOf(s.apply(outcome("dial-7f2")))).toEqual([]);
-    // Once: a dial ends one way, and a second outcome is a second claim about the same dial.
+    // A dial has one outcome.
     expect(rulesOf(s.apply(outcome("dial-7f2", "e2")))).toEqual(["stream.dialOutcome.duplicate"]);
     expect(rulesOf(stream().apply(outcome("dial-9")))).toEqual(["stream.dialOutcome.unknown"]);
   });
@@ -619,7 +617,7 @@ describe("TaskStream places a dial outcome", () => {
     expect(rulesOf(s.apply(wrap("w2", "2026-08-21T09:00:40Z", 60)))).toEqual(["stream.countdown.copied"]);
     expect(rulesOf(s.apply(wrap("w3", "2026-08-21T09:00:40Z", 20)))).toEqual([]);
     expect(rulesOf(s.apply(wrap("w4", "2026-08-21T09:01:00Z", 1)))).toEqual([]);
-    // A resync from a provider with a clock is a publication at providerTime, held the same way; one without a clock is not.
+    // A resync from a provider with a clock is held the same way; one without a clock is not.
     expect(rulesOf(s.resync({ providerTime: "2026-08-21T09:01:30Z", tasks: [{ ...voiceTask, phase: "completing", audio: "ended", onCall: [], wrapAllowance: 60, wrapEndsInSeconds: 60 }] }, "snapshot"))).toEqual(["stream.countdown.copied"]);
     expect(rulesOf(s.resync({ tasks: [{ ...voiceTask, phase: "completing", audio: "ended", onCall: [], wrapAllowance: 60, wrapEndsInSeconds: 60 }] }, "snapshot"))).toEqual([]);
   });
@@ -659,7 +657,7 @@ describe("TaskStream places a dial outcome", () => {
     const ringing: Task<"voice"> = { ...voiceTask, onCall: [{ role: "added", contactId: "tier2", dialId: "dial-7f2", stage: "ringing", since: at }] };
     const joined: Task<"voice"> = { ...voiceTask, onCall: [{ role: "added", contactId: "tier2", dialId: "dial-7f2", stage: "joined", since: at }] };
     const update = (task: Task<"voice">, id: string): ProviderEventEnvelope<"voice"> => ({ id, sessionId: "session-1", occurredAt: at, event: { type: "task-updated", task } });
-    // The outcome is the transition and the stage the state: outcome first, then the room restated.
+    // The outcome comes first, then the room restated.
     const s = new TaskStream();
     s.seed({ tasks: [ringing] });
     expect(rulesOf(s.apply(outcome("dial-7f2")))).toEqual([]);
@@ -678,7 +676,7 @@ describe("TaskStream places a dial outcome", () => {
   });
 
   it("places an outcome against a task that has already ended", () => {
-    // A dial launched late routinely outlives its call, and an agent who moved on still learns nobody was reached.
+    // A dial may outlive its call and still owes an outcome.
     const s = new TaskStream();
     s.seed({ tasks: [voiceTask] });
     s.dialled("dial-late");
@@ -727,15 +725,13 @@ describe("assertBreakBeginsAfterTask", () => {
 
 describe("assertDeniedAndRetriedBreak", () => {
   it("accepts a refusal that returns to not-requested and a later grant", () => {
-    // There is no `denied` approval: a refusal leaves nothing pending, because a request
-    // nobody is coming to decide is worse than none.
+    // A refusal leaves nothing pending.
     expect(() => assertDeniedAndRetriedBreak(["awaiting-approval", "not-requested", "awaiting-approval", "granted"])).not.toThrow();
     expect(() => assertDeniedAndRetriedBreak(["awaiting-approval", "not-requested", "awaiting-approval", "on-break"])).not.toThrow();
   });
 
   it("accepts a provider that decides alone: granted at once, refused, granted again", () => {
-    // No approver, so the request never waits on a person -- it is granted the moment it is
-    // made. The rule is unchanged: the refusal still has to return to not-requested first.
+    // With no approver, a request is granted at once; a refusal still returns to not-requested first.
     expect(() => assertDeniedAndRetriedBreak(["granted", "not-requested", "granted"])).not.toThrow();
     expect(() => assertDeniedAndRetriedBreak(["granted", "not-requested", "granted", "on-break"])).not.toThrow();
   });
@@ -789,7 +785,7 @@ describe("browser isolation", () => {
       { providerId: "voiceco", assignmentId: "call-1-a", taskType: "Support", browser: isolated },
       false,
     )).not.toThrow();
-    // Two isolated browsers do not share with each other either: "no key" is not a matching key.
+    // Two isolated browsers do not share either.
     expect(() => assertBrowserProfileIsolation(
       { providerId: "voiceco", assignmentId: "call-1-a", taskType: "Support", browser: isolated },
       { providerId: "voiceco", assignmentId: "call-1-a", taskType: "Support", browser: isolated },
@@ -804,7 +800,7 @@ describe("browser isolation", () => {
       { providerId: "otherco", assignmentId: "call-1-a", taskType: "Support", browser },
       true,
     )).toThrow(/Browser profile sharing mismatch/);
-    // And in the other direction, so the helper is known to check rather than to throw.
+    // And in the other direction.
     expect(() => assertBrowserProfileIsolation(
       { providerId: "voiceco", assignmentId: "call-1-a", taskType: "Support", browser },
       { providerId: "voiceco", assignmentId: "call-2-a", taskType: "Support", browser },
@@ -829,9 +825,7 @@ describe("browser isolation", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 // testAdapter: the conformance harness.
-// ---------------------------------------------------------------------------
 
 /** A voice host with everything working: the microphone captured and flowing, a speaker present. */
 const speaking: HostReport = { online: true, audio: { input: { status: "available", localAudio: {} as MediaStream, flowing: true }, output: { status: "available" } } };
@@ -857,8 +851,7 @@ const conformingManifest = {
   phones: ["softphone", "hardphone"],
 } satisfies Manifest<"voice">;
 
-// Declares breaks and publishes a UserId, so the conforming connection below has to carry the
-// four break methods and getUserDetails().
+// Declares breaks and publishes a UserId, so the connection needs the four break methods and getUserDetails().
 const conformingSnapshot = {
   transport: "active",
   sessionId: "session-1",
@@ -919,19 +912,19 @@ interface AdapterOverrides {
   ignoresHost?: boolean;
   /** An adapter that does one half of consulting the host: reads the report and never subscribes, or subscribes and never reads. */
   consultsHost?: "report-only" | "subscribe-only";
-  /** Sees the context connect() was handed, for a fixture that must use what the host gave it rather than what the test holds. */
+  /** Sees the context connect() was handed. */
   onConnect?: (connectContext: ConnectContext) => void;
-  /** Publishes once the host has stated capacity, which is when a provider may assign: where a fixture's offers belong. */
+  /** Publishes once the host has stated capacity. */
   emitOnCapacity?: (listener: (envelope: ProviderEventEnvelope<"voice">) => void) => void;
-  /** Publishes once the host has stated count 0, host-stopped: where a fixture's promises it can no longer keep belong. */
+  /** Publishes once the host has stated count 0, host-stopped. */
   emitOnStop?: (listener: (envelope: ProviderEventEnvelope<"voice">) => void) => void;
   /** Publishes once the application switches the team feature on. Absent, the conforming adapter answers with an empty team. */
   emitOnLeadFeatures?: (listener: (envelope: ProviderEventEnvelope<"voice">) => void) => void;
-  /** Told when the host unsubscribes, so a fixture stops speaking to a client that is gone. */
+  /** Told when the host unsubscribes. */
   onUnsubscribe?: () => void;
   /** Publishes authentication states to the harness once it subscribes to the session. */
   emitAuthentication?: (listener: (state: AuthenticationState) => void, secrets: SecretStore) => void;
-  /** A token the adapter stores in the secrets when its session is created, as a real adapter does after sign-in. */
+  /** A token the adapter stores in the secrets when its session is created. */
   storesSecret?: boolean;
   /** Methods to replace, or to remove by passing `undefined`. */
   connection?: Partial<Record<keyof Connection<"voice">, unknown>>;
@@ -973,8 +966,7 @@ function makeAdapter(overrides: AdapterOverrides = {}) {
       if (overrides.connect !== undefined) return overrides.connect();
       let subscribed: ((envelope: ProviderEventEnvelope<"voice">) => void) | undefined;
       let emittedOnCapacity = false;
-      // A voice adapter consults the host before it declares the agent ready to its platform.
-      // A voice adapter reads the host's report before it declares the agent ready, and subscribes so it hears of every change.
+      // A voice adapter reads the host's report and subscribes before it declares the agent ready.
       if (overrides.ignoresHost !== true && overrides.consultsHost !== "subscribe-only") connectContext.host.report();
       if (overrides.ignoresHost !== true && overrides.consultsHost !== "report-only") connectContext.host.subscribe(() => undefined);
       overrides.onConnect?.(connectContext);
@@ -1060,7 +1052,7 @@ describe("testAdapter", () => {
     expect(await on("softphone", {}, stillHost({ online: true }, { muteUnavailableOnHold: true }, "stream"))).toEqual(["context.host.audio.required"]);
     // What the host's Mute does is stated on a softphone, in one of two words, and nowhere else.
     expect(await on("softphone", {}, stillHost(speaking, { muteUnavailableOnHold: true }, "station"))).toEqual([]);
-    // The softphone host promises its Mute is unavailable on hold; a hardphone's host holds no mute to promise anything of.
+    // The softphone host promises its Mute is unavailable on hold.
     expect(await on("softphone", {}, stillHost(speaking, {}, "stream"))).toEqual(["host.guarantee.muteUnavailableOnHold.required"]);
     expect(await on("hardphone", { connection: { openAudio: undefined, recordStep: undefined } }, stillHost({ online: true }, { muteUnavailableOnHold: true }))).toEqual(["host.guarantee.muteUnavailableOnHold.unexpected"]);
     expect(await on("softphone", {}, stillHost(speaking, { muteUnavailableOnHold: true }))).toEqual(["host.mute.required"]);
@@ -1068,7 +1060,7 @@ describe("testAdapter", () => {
     expect(await on("hardphone", { connection: { openAudio: undefined, recordStep: undefined } }, stillHost({ online: true }, {}, "stream"))).toEqual(["host.mute.unexpected"]);
     // A hardphone session: the host has no audio to report and nothing to open.
     expect(await on("hardphone", { connection: { openAudio: undefined, recordStep: undefined } }, stillHost({ online: true }))).toEqual([]);
-    // A softphone's host handed to a hardphone session is wrong three times: it promises a mute it does not hold, reports audio it does not have, and states a mute it cannot perform.
+    // A softphone's host handed to a hardphone session is wrong three times.
     expect(await on("hardphone")).toEqual(["host.guarantee.muteUnavailableOnHold.unexpected", "context.host.audio.unexpected", "host.mute.unexpected"]);
     // The choice is held to the manifest, and required on voice.
     expect(await on("hardphone", { manifest: { ...conformingManifest, phones: ["softphone"] } })).toContain("context.phone.unsupported");
@@ -1097,10 +1089,10 @@ describe("testAdapter", () => {
     expect(without.violations.map(v => v.rule)).toContain("context.timeZone");
     const offset = await testAdapter(makeAdapter({}).adapter, { ...context, timeZone: "+05:30" }, { collectOnly: true });
     expect(offset.violations.map(v => v.rule)).toContain("context.timeZone");
-    // A zone is judged by what it denotes: the host says Asia/Kolkata, the provider keeps Asia/Calcutta, one zone.
-    const alias = await testAdapter(makeAdapter({ identityTimeZone: "Asia/Calcutta" }).adapter, { ...context, timeZone: "Asia/Kolkata" }, { collectOnly: true });
-    expect(alias.violations.map(v => v.rule)).toEqual([]);
-    // An identity without a zone is not an identity on this wire; one with somebody else's day is told so.
+    // A zone is judged by what it denotes: Asia/Calcutta is Asia/Kolkata.
+    const sameZone = await testAdapter(makeAdapter({ identityTimeZone: "Asia/Calcutta" }).adapter, { ...context, timeZone: "Asia/Kolkata" }, { collectOnly: true });
+    expect(sameZone.violations.map(v => v.rule)).toEqual([]);
+    // An identity without a zone, or with another zone, is named.
     expect(await rules({ identityTimeZone: false })).toContain("authentication.identity.timeZone");
     expect(await rules({ identityTimeZone: "America/Chicago" })).toEqual(["authentication.identity.timeZone.republished"]);
   });
@@ -1119,25 +1111,23 @@ describe("testAdapter", () => {
   });
 
   it("catches a preview task that leaves preview still carrying its deadline, through the full run", async () => {
-    // The natural provider implementation spreads the old task into the new one, and its own
-    // state looks right; only the host's boundary sees the deadline a task past preview cannot have.
+    // A task past preview cannot keep its deadline.
     const previewed = { ...conformingSnapshot.tasks[0]!, assignmentId: "call-77", capabilities: {}, browsers: [], phase: "preview" as const, audio: undefined, history: undefined,
       previewEndsInSeconds: 120, atDeadline: "provider-dials" as const };
     const withPreview = { ...conformingSnapshot, tasks: [previewed], taskCount: 1 } satisfies Snapshot<"voice">;
     const update = (task: Task<"voice">): ProviderEventEnvelope<"voice"> =>
       ({ id: "evt-spread", sessionId: "session-1", occurredAt: "2026-08-21T09:01:30Z", event: { type: "task-updated", task } });
-    // The call is answered on the way: a call under way carries its answered step whichever way it began.
+    // A call under way carries its answered step.
     const history = { steps: [{ step: "answered" as const, at: "2026-08-21T09:01:30Z" }] };
     const spread = await rules({ snapshot: withPreview, emit: listener => listener(update({ ...previewed, phase: "in-progress", history })) });
     expect(spread).toEqual(["task.preview.deadline.unexpected"]);
-    // The control: the same move with both fields dropped is exactly what the guide asks for.
+    // The control: the same move with both fields dropped.
     const dropped = await rules({ snapshot: withPreview, emit: listener => listener(update({ ...previewed, phase: "in-progress", history, previewEndsInSeconds: undefined, atDeadline: undefined })) });
     expect(dropped).toEqual([]);
   });
 
   it("says what the run never reached, so a clean result is read for what it covers", async () => {
-    // The rich fixture carries a task, a contact and an activity but no team member list, no break reasons,
-    // no lead's prompt, no ban, and delivers no event; the bare fixture reaches nothing at all.
+    // The rich fixture lacks a team member list, break reasons, a prompt, a ban and events; the bare one reaches nothing.
     const run = async (overrides: AdapterOverrides) =>
       (await testAdapter(makeAdapter(overrides).adapter, context, { collectOnly: true })).notTested;
     const state = (subjects: readonly ContractSubject[]) => subjects.filter(subject => !subject.startsWith("event."));
@@ -1149,8 +1139,7 @@ describe("testAdapter", () => {
       "event.contacts-updated", "event.calendar-updated", "event.shift-updated", "event.phone-updated", "event.next-call", "event.lined-up",
       "event.labels-updated",
     ];
-    // The rich task carries browsers, history, an outcome policy, add-to-call destinations and a
-    // custom control, but no attributes and nobody on the call, no lead asked for, and nobody assisted.
+    // The rich task lacks attributes, people on the call, a lead request and assistance.
     const rich = await run({});
     expect(state(rich)).toEqual(["task.attributes", "task.onCall", "task.leadAssist", "task.takenOver", "task.externalClosure", "task.acceptance", "task.locked", "break.reasons", "break.pendingPrompt", "ban", "ban.signIn", "toolsNotReady", "team.members", "team.request", "team.tasks", "team.listening", "team.shift", "team.phone", "team.nextCall", "team.linedUp", "team.pendingPrompt", "team.ban", "team.toolsNotReady", "phone", "nextCall", "linedUp", "labels", "team.policies"]);
     expect(events(rich)).toEqual(everyEvent);
@@ -1160,8 +1149,7 @@ describe("testAdapter", () => {
       "task.audio", "task.acceptance", "task.outcomes", "task.destinations", "task.custom", "task.locked", "break.reasons", "break.pendingPrompt", "ban", "ban.signIn", "toolsNotReady", "team.members", "team.request", "team.tasks", "team.listening", "team.shift", "team.phone", "team.nextCall", "team.linedUp", "team.pendingPrompt", "team.ban", "team.toolsNotReady",
       "shift", "phone", "nextCall", "linedUp", "labels", "contacts", "calendar", "team.policies",
     ]);
-    // Each subject drops out exactly when the run meets it -- on the snapshot, or on the team that
-    // arrives once the feature is switched on.
+    // Each subject drops out when the run meets it.
     const reached = {
       ...conformingSnapshot,
       break: { status: "not-requested", canRequestBreak: true, reasons: [{ id: "lunch", label: "Lunch" }], pendingPrompt: { id: "prompt-1", by: "M-1", reasonId: "lunch", since: "2026-08-21T09:04:00Z" } },
@@ -1196,9 +1184,7 @@ describe("testAdapter", () => {
   });
 
   it("requires each contribution the manifest declares, [] included", async () => {
-    // The conforming manifest declares contacts and calendar, and the conforming snapshot carries
-    // both; the same snapshot without them fails, and passes again under a manifest that declares
-    // neither.
+    // Contacts and calendar are required only where the manifest declares them.
     const { contacts: _contacts, calendar: _activities, ...neither } = conformingSnapshot;
     expect(await rules({ snapshot: neither })).toEqual(expect.arrayContaining(["snapshot.contacts.required", "snapshot.calendar.required"]));
     expect(await rules({ snapshot: { ...neither, contacts: [], calendar: [] } })).toEqual([]);
@@ -1209,12 +1195,10 @@ describe("testAdapter", () => {
     const at = "2026-08-21T01:00:00Z";
     const ringing = { ...conformingSnapshot, tasks: [{ ...conformingSnapshot.tasks[0], onCall: [{ role: "party", dialId: "dial-9", stage: "ringing", since: at }] }] };
     const outcome = (id: string) => ({ id, sessionId: "session-1", occurredAt: at, event: { type: "dial-outcome", dialId: "dial-9", assignmentId: "alloc-42", outcome: "no-answer" } }) as ProviderEventEnvelope<"voice">;
-    // An outcome delivered during the read ends the dial once the snapshot lands, so a second afterwards is the duplicate it is;
-    // delivered once, the dial has its outcome and nothing is refused.
+    // An outcome delivered during the read counts once.
     expect(await rules({ snapshot: ringing, emit: l => l(outcome("o1")), emitOnCapacity: l => l(outcome("o2")) })).toEqual(["stream.dialOutcome.duplicate"]);
     expect(await rules({ snapshot: ringing, emit: l => l(outcome("o1")) })).toEqual([]);
-    // A task event during the read is superseded, and the snapshot must then carry what it said: an update the snapshot
-    // carries is accounted for, one it does not is not; an ending the snapshot still carries is not, one it dropped is.
+    // A task event during the read must be reflected in the snapshot.
     const updated = (task: Record<string, unknown>) => ({ id: "u1", sessionId: "session-1", occurredAt: at, event: { type: "task-updated", task } }) as ProviderEventEnvelope<"voice">;
     const ended = (assignmentId: string) => ({ id: "x1", sessionId: "session-1", occurredAt: at, event: { type: "task-ended", assignmentId, outcome: { type: "completed", by: "agent" } } }) as ProviderEventEnvelope<"voice">;
     expect(await rules({ emit: l => l(updated({ ...voiceTask, phase: "paused" })) })).toEqual([]);
@@ -1281,8 +1265,7 @@ describe("testAdapter", () => {
   });
 
   it("catches a bad event from an asynchronous emitter", async () => {
-    // The regression that matters: a listener that throws here would surface as an
-    // unhandled rejection and the exercise would resolve as though the adapter conformed.
+    // A listener that throws here must not let the run pass.
     const { adapter } = makeAdapter({ emit: listener => { queueMicrotask(() => listener(badEnvelope)); } });
     const result = await testAdapter(adapter, context, { collectOnly: true });
     expect(result.violations.map(violation => violation.rule)).toContain("event.occurredAt");
@@ -1298,13 +1281,13 @@ describe("testAdapter", () => {
   it("validates the capacity result as it does a snapshot", async () => {
     // An adapter compiled against another version may answer a shape the host does not know.
     expect(await rules({ connection: { setCapacity: async () => ({ status: "ok" }) } })).toContain("result.status");
-    // failed is a status setCapacity does not give, so a bare failed is refused as one, not as a failure lacking its cause.
+    // failed is not a status setCapacity gives.
     expect(await rules({ connection: { setCapacity: async () => ({ status: "failed" }) } })).toContain("result.status");
     expect(await rules({})).not.toContain("result.status");
   });
 
   it("holds a capacity to being taken: failed is a status setCapacity does not give", async () => {
-    // A statement is not refused. The conforming fixture answers applied (the first test); one that answers failed has answered a status the method has not.
+    // A statement is not refused; an answer of failed is.
     const failed = { status: "failed", failure: { code: "omni.unavailable", message: "down", retryable: true } };
     let statements = 0;
     expect(await rules({ connection: { setCapacity: async () => (statements++ === 0 ? failed : { status: "applied" }) } })).toEqual(["result.status"]);
@@ -1315,25 +1298,25 @@ describe("testAdapter tests one call", () => {
   const at = "2026-08-21T09:00:00Z";
   type Listener = (envelope: ProviderEventEnvelope<"voice">) => void;
   interface Script { skipAudioStart?: boolean; keepRoomOnEnd?: boolean; refuseHold?: boolean; holdAfterEnd?: boolean; confirmFirst?: boolean; holdBeforeStart?: boolean; noEndCall?: boolean; badCapability?: boolean; refuseRecordStep?: boolean; restateHistory?: "with-mute" | "with-mute-by-station" | "without-mute";
-    /** A platform shared between instances of the adapter, as a host reload shares it: which task is open, and the first client's listener. */
+    /** A platform shared between instances of the adapter, as on a host reload. */
     platform?: { open: boolean; firstListener?: (envelope: ProviderEventEnvelope<"voice">) => void; firstTaken?: boolean; secondStated?: number };
-    /** A session that leads: the fixture answers each lead-features switch with an empty team, and counts the switches it was sent. */
+    /** A session that leads; the fixture counts the lead-features switches. */
     lead?: { switched: number };
-    /** A first offer with a deadline, left to lapse: honoured, the platform ends it expired at the deadline and offers the real task; not, it lets it ring; "cancelled", it ends it the wrong way. */
+    /** A first offer with a deadline, left to lapse; the value says how the platform ends it. */
     lapse?: { seconds: number; honour: "expired" | "never" | "cancelled" };
-    /** The offer is a preview with a deadline. provider-dials honoured: the platform dials at the deadline; not: never. waits or host-dials honoured: the preview stands; not: the platform moves it early. */
+    /** The offer is a preview with a deadline; the value says whether the platform keeps it. */
     preview?: { atDeadline: "provider-dials" | "host-dials" | "waits"; seconds: number; honoured: boolean };
     /** Where this adapter keeps the host's legs: in its own closure, or in the session's store handed to it. */
     legsIn?: "memory" | "store";
     /** How a second instance misbehaves: another provider's manifest, a record whose answer moved, a snapshot that miscounts. */
     reloadAs?: "another-provider" | "answer-moved" | "miscounted" | "signed-out" | "reminted" | "without-audio" | "gone-backwards" | "audio-unavailable" | "audio-throws" | "without-refused";
-    /** A provider that takes the host's late closing report as the leg's duration, overwriting what it closed at audio end, and restates the record. */
+    /** A provider that takes the host's late closing report as the leg's duration. */
     overwritesLateClose?: boolean;
-    /** A provider whose store keys never name the task, or name it only as a run of characters inside another id: the harness can see nothing of them, and says so. */
+    /** A provider whose store keys never name the task in a way the harness can see. */
     keyShape?: "unrelated" | "run-on";
-    /** The platform pushes the open task to every client of the session: the first connection sees a re-offer and says so. */
+    /** The platform pushes the open task to every client of the session. */
     reofferOnReload?: boolean;
-    /** The reloaded client itself raises a diagnostic once it stands: a live client's shout, counted. */
+    /** The reloaded client raises a diagnostic once it stands. */
     shoutsAfterReload?: boolean;
     /** An adapter that ends the task and leaves its key in the store, for the next offer of the id to inherit. */
     leavesKeys?: boolean;
@@ -1347,9 +1330,9 @@ describe("testAdapter tests one call", () => {
     withholdsDialOutcome?: boolean;
     /** A provider that restates the host's muted leg without its duration after the call is over. */
     leavesMuteOpen?: boolean;
-    /** End-call moves the task to completing and publishes no task-audio-ended: the audio stays up through the wrap-up. */
+    /** End-call moves the task to completing and never ends the audio. */
     completesAroundAudio?: boolean;
-    /** Complete is answered applied and no task-ended follows: the platform still holds the task, or has dropped it without a word. */
+    /** Complete is answered applied and no task-ended follows. */
     neverEnds?: "held" | "dropped";
     /** A provider that says applied to a schedule and never shows the follow-up on its calendar. */
     neverSchedules?: boolean;
@@ -1357,7 +1340,7 @@ describe("testAdapter tests one call", () => {
     leavesHostLegOpen?: boolean;
     /** A provider that will not record the host's closing report once the call is over. */
     refusesLateClose?: boolean;
-    /** Where the adapter throws instead of answering, so each catch in the test is seen to name it. */
+    /** Where the adapter throws instead of answering. */
     providerTime?: boolean;
     throwsOn?: "execute" | "end-call-on-hold" | "disconnect" | "recordStep" | "setMuted" | "close" | "rebuild";
     /** A task with no wrap: provider-automatic, wrapAllowance 0, ended by the provider once the call ends. */
@@ -1368,11 +1351,11 @@ describe("testAdapter tests one call", () => {
     let listener: Listener | undefined;
     // Whether this instance is the reloaded second: built while the platform already holds the open task.
     const isSecond = script.platform?.open === true;
-    // The store key the legs live under: naming the task, or, for a provider whose keys name nothing the harness can see, not.
+    // The store key the legs live under.
     const legKey = script.keyShape === "unrelated" ? "legs:other-77" : script.keyShape === "run-on" ? "legs:alloc-771" : "legs:alloc-77";
-    // The assignment this instance publishes and answers to: a reloaded instance that reminted one is at least consistent with itself.
+    // The assignment this instance publishes and answers to.
     const myAssignment = script.reloadAs === "reminted" && script.platform?.open === true ? "alloc-77.2" : "alloc-77";
-    // Envelope ids are unique within the session, across every client of it: a reloaded adapter carries on, never restarts.
+    // Envelope ids are unique across every client of the session.
     const id = () => `drv-${drvSeq += 1}`;
     const base: Record<string, unknown> = {
       ...conformingSnapshot.tasks[0]!, assignmentId: myAssignment, capabilities: { hold: script.badCapability ? "yes" : true, ...(script.noEndCall ? {} : { endCall: true }), schedule: true, outcomes: { required: true, codes: [{ id: "resolved", label: "Resolved" }] } },
@@ -1388,24 +1371,22 @@ describe("testAdapter tests one call", () => {
     // The host's leg still open when the audio ends, and the same leg as the provider closed it at that instant.
     let openLeg: { at: string; mutedBy: "host" | "station" } | undefined;
     let closedAtEnd: { at: string; seconds?: number; mutedBy: "host" | "station" } | undefined;
-    // The store as the host handed it on connect: an adapter writes through what it was given, never a copy the test holds.
+    // The store as the host handed it on connect.
     let given: SessionStore | undefined;
     const legEntry = (leg: { at: string; seconds: number; mutedBy: "host" | "station" }) =>
       ({ step: "muted" as const, ...leg, ...(script.leavesMuteOpen && phase === "completing" ? { seconds: undefined } : {}), by: "1042", mutedBy: script.restateHistory === "with-mute-by-station" ? "station" as const : leg.mutedBy });
-    // The hold as the record carries it: open while the task is paused, closed with its duration on resume, unless the provider forgets.
+    // The hold as the record carries it.
     let held: { at: string; seconds?: number } | undefined;
-    // A call under way carries its record, answered step first, so the call timer counts from the provider's answer: every provider restates it.
-    // A reload that misread the answer restates it at another instant, the same on everything it publishes.
+    // A call under way carries its record, answered step first.
     const answeredAt = isSecond && script.reloadAs === "answer-moved" ? "2026-08-21T08:59:59Z" : at;
     const history = () => ({ steps: [{ step: "answered" as const, at: answeredAt }, ...(held === undefined ? [] : [{ step: "held" as const, ...held, by: "1042" }]), ...(muted !== undefined && script.restateHistory !== "without-mute" ? [legEntry(muted)] : []),
         ...(closedAtEnd !== undefined && script.restateHistory !== "without-mute" ? [{ step: "muted" as const, ...closedAtEnd, by: "1042" }] : [])] });
-    // What a second instance knows: the platform's open task, and the legs it can reach -- the store's, or its own empty memory.
+    // What a second instance knows: the platform's open task and the legs it can reach.
     let disposed = false;
-    // Whether the call's audio is up on this instance's account: it ends, closing the host's open leg at that
-    // instant, before any ending the provider publishes, since a voice task ends after its audio and never around it.
+    // Whether the call's audio is up on this instance's account.
     let audioUp = false;
     const endAudio = () => {
-      // A hold still open when the audio ends is closed by the provider at that instant, as any open leg is.
+      // A hold still open when the audio ends is closed then.
       if (held !== undefined && held.seconds === undefined) held = { ...held, seconds: 5 };
       if (openLeg !== undefined) { closedAtEnd = { ...openLeg, seconds: script.leavesHostLegOpen ? undefined : 1 }; openLeg = undefined; }
       emit({ type: "task-audio-ended", assignmentId: myAssignment });
@@ -1421,15 +1402,15 @@ describe("testAdapter tests one call", () => {
       const kept = script.legsIn === "store" && given !== undefined ? await given.get(legKey) : undefined;
       if (kept !== undefined) muted = JSON.parse(kept) as { at: string; seconds: number; mutedBy: "host" | "station" };
       const legs = muted === undefined ? [] : [legEntry(muted)];
-      // A call under way always carries its answer; a reload that misread it restates it at another instant, and the one first published is gone.
+      // A call under way always carries its answer.
       const steps = [{ step: "answered" as const, at: answeredAt }, ...legs];
-      // A reloaded instance that forgot the audio was up, or that reads the task as not yet begun, serves a snapshot that lost state.
+      // A reloaded instance that forgot the audio, or reads the task as not begun, lost state.
       const audio = script.reloadAs === "without-audio" ? {} : { audio: "started" };
       const phase = script.reloadAs === "gone-backwards" ? "confirmed" : "in-progress";
-      // A reloaded client is switched on again after its capacity, so the snapshot read after that carries the team.
+      // A reloaded client is switched on again after its capacity.
       return { ...conformingSnapshot, ...(script.lead === undefined ? {} : { team: { members: [] } }), tasks: [t({ phase, ...audio, onCall: room, history: { steps }, assignmentId: myAssignment })], taskCount: script.reloadAs === "miscounted" ? 2 : 1 };
     };
-    // A provider that restates its record does so on every publication once work has begun, never only at the end.
+    // A provider that restates its record does so on every publication once work has begun.
     const t = (over: Record<string, unknown>) => {
       if (typeof over.phase === "string") phase = over.phase;
       const begun = over.phase !== "pending" && over.phase !== "confirmed";
@@ -1439,16 +1420,15 @@ describe("testAdapter tests one call", () => {
     };
     const emit = (event: ProviderEventEnvelope<"voice">["event"]) => listener?.({ id: id(), sessionId: "session-1", occurredAt: at, event });
     const room = [{ role: "party" as const, since: at }, { role: "agent" as const, userId: "1042", since: at }];
-    // Nothing is offered until a capacity is stated, which is when a provider may assign; the
-    // offer lands after the snapshot, as it does in life.
+    // Nothing is offered until a capacity is stated.
     const { adapter } = makeAdapter({
       snapshot: { ...conformingSnapshot, tasks: [], taskCount: 0 },
       ...(script.reloadAs === "another-provider" && script.platform?.open === true ? { manifest: { ...conformingManifest, id: "acme-voice-2" } } : {}),
       ...(script.reloadAs === "signed-out" && script.platform?.open === true ? { authenticated: false } : {}),
       ...(script.throwsOn === "disconnect" ? { disconnect: async () => { throw new Error("socket already gone"); } } : {}),
-      // The platform remembers its first client alone: a later client is not the first, even once the first is gone.
+      // Only the first client is the first, even once it is gone.
       emit: l => { listener = l; if (script.platform !== undefined && script.platform.firstTaken !== true) { script.platform.firstTaken = true; script.platform.firstListener = l; } },
-      // A client that is gone hears nothing: the platform's push to it goes nowhere, as on a reload.
+      // A client that is gone hears nothing.
       onUnsubscribe: () => { listener = undefined; if (script.platform !== undefined) script.platform.firstListener = undefined; },
       onConnect: connectContext => { given = connectContext.store; },
       ...(script.lead === undefined ? {} : { capabilities: { lead: EVERY_LEAD_CAPABILITY }, emitOnLeadFeatures: (l: (envelope: ProviderEventEnvelope<"voice">) => void) => {
@@ -1457,23 +1437,20 @@ describe("testAdapter tests one call", () => {
       } }),
       connection: {
         ...(script.platform === undefined ? {} : { snapshot: reloaded }),
-        // A second instance built without a method the first had: held to the connect obligations as the first was.
+        // A second instance built without a method is held to the connect obligations too.
         ...(script.reloadAs === "without-refused" && isSecond ? { refused: undefined } : {}),
         ...(script.neverEnds === undefined ? {} : { snapshot: async () => disposed && script.neverEnds === "held"
           ? { ...conformingSnapshot, tasks: [t({ phase: "completing", audio: "ended", onCall: [] })], taskCount: 1 }
           : { ...conformingSnapshot, tasks: [], taskCount: 0 } }),
         setCapacity: async ({ count }: { count: number }) => {
-          // A provider assigns while it holds room and has work: this platform has one call, offered
-          // once the first positive count arrives. Zero, and every restatement, is answered applied.
-          // A platform with its one call already open offers nothing to a client stating capacity: a reloaded second is not offered the task it holds.
-          // The platform counts the capacity the reloaded second is told, as a host tells it on connect.
+          // One call, offered on the first positive count while nothing is open; every count is answered applied.
           if (isSecond && script.platform !== undefined && script.platform.secondStated === undefined) script.platform.secondStated = count;
           if (count === 0 || offeredOnce || script.platform?.open === true) return { status: "applied" };
           offeredOnce = true;
           if (script.platform !== undefined) script.platform.open = true;
           const offer = () => emit({ type: "task-offered", task: t({ phase: "pending", acceptance: "consent" }) });
           if (script.lapse === undefined) { offer(); return { status: "applied" }; }
-          // A first offer with a deadline, left to lapse; the real one follows where the platform kept its word.
+          // A first offer with a deadline, left to lapse.
           emit({ type: "task-offered", task: { ...base, assignmentId: "alloc-76", phase: "pending", acceptance: "consent", expiresInSeconds: script.lapse.seconds } as unknown as Task<"voice"> });
           setTimeout(() => {
             if (script.lapse!.honour === "never") return;
@@ -1488,12 +1465,9 @@ describe("testAdapter tests one call", () => {
           if (script.throwsOn === "end-call-on-hold" && command.type === "end-call" && phase === "paused") throw new Error("hub unreachable");
           switch (command.type) {
             case "answer":
-              // The phase moves first and the audio follows on its own event, which is the only
-              // order the stream allows: an update never moves audio, and audio never arrives on
-              // a task whose work has not begun.
-              // A provider that acknowledges before it starts says so: confirmed first, then work begins.
+              // The phase moves first and the audio follows on its own event; a provider that acknowledges first is confirmed first.
               if (script.confirmFirst) { emit({ type: "task-updated", task: t({ phase: "confirmed" }) }); return { status: "applied" }; }
-              // An accepted preview: the record is up, with its deadline; the platform then keeps the deadline, or not, as the script says.
+              // An accepted preview, with its deadline kept or not as the script says.
               if (script.preview !== undefined) {
                 const preview = script.preview;
                 emit({ type: "task-updated", task: t({ phase: "preview", previewEndsInSeconds: preview.seconds, atDeadline: preview.atDeadline }) });
@@ -1524,12 +1498,12 @@ describe("testAdapter tests one call", () => {
             }
             case "hold":
               if (script.refuseHold) return { status: "failed", failure: { code: "provider.busy", message: "No hold today", retryable: false } };
-              // A conforming adapter refuses a control on a call that is over; one that applies it is the second gate failing.
+              // A conforming adapter refuses a control on a call that is over.
               if (phase === "completing") {
                 return script.holdAfterEnd ? { status: "applied" } : { status: "failed", failure: { code: "provider.call-ended", message: "Nothing to hold", retryable: false } };
               }
               if (phase === "confirmed") {
-                // Work begins once the probe has been answered: the test is still in confirmed when it sends.
+                // Work begins once the probe has been answered.
                 const answer = script.holdBeforeStart ? { status: "applied" as const } : { status: "failed" as const, failure: { code: "provider.not-started", message: "Nothing to hold yet", retryable: false } };
                 emit({ type: "task-updated", task: t({ phase: "in-progress", onCall: room }) });
                 emit({ type: "task-audio-started", assignmentId: myAssignment }); audioUp = true;
@@ -1541,15 +1515,15 @@ describe("testAdapter tests one call", () => {
               if (held !== undefined && !script.leavesHoldOpen) held = { ...held, seconds: 5 };
               emit({ type: "task-updated", task: t({ phase: "in-progress", audio: "started", onCall: room }) }); return { status: "applied" };
             case "end-call":
-              // A conforming adapter refuses to end the agent's part with the caller on hold; one that applies it is the second gate failing.
+              // A conforming adapter refuses to end the agent's part with the caller on hold.
               if (phase === "paused" && !script.endsFromHold) return { status: "failed", failure: { code: script.onHoldCode ?? "omni.on-hold", message: "Resume before ending", retryable: false } };
               if (script.completesAroundAudio) {
                 emit({ type: "task-updated", task: t({ phase: "completing", audio: "started", onCall: room }) });
                 return { status: "applied" };
               }
-              // The audio ends, and the provider closes the host's open leg at that instant, at the record's grain.
+              // The audio ends, and the provider closes the host's open leg at that instant.
               endAudio();
-              // t() restates the record after it has taken the phase, so what the record says of a leg follows the phase it is published under.
+              // t() restates the record after it has taken the phase.
               emit({ type: "task-updated", task: t({ phase: "completing", audio: "ended", onCall: script.keepRoomOnEnd ? room : [] }) });
               // With no wrap there is nothing for the agent to complete: the provider ends the task itself.
               if (script.noWrap) setTimeout(() => {
@@ -1566,7 +1540,7 @@ describe("testAdapter tests one call", () => {
             case "complete":
               if (script.neverEnds !== undefined) { disposed = true; return { status: "applied" }; }
               if (script.platform !== undefined) script.platform.open = false;
-              // A call the agent completes from in-progress ends its audio first, as before every voice ending.
+              // A call completed from in-progress ends its audio first.
               if (audioUp) endAudio();
               // A task's keys go with the task, before its end is published.
               if (script.legsIn === "store" && given !== undefined && !script.leavesKeys) await given.delete(legKey);
@@ -1587,14 +1561,14 @@ describe("testAdapter tests one call", () => {
           if (script.throwsOn === "recordStep") throw new Error("record store down");
           if (report.assignmentId !== myAssignment) return { status: "failed", failure: { code: "omni.assignment-not-found", message: `no assignment ${String(report.assignmentId)}`, retryable: false } };
           if (script.refuseRecordStep) return { status: "failed", failure: { code: "provider.unavailable", message: "No record today", retryable: true } };
-          // A conforming adapter refuses the host's mute begun with the caller on hold; one that records it is the second gate failing.
+          // A conforming adapter refuses the host's mute begun with the caller on hold.
           if (report.step === "muted" && report.mutedBy === "host" && report.ended === undefined && report.seconds === undefined && phase === "paused" && !script.recordsMuteOnHold) {
             return { status: "failed", failure: { code: script.onHoldCode ?? "omni.on-hold", message: "Resume before muting", retryable: false } };
           }
           // A closing report for a leg the provider already closed at audio end is answered recorded and changes nothing.
           if (report.step === "muted" && closedAtEnd !== undefined && report.at === closedAtEnd.at) {
             if (script.refusesLateClose) return { status: "failed", failure: { code: "provider.call-ended", message: "The call is over", retryable: false } };
-            // One that takes the host's word over its own overwrites the duration it closed with, and restates the record.
+            // One that takes the host's word overwrites the duration and restates the record.
             if (script.overwritesLateClose && report.seconds !== undefined) {
               closedAtEnd = { ...closedAtEnd, seconds: report.seconds + 5 };
               emit({ type: "task-updated", task: t({ phase: "completing", audio: "ended", onCall: [] }) });
@@ -1605,7 +1579,7 @@ describe("testAdapter tests one call", () => {
           if (report.step === "muted" && report.ended === true && report.seconds !== undefined && report.mutedBy !== undefined) {
             openLeg = undefined;
             muted = { at: report.at, seconds: report.seconds, mutedBy: report.mutedBy };
-            // The store write is part of recording: what the platform cannot hold goes there first.
+            // What the platform cannot hold goes to the store first.
             if (script.legsIn === "store" && given !== undefined) await given.set(legKey, JSON.stringify(muted));
           }
           return { status: "recorded", at: report.at };
@@ -1648,10 +1622,10 @@ describe("testAdapter tests one call", () => {
   });
 
   it("names what the provider owed and never sent, and a refusal of a control the task offered", async () => {
-    // An offer the test could not see through is still an offer owed its ending, and the run says so beside the timeout.
+    // An offer the test could not see through is still owed its ending.
     expect((await viaCall(testable({ skipAudioStart: true }))).violations.map(v => v.rule)).toEqual(["test.timeout", "stream.taskOffered.unended"]);
     expect((await viaCall(testable({ refuseHold: true }))).violations.map(v => v.rule)).toEqual(["test.command.failed"]);
-    // A command is never sent against a task that does not stand: the malformed offer is named, and so is the command held to it.
+    // A command is never sent against a task that does not stand.
     const bad = (await viaCall(testable({ badCapability: true }))).violations.map(v => v.rule);
     expect(bad).toContain("task.capability.value");
     expect(bad).toContain("command.task");
@@ -1666,10 +1640,7 @@ describe("testAdapter tests one call", () => {
   });
 
   it("mutes the open audio for a moment and reports the leg, expecting it recorded and, where the record is restated, present", async () => {
-    // The conforming fixture records it and the run is clean (the first test). The provider may
-    // restate the record afterwards; when it does, the host's leg is in it or the hole is named.
-    // The test reports two legs, each begun and ended: the mid-call one it closes itself, and the one it leaves open into end-call.
-    // The mute probed on hold is refused too, but for the store being down rather than the hold, so its code is named as well.
+    // The test reports two legs; the mute probed on hold is refused for the store being down.
     expect((await viaCall(testable({ refuseRecordStep: true }))).violations.map(v => v.rule)).toEqual(["test.recordStep.failed", "test.recordStep.failed", "test.recordStep.held", "test.recordStep.failed", "test.recordStep.failed"]);
     expect((await viaCall(testable({ restateHistory: "with-mute" }))).violations).toEqual([]);
     expect((await viaCall(testable({ restateHistory: "without-mute" }))).violations.map(v => v.rule)).toEqual(["test.recordStep.history", "test.recordStep.history"]);
@@ -1678,9 +1649,7 @@ describe("testAdapter tests one call", () => {
   });
 
   it("ends the call with the microphone muted, and holds the provider to closing that leg at audio end and taking the late report", async () => {
-    // The conforming fixture closes the leg when the audio ends and answers the host's later report recorded (the first test).
-    // One that leaves the leg as it found it publishes a completing task with a mute still running; one that will not take the
-    // late report refuses a report the contract says changes nothing.
+    // A provider must close the leg at audio end and take the late report as recorded.
     const open = (await viaCall(testable({ restateHistory: "with-mute", leavesHostLegOpen: true }))).violations.map(v => v.rule);
     expect(open).toEqual(["task.history.muted.open", "command.task", "stream.taskOffered.unended"]);
     const refused = (await viaCall(testable({ refusesLateClose: true }))).violations.map(v => v.rule);
@@ -1688,14 +1657,12 @@ describe("testAdapter tests one call", () => {
   });
 
   it("names a provider that overwrites the leg it closed at audio end with the host's late report", async () => {
-    // The conforming fixture answers the late report recorded and changes nothing (the first test); this one takes the host's
-    // word over its own and restates the record.
+    // This one takes the host's word over its own and restates the record.
     expect((await viaCall(testable({ restateHistory: "with-mute", overwritesLateClose: true }))).violations.map(v => v.rule)).toEqual(["test.recordStep.overwritten"]);
   });
 
   it("evaluates the store rule only where the store was seen to hold a key naming the task, and says so otherwise", async () => {
-    // Keys that name the task, left behind, are named (the leavesKeys test). Keys the harness cannot tell are the task's are a
-    // gap the result states: the rule is absent from rulesTested, and nothing passes for want of a look.
+    // Keys the harness cannot tell are the task's leave the rule untested.
     const store = memoryStore();
     const unseen = await testAdapter(testable({ restateHistory: "with-mute", legsIn: "store", leavesKeys: true, keyShape: "unrelated" }), { ...context, store }, { collectOnly: true, withCall: true, timeoutMs: 200 });
     expect(unseen.violations).toEqual([]);
@@ -1725,34 +1692,33 @@ describe("testAdapter tests one call", () => {
       return (await testAdapter(testable(script), { ...context, store }, { collectOnly: true, withCall: true, timeoutMs: 200, rebuild: () => testable(script) })).violations.map(v => v.rule);
     };
     expect(await run("store")).toEqual([]);
-    // Composed in memory, the leg is gone on the reload and gone again when the reloaded client restates the record at the end.
+    // Composed in memory, the leg is gone on the reload.
     expect(await run("memory")).toEqual(["test.reload.history", "test.recordStep.history"]);
-    // A second instance that does not carry the open task at all is named for that first.
-    // Without a platform behind it a second instance carries nothing, and is named for that first; what its fresh state does afterwards is the fixture's, not the rule's.
+    // A second instance that does not carry the open task, or has no platform behind it, is named for that first.
     expect(await run("store", false)).toContain("test.reload.snapshot");
-    // The control: the same adapters without a rebuild pass either way, which is what the rebuild exists to end.
+    // The control: the same adapters without a rebuild pass.
     const store = memoryStore();
     expect((await testAdapter(testable({ restateHistory: "with-mute", legsIn: "memory", platform: { open: false } }), { ...context, store }, { collectOnly: true, withCall: true, timeoutMs: 200 })).violations).toEqual([]);
   }, 20000);
 
   it("holds a deadline stated to a deadline kept: an offer left to lapse ends expired, and a preview's deadline moves as atDeadline says", async () => {
-    // The offer with a deadline is left alone; the platform that ends it expired and offers the next is clean, and the next is tested.
+    // The platform that ends the offer expired and offers the next is clean.
     expect((await viaCall(testable({ lapse: { seconds: 0, honour: "expired" } }))).violations).toEqual([]);
     expect((await viaCall(testable({ lapse: { seconds: 0, honour: "never" } }))).violations.map(v => v.rule)).toEqual(["test.offer.expired", "stream.taskOffered.unended"]);
     expect((await viaCall(testable({ lapse: { seconds: 0, honour: "cancelled" } }))).violations.map(v => v.rule)).toEqual(["test.offer.expired"]);
-    // A deadline the test would not wait for leaves the rule unreached, and the result says so.
+    // A deadline the test would not wait for leaves the rule unreached.
     const long = await viaCall(testable({ lapse: { seconds: 5, honour: "never" } }));
     expect(long.rulesTested).not.toContain("test.offer.expired");
   }, 15_000);
 
   it("holds a preview's deadline to its atDeadline: the provider dials under provider-dials, and the preview stands under waits and host-dials", async () => {
-    // A preview under provider-dials: the platform dials when it runs out, and one that never does is named.
+    // Under provider-dials, a platform that never dials is named.
     expect((await viaCall(testable({ preview: { atDeadline: "provider-dials", seconds: 0, honoured: true } }))).violations).toEqual([]);
-    // Call pressed in a preview is a dial owed exactly one outcome: the same run with the outcome withheld is named.
+    // Call pressed in a preview is owed exactly one outcome.
     expect((await viaCall(testable({ preview: { atDeadline: "waits", seconds: 0, honoured: true } }))).violations).toEqual([]);
     expect((await viaCall(testable({ preview: { atDeadline: "waits", seconds: 0, honoured: true }, withholdsDialOutcome: true }))).violations.map(v => v.rule)).toEqual(["stream.dialOutcome.missing"]);
     expect((await viaCall(testable({ preview: { atDeadline: "provider-dials", seconds: 0, honoured: false } }))).violations.map(v => v.rule)).toEqual(["test.preview.deadline", "stream.taskOffered.unended"]);
-    // Under waits and host-dials the preview stands until the agent computer dials; a platform that moves it early is named.
+    // Under waits and host-dials, a platform that moves the preview early is named.
     for (const atDeadline of ["waits", "host-dials"] as const) {
       expect((await viaCall(testable({ preview: { atDeadline, seconds: 0, honoured: true } }))).violations, atDeadline).toEqual([]);
       expect((await viaCall(testable({ preview: { atDeadline, seconds: 0, honoured: false } }))).violations.map(v => v.rule), atDeadline).toContain("test.preview.deadline");
@@ -1760,8 +1726,7 @@ describe("testAdapter tests one call", () => {
   }, 15_000);
 
   it("tells a reloaded lead's client the team feature is on again, after its capacity: the switch is per connection", async () => {
-    // A reloaded client has been told nothing: its connect snapshot carries no team, the switch is
-    // sent again after its capacity, and the whole team is owed once more. Each client is switched once.
+    // A reloaded client is switched on again and owed the whole team again.
     const store = memoryStore();
     const lead = { switched: 0 };
     const script = { restateHistory: "with-mute" as const, legsIn: "store" as const, platform: { open: false }, lead };
@@ -1782,28 +1747,26 @@ describe("testAdapter tests one call", () => {
       return (await testAdapter(testable(script), { ...context, store }, { collectOnly: true, withCall: true, timeoutMs: 200, rebuild: () => testable(script) })).violations.map(v => v.rule);
     };
     expect(await misbehaving("another-provider")).toEqual(["test.reload.manifest"]);
-    // A record that shrank across the reload is named by the stream, as on any resync, and by the test's check of the leg's word.
+    // A record that shrank across the reload is named.
     expect(await misbehaving("answer-moved")).toEqual(["stream.snapshot.history", "test.reload.history"]);
     expect(await misbehaving("miscounted")).toEqual(["snapshot.taskCount.mismatch"]);
-    // The reload is a restore before it is anything else: a second adapter that does not come up signed in as this session is named first.
+    // A second adapter that does not come up signed in as this session is named first.
     expect(await misbehaving("signed-out")).toEqual(["test.reload.session", "stream.taskOffered.unended"]);
-    // The assignment is the task's one name: a rebuilt adapter that mints a new one no longer carries the task, and nothing after that can be tested.
+    // A rebuilt adapter that mints a new assignment no longer carries the task.
     expect((await misbehaving("reminted")).slice(0, 1)).toEqual(["test.reload.snapshot"]);
-    // The stream's rules keep working across the reload: the second snapshot may not forget the audio the first held up,
-    // nor read the task as not yet begun. Named by the stream, as any resync is, not by a reload twin.
+    // The stream's rules hold across the reload.
     expect(await misbehaving("without-audio")).toContain("stream.snapshot.audio");
     expect(await misbehaving("gone-backwards")).toContain("stream.snapshot.phase");
-    // The first client's audio session died with it: the second opens the audio again on a task its snapshot carries
-    // started, and one that cannot is named; the conforming reload above reopens it and is clean.
+    // The second opens the audio again on a task its snapshot carries started.
     expect(await misbehaving("audio-unavailable")).toEqual(["test.reload.openAudio"]);
-    // And to the connect obligations every connection owes: a second built without refused is named as the first would be.
+    // A second built without refused is named as the first would be.
     expect(await misbehaving("without-refused")).toEqual(["connection.refused.required"]);
-    // The second is told the capacity in force, as a host tells every connection on connect.
+    // The second is told the capacity in force.
     const platform = { open: false } as { open: boolean; secondStated?: number };
     const stating = { restateHistory: "with-mute" as const, legsIn: "store" as const, platform };
     expect((await testAdapter(testable(stating), { ...context, store: memoryStore() }, { collectOnly: true, withCall: true, timeoutMs: 200, rebuild: () => testable(stating) })).violations).toEqual([]);
     expect(platform.secondStated).toBe(1);
-    // A reload is the first client dying: the platform's push to it goes nowhere, so a re-offer it would have shouted about never reaches a client. Nothing is exempted; there is nobody to hear it.
+    // A reload is the first client dying, so a re-offer reaches no client.
     const store = memoryStore();
     const script = { restateHistory: "with-mute" as const, legsIn: "store" as const, platform: { open: false } as { open: boolean; firstListener?: (envelope: ProviderEventEnvelope<"voice">) => void; firstTaken?: boolean }, reofferOnReload: true };
     expect((await testAdapter(testable(script), { ...context, store }, { collectOnly: true, withCall: true, timeoutMs: 200, rebuild: () => testable(script) })).violations).toEqual([]);
@@ -1813,8 +1776,7 @@ describe("testAdapter tests one call", () => {
   }, 20000);
 
   it("names an adapter that throws where it should answer, at every catch in the test", async () => {
-    // Each catch was deletable with the suite green; each is now seen to name the throw, and the same adapter answering is clean.
-    // hold is sent twice, once on the call and once past the validator after it, and both throws are named.
+    // Each catch names the throw, and the same adapter answering is clean.
     expect((await viaCall(testable({ throwsOn: "execute" }))).violations.map(v => v.rule)).toEqual(["test.command.rejected", "test.command.rejected"]);
     // Two legs, each begun and ended, are four reports and four turns of the microphone; the mute probed on hold is a fifth report.
     expect((await viaCall(testable({ throwsOn: "recordStep" }))).violations.map(v => v.rule)).toEqual(["test.recordStep.rejected", "test.recordStep.rejected", "test.recordStep.rejected", "test.recordStep.rejected", "test.recordStep.rejected"]);
@@ -1839,11 +1801,11 @@ describe("testAdapter tests one call", () => {
   });
 
   it("names a task's key still in the store after the task has ended, and passes one that went with the task", async () => {
-    // The clean case is the store-kept adapter above, which deletes its key before publishing the end. This one leaves it.
+    // This one leaves its key after publishing the end.
     const store = memoryStore();
     const script = { restateHistory: "with-mute" as const, legsIn: "store" as const, leavesKeys: true };
     expect((await testAdapter(testable(script), { ...context, store }, { collectOnly: true, withCall: true, timeoutMs: 200 })).violations.map(v => v.rule)).toEqual(["test.store.retained"]);
-    // The control in the same process: the same adapter deleting its key is clean, and the store the test holds is empty afterwards.
+    // The control: the same adapter deleting its key is clean.
     const kept = memoryStore();
     expect((await testAdapter(testable({ ...script, leavesKeys: false }), { ...context, store: kept }, { collectOnly: true, withCall: true, timeoutMs: 200 })).violations).toEqual([]);
     expect(await kept.get("legs:alloc-77")).toBeUndefined();
@@ -1876,11 +1838,11 @@ describe("testAdapter tests one call", () => {
     const stated: number[] = [];
     const counting = { setCapacity: async ({ count }: { count: number }) => { stated.push(count); return { status: "applied" as const }; } };
     expect((await testAdapter(makeAdapter({ connection: counting }).adapter, context, { collectOnly: true })).violations).toEqual([]);
-    // Raised, lowered, taken away: the axis moves both ways, since a ceiling that can only rise passes a special-cased zero.
+    // Raised, lowered, taken away: the axis moves both ways.
     expect(stated).toEqual([1, 2, 1, 0]);
     let highest = 0;
     const accumulating = { setCapacity: async ({ count }: { count: number }) => { if (count < highest) return { status: "failed" as const, failure: { code: "provider.capacity", message: "Capacity can only rise", retryable: false } }; highest = Math.max(highest, count); return { status: "applied" as const }; } };
-    // A capacity is taken, never refused: a provider that answers failed to a lower count, or to zero, has answered a status the method does not give, once per refusal.
+    // A capacity is taken, never refused.
     expect((await testAdapter(makeAdapter({ connection: accumulating }).adapter, context, { collectOnly: true })).violations.map(v => v.rule)).toEqual(["result.status", "result.status"]);
     const refusing = { setCapacity: async ({ count }: { count: number }) => count === 0
       ? { status: "failed" as const, failure: { code: "provider.capacity", message: "Capacity must be at least one", retryable: false } }
@@ -1894,9 +1856,9 @@ describe("testAdapter tests one call", () => {
     // The validators' rules as each was applied: the manifest's, the snapshot's, the task's.
     expect(result.rulesTested).toContain("manifest.id");
     expect(result.rulesTested).toContain("task.phase");
-    // A rule whose predicate never ran is not in the set: no entry without seconds, so held.open was never evaluated.
+    // A rule whose predicate never ran is not in the set.
     expect(result.rulesTested).not.toContain("task.history.held.open");
-    // With the test, the stream's rules are considered on every update it reads, and the open hold is evaluated while paused.
+    // With the test, the stream's rules are considered on every update.
     const tested = await viaCall(testable({ restateHistory: "with-mute" }));
     expect(tested.rulesTested).toContain("stream.taskUpdated.phase");
     expect(tested.rulesTested).toContain("task.history.held.open");
@@ -1910,8 +1872,7 @@ describe("testAdapter tests one call", () => {
   });
 
   it("names a provider that writes the hold into its record and never closes it on resume, or the mute once the call is over", async () => {
-    // The record carries the hold open while the task is paused, and closed with its duration once it resumes;
-    // the host's muted leg it restates closed, since the host ended it before the audio ended.
+    // The record carries the hold open while paused, and closed on resume.
     expect((await viaCall(testable({ restateHistory: "with-mute" }))).violations).toEqual([]);
     const openHold = (await viaCall(testable({ restateHistory: "with-mute", leavesHoldOpen: true }))).violations.map(v => v.rule);
     expect(openHold).toContain("task.history.held.open");
@@ -1922,8 +1883,7 @@ describe("testAdapter tests one call", () => {
   });
 
   it("names a key written about the task after it had ended, when its keys had gone with it", async () => {
-    // The store lists nothing, so what a previous life of the id left behind cannot be seen by the
-    // harness; what it can see is every write through the store it handed over, including a late one.
+    // The store lists nothing, so the harness sees only writes through the store it handed over.
     const store = memoryStore();
     const late = (await testAdapter(testable({ restateHistory: "with-mute", legsIn: "store", writesLate: true }), { ...context, store }, { collectOnly: true, withCall: true, timeoutMs: 200 })).violations.map(v => v.rule);
     expect(late).toEqual(["test.store.late"]);
@@ -1933,14 +1893,14 @@ describe("testAdapter tests one call", () => {
   });
 
   it("holds an applied schedule to the manifest's bound: the calendar-updated carrying the follow-up follows within it", async () => {
-    // The conforming fixture shows the follow-up on its calendar (the first test is clean). This one says applied and never shows it.
+    // This one says applied and never shows the follow-up.
     const silent = (await viaCall(testable({ neverSchedules: true }))).violations;
     expect(silent.map(v => v.rule)).toEqual(["test.schedule.unsettled"]);
     expect(silent[0]!.message).toContain("applied says the follow-up is on the calendar");
   });
 
   it("holds an applied completion to the manifest's bound: the task-ended follows within it, or the resync says what the provider did", async () => {
-    // The conforming fixture ends the task on complete and the run is clean (the first test). These two say applied and never end it.
+    // These two say applied to complete and never end the task.
     const held = (await viaCall(testable({ neverEnds: "held" }))).violations;
     expect(held.map(v => v.rule)).toEqual(["test.completion.unsettled", "stream.taskOffered.unended"]);
     expect(held[0]!.message).toContain("a snapshot still carries alloc-77");
@@ -1950,10 +1910,10 @@ describe("testAdapter tests one call", () => {
   });
 
   it("sends the host's mute begun on hold, past the validator, and names an adapter that records it", async () => {
-    // The conforming fixture refuses it and the run is clean: the control in the same run, with the mute from in-progress recorded.
+    // The conforming fixture refuses it: the control in the same run.
     expect((await viaCall(testable({}))).violations).toEqual([]);
     expect((await viaCall(testable({ recordsMuteOnHold: true }))).violations.map(v => v.rule)).toEqual(["test.recordStep.held"]);
-    // A refusal under another code is named too: on hold, the code is omni.on-hold, so the agent application can say resume first.
+    // A refusal under another code is named too: on hold, the code is omni.on-hold.
     const general = (await viaCall(testable({ onHoldCode: "omni.command-not-permitted" }))).violations;
     expect(general.map(v => v.rule)).toEqual(["test.recordStep.held", "test.command.held"]);
     expect(general[0]!.message).toContain("omni.on-hold");
@@ -2005,30 +1965,27 @@ describe("testAdapter tests one call", () => {
   });
 
   it("sends end-call while the caller is on hold, past the validator, and names an adapter that ends the agent's part from there", async () => {
-    // The conforming fixture refuses it, resumes and ends from in-progress, and the run is clean: the control in the same run.
+    // The conforming fixture refuses it, resumes and ends from in-progress: the control.
     expect((await viaCall(testable({}))).violations).toEqual([]);
-    // This one ends from hold: the caller is left in the hold, the test names it and goes on from completing.
+    // This one ends from hold, and the test names it.
     const rules = (await viaCall(testable({ endsFromHold: true }))).violations.map(v => v.rule);
     expect(rules).toEqual(["test.command.held"]);
   });
 
   it("sends hold once more after the call has ended, past the validator, and names an adapter that applies it", async () => {
-    // The conforming fixture refuses it and the run is clean (the first test); this one applies it.
+    // This one applies it.
     expect((await viaCall(testable({ holdAfterEnd: true }))).violations.map(v => v.rule)).toEqual(["test.command.interaction"]);
   });
 
   it("names an adapter whose end-call moves the task to completing with the audio still up, by the rule and not by the clock", async () => {
-    // The conforming fixture ends the audio first and the run is clean (the first test); this one never ends it.
-    // The task contradicts itself (audio, and the room still on a completing task), the stream names the
-    // update that did it, and the complete command lands on a task that fails validation. The test does
-    // not also wait out the clock for an ending the rule has already named as missing: no test.timeout.
+    // This one never ends the audio before completing.
     const rules = (await viaCall(testable({ completesAroundAudio: true }))).violations.map(v => v.rule);
-    // Its record, restated on the completing task, also lacks the host's muted leg: the audio never ended, so the open leg was never closed into it.
+    // Its record on the completing task also lacks the host's muted leg.
     expect(rules).toEqual(["task.audio.completing", "task.onCall.ended", "stream.taskUpdated.audioOpen", "command.task", "test.recordStep.history", "stream.taskOffered.unended"]);
   });
 
   it("sends hold in confirmed too, where the provider publishes it, and names an adapter that applies it there", async () => {
-    // The test sees the fixture's confirmed while the task is in it, so the pass through that phase is real, not raced.
+    // The test sees the fixture's confirmed while the task is in it.
     const confirming = testable({ confirmFirst: true });
     const clean = await testAdapter(confirming, context, { collectOnly: true, withCall: true, timeoutMs: 200 });
     expect(clean.violations).toEqual([]);
@@ -2038,20 +1995,17 @@ describe("testAdapter tests one call", () => {
   });
 
   it("completes a task from where it stands when there is no call to end, and says what it could not reach", async () => {
-    // A voice task offering no end-call, like a chat or an email, has no completing phase to wait
-    // for: the agent completes it from in-progress, and the run reaches the end.
+    // A voice task with no end-call is completed from in-progress.
     const result = await viaCall(testable({ noEndCall: true }));
     expect(result.violations).toEqual([]);
-    // The provider ends the audio before the ending it publishes for the agent's complete, as before every voice ending.
+    // The provider ends the audio before it publishes the ending.
     expect(result.notTested).not.toContain("event.task-audio-ended");
     expect(result.notTested).not.toContain("event.task-ended");
   });
 });
 
 describe("testAdapter requires each method the declarations call for", () => {
-  // Every case pairs the refusal with its control: the same adapter with the declaration
-  // withdrawn is clean, so a missing method is reported because of the declaration and not
-  // because the check fires for everyone.
+  // Every refusal has a control: the same adapter with the declaration withdrawn is clean.
   const chatManifest = { ...conformingManifest, id: "acme-chat", channel: "chat", dialOutcomes: undefined, phones: undefined, idleCapabilities: { contacts: true } } satisfies Manifest<"chat">;
   const chatSnapshot = { ...minimalSnapshot, contacts: [] } satisfies Snapshot<"chat">;
 
@@ -2087,8 +2041,7 @@ describe("testAdapter requires each method the declarations call for", () => {
   });
 
   it("all five break methods together, when the session declares breaks", async () => {
-    // Requesting without committing is the failure the guide names: a break granted that can
-    // never start. Each of the five is required on its own.
+    // Each of the five break methods is required on its own.
     for (const method of ["requestBreak", "commitBreak", "cancelBreak", "endBreak", "answerPrompt"] as const) {
       expect(await rules({ connection: { [method]: undefined } })).toContain(`connection.${method}.required`);
       expect(await rules({ capabilities: {}, connection: { [method]: undefined } })).not.toContain(`connection.${method}.required`);
@@ -2105,8 +2058,7 @@ describe("testAdapter requires each method the declarations call for", () => {
 
   it("switches the team feature on after capacity, and holds the provider to the whole team once, then one member at a time", async () => {
     const leading = { lead: EVERY_LEAD_CAPABILITY };
-    // The provider assumes nothing: a team on the connect snapshot is the provider assuming, and
-    // the whole team is owed once the application has said on.
+    // A team on the connect snapshot is refused; the whole team is owed once the application switches on.
     expect(await rules({ capabilities: leading, snapshot: { ...minimalSnapshot, team: { members: [] } } })).toContain("team.unexpected");
     expect(await rules({ capabilities: leading, emitOnLeadFeatures: () => undefined }, { timeoutMs: 50 })).toEqual(["team.required"]);
     expect(await rules({ capabilities: leading })).toEqual([]);
@@ -2114,18 +2066,18 @@ describe("testAdapter requires each method the declarations call for", () => {
     expect(await rules({ capabilities: leading, connection: { executeTeam: async () => { throw new Error("no"); } } })).toEqual(["team.switch.rejected"]);
     expect(await rules({ capabilities: leading, connection: { executeTeam: async () => ({ status: "failed", failure: { code: "omni.unavailable", message: "Later", retryable: true } }) } }, { timeoutMs: 50 }))
       .toEqual(["team.required"]);
-    // After the whole team, members change one at a time: whole each time, so the same member twice is nothing new.
+    // After the whole team, members change one at a time.
     const whole = teamEvent("evt-team", { type: "team-updated", team: { members: [{ id: "A-2", availability: "ready" }] } });
     const changed = teamEvent("evt-member", { type: "team-member-updated", member: { id: "A-2", availability: "on-task" } });
     const joined = teamEvent("evt-joined", { type: "team-member-updated", member: { id: "A-3", availability: "ready" } });
     const gone = teamEvent("evt-gone", { type: "team-member-removed", memberId: "A-3" });
     const policies = teamEvent("evt-policies", { type: "team-policies-updated", policies: { hold: { setting: "off", setBy: "team" } } });
     expect(await rules({ capabilities: leading, emitOnLeadFeatures: l => { l(whole); l(changed); l(changed); l(joined); l(gone); l(policies); } })).toEqual([]);
-    // A member before the whole team is a change to a team the lead was never given; a removal of a stranger likewise.
+    // A member change before the whole team is refused, as is removing a stranger.
     expect(await rules({ capabilities: leading, emitOnLeadFeatures: l => { l(changed); l(whole); } })).toEqual(["stream.team.baseline"]);
     expect(await rules({ capabilities: leading, emitOnLeadFeatures: l => { l(policies); l(whole); } })).toEqual(["stream.team.baseline"]);
     expect(await rules({ capabilities: leading, emitOnLeadFeatures: l => { l(whole); l(gone); } })).toEqual(["stream.teamMember.unknown"]);
-    // Nothing of the team before the switch: a whole team sent on capacity is the provider assuming.
+    // A whole team sent on capacity, before the switch, is refused.
     expect(await rules({ capabilities: leading, emitOnCapacity: l => l(whole) })).toContain("event.team.features");
   });
 
@@ -2138,8 +2090,7 @@ describe("testAdapter requires each method the declarations call for", () => {
   });
 
   it("keeps the session it could trust when the session publishes a broken state", async () => {
-    // A state with no identity is reported and not adopted: the team member list is still checked against
-    // the lead who signed in, and the run completes instead of throwing inside a listener.
+    // A state with no identity is reported and not adopted.
     const broken = { status: "authenticated" } as unknown as AuthenticationState;
     const found = await rules({ capabilities: { lead: EVERY_LEAD_CAPABILITY }, snapshot: minimalSnapshot, emitAuthentication: publish => publish(broken) });
     expect(found).toContain("authentication.identity");
@@ -2159,10 +2110,7 @@ describe("testAdapter requires each method the declarations call for", () => {
   });
 
   it("requires the methods a later session grants, and reports the latest session", async () => {
-    // Signed in without breaks, then granted them after the snapshot was checked -- the grant is
-    // published from setCapacity, the last thing the harness calls -- so the four methods are
-    // required by the listener, not by the check that ran at snapshot time. The paired republish
-    // grants nothing.
+    // Breaks granted after the snapshot still require the four methods; the paired republish grants nothing.
     const asha = { id: "1042", displayName: "Asha Rao", timeZone: "Pacific/Chatham" };
     const granted = { status: "authenticated", identity: asha, capabilities: { breaks: true } } satisfies AuthenticationState;
     const unchanged = { status: "authenticated", identity: asha, capabilities: {} } satisfies AuthenticationState;
@@ -2203,7 +2151,7 @@ describe("testAdapter requires each method the declarations call for", () => {
     expect((await testAdapter(makeAdapter().adapter, context, { collectOnly: true })).notTested).toContain("linedUp");
     // An ask with nothing at work is one the provider should have cleared.
     expect(await rules({ manifest: plainManifest, capabilities: lining, snapshot: { ...minimalSnapshot, nextCall: { since: "2026-08-21T09:04:00Z" } } })).toEqual(["snapshot.nextCall.idle"]);
-    // Told count 0, the queue goes with the capacity: an entry published after that is a promise the provider cannot keep.
+    // Told count 0, an entry published after that is refused.
     const stopped = teamEvent("evt-stopped", { type: "lined-up", linedUp: { since: "2026-08-21T09:06:00Z" } });
     const askedLate = teamEvent("evt-asked-late", { type: "next-call", nextCall: { since: "2026-08-21T09:06:00Z" } });
     expect(await rules({ capabilities: lining, emitOnStop: l => { l(stopped); l(askedLate); } })).toEqual(["stream.linedUp.stopped", "stream.nextCall.stopped"]);
@@ -2217,10 +2165,10 @@ describe("testAdapter requires each method the declarations call for", () => {
     expect(await rules({ manifest: seeing, snapshot: { ...conformingSnapshot, phone: idle } })).toEqual([]);
     expect(await rules({ manifest: seeing })).toEqual(["snapshot.phone.required"]);
     expect(await rules({ snapshot: { ...conformingSnapshot, phone: idle } })).toEqual(["snapshot.phone.unexpected"]);
-    // The session is on a softphone: a hardphone reported is the wrong phone, and a softphone's mute is the host's.
+    // On a softphone session, a hardphone reported is the wrong phone.
     expect(await rules({ manifest: seeing, snapshot: { ...conformingSnapshot, phone: { ...idle, phone: "hardphone" } } })).toEqual(["phone.phone.mismatch"]);
     expect(await rules({ manifest: seeing, snapshot: { ...conformingSnapshot, phone: { ...idle, muted: true } } })).toEqual(["phone.muted.softphone"]);
-    // The phone carries every call the agent computer is on: the conforming task has its audio started.
+    // The conforming task has its audio started.
     expect(await rules({ manifest: seeing, snapshot: { ...conformingSnapshot, phone: { ...idle, channels: [] } } })).toEqual(["phone.channel.missing"]);
     const later = teamEvent("evt-phone", { type: "phone-updated", phone: { ...idle, status: "do-not-disturb", since: "2026-08-21T09:05:00Z" } });
     expect(await rules({ manifest: seeing, snapshot: { ...conformingSnapshot, phone: idle }, emitOnCapacity: l => l(later) })).toEqual([]);
@@ -2233,9 +2181,9 @@ describe("testAdapter requires each method the declarations call for", () => {
     const notTested = async (overrides: AdapterOverrides) => (await testAdapter(makeAdapter(overrides).adapter, context, { collectOnly: true })).notTested;
     expect(await notTested({})).toContain("labels");
     expect(await notTested({ snapshot: { ...conformingSnapshot, labels: words } })).not.toContain("labels");
-    const renamed = teamEvent("evt-words", { type: "labels-updated", labels: words });
-    expect(await notTested({ emitOnCapacity: l => l(renamed) })).not.toContain("labels");
-    expect(await rules({ emitOnCapacity: l => l(renamed) })).toEqual([]);
+    const relabelled = teamEvent("evt-words", { type: "labels-updated", labels: words });
+    expect(await notTested({ emitOnCapacity: l => l(relabelled) })).not.toContain("labels");
+    expect(await rules({ emitOnCapacity: l => l(relabelled) })).toEqual([]);
     expect(await rules({ snapshot: { ...conformingSnapshot, labels: { historySteps: { arrived: "New call" } } } })).toEqual(["labels.historySteps.label"]);
   });
 
@@ -2246,7 +2194,7 @@ describe("testAdapter requires each method the declarations call for", () => {
     const withoutDay = { ...conformingSnapshot, shift: undefined };
     expect((await testAdapter(makeAdapter({ snapshot: withoutDay }).adapter, context, { collectOnly: true })).notTested).toContain("shift");
     expect((await testAdapter(makeAdapter({ snapshot: withoutDay, emitOnCapacity: l => l(moved) }).adapter, context, { collectOnly: true })).notTested).not.toContain("shift");
-    // A provider with no clock may publish no running instant, and no providerTime; one with a clock states it and implements checkTime.
+    // A provider with no clock publishes no running instant and no providerTime.
     const clockless = { ...plainManifest, timeCheck: undefined } satisfies Manifest<"voice">;
     const bare = { ...minimalSnapshot, providerTime: undefined };
     expect(await rules({ manifest: clockless, snapshot: bare, connection: { checkTime: undefined } })).toEqual([]);
@@ -2266,9 +2214,7 @@ describe("testAdapter requires each method the declarations call for", () => {
   });
 
   it("holds what follows to the latest session, not the one captured at sign-in", async () => {
-    // Signed in as a lead, then demoted before the snapshot: the team member list on that snapshot is now
-    // published to a session that does not lead. A harness that froze the session at sign-in would
-    // pass it. The paired run republishes the same capabilities and stays clean.
+    // Demoted before the snapshot, a team member list on it is refused; the paired run stays clean.
     const asha = { id: "1042", displayName: "Asha Rao", timeZone: "Pacific/Chatham" };
     const whole = teamEvent("evt-team", { type: "team-updated", team: { members: [{ id: "A-2", availability: "ready" }] } });
     const demoted = { status: "authenticated", identity: asha, capabilities: {} } satisfies AuthenticationState;
@@ -2287,8 +2233,7 @@ describe("testAdapter requires each method the declarations call for", () => {
   });
 
   it("nothing published to the signed-in agent may list them, on the snapshot or on a team-updated", async () => {
-    // The stub authenticates as 1042. A colleague alone passes; the reader beside them fails —
-    // and fails just the same when the team member list arrives after a clean connect snapshot.
+    // The stub authenticates as 1042: a colleague passes, the reader beside them fails.
     const colleague = { id: "A-2", availability: "ready" } as const;
     const reader = { id: "1042", availability: "on-task" } as const;
     const whole = (members: unknown[]) => teamEvent("evt-team", { type: "team-updated", team: { members } as never });
@@ -2300,12 +2245,10 @@ describe("testAdapter requires each method the declarations call for", () => {
   });
 
   it("holds the event stream to what came before it, from the connect snapshot on", async () => {
-    // The conforming snapshot carries call-42 in progress; its audio may end. A task the stream
-    // never introduced may not; the same events before any snapshot are judged alone.
+    // Audio may end only on a task the stream introduced.
     const at = "2026-08-21T09:05:00Z";
-    const ended = (tpromptId: string): ProviderEventEnvelope<"voice"> => ({ id: `evt-${tpromptId}`, sessionId: "session-1", occurredAt: at, event: { type: "task-audio-ended", assignmentId: tpromptId === "call-42" ? "alloc-42" : `${tpromptId}-a` } });
-    // Delivered from setCapacity, which the harness calls after the snapshot; before it, the
-    // stream has no beginning and the same events are judged alone.
+    const ended = (name: string): ProviderEventEnvelope<"voice"> => ({ id: `evt-${name}`, sessionId: "session-1", occurredAt: at, event: { type: "task-audio-ended", assignmentId: name === "call-42" ? "alloc-42" : `${name}-a` } });
+    // Delivered from setCapacity, after the snapshot.
     const after = (envelope: ProviderEventEnvelope<"voice">): AdapterOverrides => {
       let deliver: ((envelope: ProviderEventEnvelope<"voice">) => void) | undefined;
       return {
@@ -2319,8 +2262,7 @@ describe("testAdapter requires each method the declarations call for", () => {
   });
 
   it("fails a run in which the provider reports a diagnostic, and says what it reported", async () => {
-    // Informational to a host, a failure here: a green conformance result must not sit over a
-    // platform that is breaking the rules the adapter relies on.
+    // A diagnostic here fails the run.
     const diagnostic: ProviderEventEnvelope<"voice"> = { id: "evt-diag", sessionId: "session-1", occurredAt: "2026-08-21T09:05:00Z",
       event: { type: "diagnostic", expected: "a task-ended names the task the agent holds", observed: "task-ended named call-99 while call-42 was held", assignmentId: "alloc-99" } };
     const result = await testAdapter(makeAdapter({ emit: listener => listener(diagnostic) }).adapter, context, { collectOnly: true });
@@ -2346,8 +2288,7 @@ describe("testAdapter requires each method the declarations call for", () => {
   });
 
   it("validates the guarantees of the host a test hands the adapter, and passes them through to it", async () => {
-    // A false guarantee is a host that cannot exist; the harness says so. A true one reaches the
-    // adapter through the wrapped host, so an adapter can decide on it.
+    // A false guarantee is named; a true one reaches the adapter.
     const promising: Host = { guarantees: { personConsent: true, muteUnavailableOnHold: true }, mute: "stream", report: () => ({ online: true }), subscribe: () => () => undefined };
     let seen: HostGuarantees | undefined;
     const { adapter } = makeAdapter();
@@ -2359,8 +2300,7 @@ describe("testAdapter requires each method the declarations call for", () => {
   });
 
   it("validates the host report a test hands the adapter, first and later, and lets go of it", async () => {
-    // A malformed host report is a host that cannot exist; the harness says so rather than let
-    // an adapter pass against it.
+    // A malformed host report is named.
     const microphone = { id: "mic" } as unknown as MediaStream;
     const failure = { code: "host.permission-denied", message: "Microphone access was refused", retryable: true };
     const unsubscribe = vi.fn(() => undefined);
@@ -2445,7 +2385,7 @@ describe("testAdapter requires each method the declarations call for", () => {
     const observing = { ...adapter, connect: async (connectContext: ConnectContext) => { seen = connectContext.store; return adapter.connect(connectContext); } } as typeof adapter;
     const store = memoryStore();
     expect((await testAdapter(observing, { ...context, store }, { collectOnly: true })).violations).toEqual([]);
-    // The adapter is handed a store the harness watches; what it writes lands in the host's, and what the host holds it reads.
+    // The adapter's store writes land in the host's, and it reads what the host holds.
     const handed = seen as SessionStore;
     await handed.set("k", "v");
     expect(await store.get("k")).toBe("v");
@@ -2472,9 +2412,9 @@ describe("testAdapter requires each method the declarations call for", () => {
     const chat = { manifest: chatManifest, snapshot: chatSnapshot, connection: { openAudio: undefined, dial: undefined } };
     expect(await run(chat, stillHost({ online: true }))).toEqual([]);
     expect(await run(chat, stillHost(speaking, { muteUnavailableOnHold: true }, "stream"))).toEqual(["context.host.audio.unexpected", "host.mute.unexpected"]);
-    // The obligation: a voice adapter asks. A chat adapter has nothing to ask about and is not held to it.
+    // A voice adapter must ask; a chat adapter need not.
     expect(await rules({ ignoresHost: true })).toEqual(["connection.host.consulted", "connection.host.subscribed"]);
-    // The obligation has two halves, each held: one half done is not the other.
+    // Each half of the obligation is held on its own.
     expect(await rules({ consultsHost: "report-only" })).toEqual(["connection.host.subscribed"]);
     expect(await rules({ consultsHost: "subscribe-only" })).toEqual(["connection.host.consulted"]);
     expect(await rules({ ...chat, ignoresHost: true })).toEqual([]);
@@ -2529,7 +2469,7 @@ describe("testAdapter requires each method the declarations call for", () => {
     expect(validateTask({ ...pending, acceptance: "consent" }, { levels: LEVELS, channel: "voice" }).map(v => v.rule)).not.toContain("task.acceptance.unexpected");
     expect(await run(false, offered())).toEqual([]);
     expect(await run(false, offered("consent"))).toContain("task.acceptance.unexpected");
-    // The word is on the task, so a reconnect snapshot says it too: a pending task carried in without it is refused the same way.
+    // A reconnect snapshot carrying a pending task without the word is refused too.
     const carried = { ...conformingSnapshot, tasks: [{ ...conformingSnapshot.tasks[0]!, phase: "pending" as const, audio: undefined }] };
     expect(await rules({ snapshot: carried })).toContain("task.acceptance.required");
     expect(await rules({ snapshot: { ...carried, tasks: [{ ...carried.tasks[0]!, acceptance: "consent" as const }] } })).toEqual([]);
@@ -2578,7 +2518,7 @@ describe("testAdapter requires each method the declarations call for", () => {
     const withPolicies = teamEvent("evt-team", { type: "team-updated", team: { members: [], policies: { hold: { setting: "off", setBy: "team" } } } });
     expect(await rules({ manifest: plainManifest, snapshot: minimalSnapshot, capabilities: setting, connection: { executeTeam: undefined } })).toContain("connection.executeTeam.required");
     expect(await rules({ manifest: plainManifest, snapshot: minimalSnapshot, capabilities: setting, emitOnLeadFeatures: l => l(withPolicies) })).toEqual([]);
-    // Policies are present where the provider offers them and absent where it does not; the lead flag alone entitles the lead.
+    // Policies appear only where the provider offers them.
     expect(await rules({ manifest: plainManifest, snapshot: minimalSnapshot, capabilities: setting })).toEqual([]);
   });
 
@@ -2616,13 +2556,12 @@ describe("testAdapter requires each method the declarations call for", () => {
     const byProvider = { ...minimalSnapshot, break: { status: "on-break", canRequestBreak: false, type: "ban", ban: { by: "provider" } } } satisfies Snapshot<"voice">;
     expect(await rules({ snapshot: byProvider, connection: { getUserDetails: undefined } })).not.toContain("connection.getUserDetails.required");
     expect(await rules({ snapshot: minimalSnapshot, connection: { getUserDetails: undefined } })).not.toContain("connection.getUserDetails.required");
-    // Present is not enough: the names the snapshot published are looked up, and the answer is held to the shape.
-    // The conforming snapshot names A-1: it is looked up and the answer stands, or the answer is named.
+    // The names the snapshot published are looked up, and the answer is held to the shape.
     expect(await rules({})).toEqual([]);
     expect(await rules({ connection: { getUserDetails: async () => [] } })).toEqual(["connection.getUserDetails.empty"]);
     expect(await rules({ connection: { getUserDetails: async () => [{ id: "Z-9", displayName: "Nobody asked", timeZone: "Pacific/Chatham" }] } })).toEqual(["getUserDetails.unasked"]);
     expect(await rules({ connection: { getUserDetails: async (ids: string[]) => ids.map(id => ({ id, displayName: "" })) } })).toEqual(["getUserDetails.user.displayName"]);
-    // A colleague's zone is information only: absent is fine, and a zone that is stated is an IANA name.
+    // A colleague's zone is optional, and an IANA name when stated.
     expect(await rules({ connection: { getUserDetails: async (ids: string[]) => ids.map(id => ({ id, displayName: "Asha" })) } })).toEqual([]);
     expect(await rules({ connection: { getUserDetails: async (ids: string[]) => ids.map(id => ({ id, displayName: "Asha", timeZone: "+05:30" })) } })).toEqual(["getUserDetails.user.timeZone"]);
     expect(await rules({ connection: { getUserDetails: async () => { throw new Error("directory down"); } } })).toEqual(["connection.getUserDetails.rejected"]);
@@ -2633,11 +2572,10 @@ describe("testAdapter requires each method the declarations call for", () => {
     const offer = (id: string, over: Record<string, unknown> = {}): ProviderEventEnvelope<"voice"> => ({ id: `offer-${id}`, sessionId: "session-1", occurredAt: "2026-08-21T09:00:00Z",
       event: { type: "task-offered", task: { ...voiceTask, assignmentId: `${id}-a`, phase: "pending", acceptance: "consent", ...over } } });
     expect(await rules({ snapshot: idle, emitOnCapacity: listener => listener(offer("call-77")) })).toEqual([]);
-    // Emitted at subscribe, the offer lands during the connect read too: an offer against no capacity, and a task the snapshot then fails to carry.
+    // An offer emitted at subscribe lands during the connect read too.
     expect(await rules({ snapshot: idle, emit: listener => listener(offer("call-77")) })).toEqual(["stream.taskOffered.beforeCapacity", "snapshot.accounts.task"]);
     expect(await rules({ snapshot: idle, emitOnCapacity: listener => { listener(offer("call-77")); listener(offer("call-78")); } })).toEqual(["stream.taskOffered.overCapacity"]);
-    // The conforming snapshot already holds one task against a capacity of one: a second is one too many,
-    // unless it is the host's own dial arriving, which counts against nothing.
+    // A second task over a capacity of one is refused, unless it is the host's own dial.
     expect(await rules({ emitOnCapacity: listener => listener(offer("call-78")) })).toEqual(["stream.taskOffered.overCapacity"]);
     const dialled = { acceptance: "automatic", onCall: [{ role: "party", dialId: "dial-1a0", stage: "ringing", since: "2026-08-21T09:00:00Z" }] };
     expect(await rules({ emitOnCapacity: listener => listener(offer("call-78", dialled)) })).toEqual([]);

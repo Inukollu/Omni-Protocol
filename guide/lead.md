@@ -14,8 +14,7 @@ the agent role for now places themself on a break of a working kind and keeps th
 The team reaches the lead whole once, on `team-updated` after the lead switches the feature on
 and on every snapshot while it is on, and from then on one member at a time: when a member is
 offered a call, answers, holds, mutes or is taken over, the provider publishes that member whole
-on `team-member-updated`, so the lead's screen moves when the member's does and a team of two
-hundred is never resent because one of them held. The agent application asks for nothing and
+on `team-member-updated`. The agent application asks for nothing and
 computes nothing. See **`team-updated`** in `guide.md` and its companions.
 
 | Field | Contract |
@@ -51,9 +50,8 @@ Each availability value means one thing:
 | `tools-not-ready` | Signed in, holding no task, and kept from this provider's work because their tools are not ready. See **Tools not ready** in `guide/breaks.md`. |
 | `signed-out` | Known to this team but not signed in to this provider. |
 
-**Publish the whole team once, then each member whole.** Team presence typically reaches an
-adapter over a best-effort channel with no ordering and no delivery guarantee, so the adapter
-reconciles against its own authoritative read before it publishes anything. What it publishes is
+**Publish the whole team once, then each member whole.** The adapter reconciles team presence
+against its own authoritative read before it publishes anything. What it publishes is
 the whole team on `team-updated` -- after the switch, and on every snapshot -- and after that one
 member at a time on `team-member-updated`, carrying the member whole: their availability, their
 tasks, their listening, their shift, their request, as they now stand. Applying the same member
@@ -103,10 +101,8 @@ none.
 | `tasksHandled` | Tasks closed today. | -- |
 | `averageHandleSeconds` | Today's average handle time, as the provider counts it. | -- |
 
-**Omit `since` rather than inventing one.** Omni renders it as a duration, so a timestamp
-synthesised from the adapter's own clock at seed time reads as "on task for 0 seconds" for
-everybody — worse than showing nothing, because it looks like data. Send it only when the provider
-knows when the state actually began. It times the current `availability`, so it moves every time
+**Omit `since` rather than inventing one.** Send it only when the provider knows when the state
+actually began, never a time from the adapter's own clock at seed time. It times the current `availability`, so it moves every time
 that value does. And it is counted from the provider's clock, never the screen's, so a provider
 that publishes it declares `timeCheck` -- see **Every screen counts from the provider's clock** in `guide.md`.
 
@@ -125,8 +121,7 @@ agent alone, as agent and lead, or as lead alone, and moves between them on the 
 agent application says which with `{ type: "lead-features", enabled }`: while it is on, the
 provider sends team events scoped to the lead's team and the lead may act; while it is off, the
 lead is an ordinary agent, nothing of the team is owed or expected (`team.unexpected`,
-`event.team.features`), and no lead act is possible, since the lead learns their members'
-assignments only from the list.
+`event.team.features`), and no lead act is possible.
 
 **The provider assumes nothing.** The switch is not remembered across connections: the agent
 application sends `lead-features` on every connect, after it has stated capacity, and until it has
@@ -142,8 +137,7 @@ appear on *that* person's team member list, as a member with a `request`, while 
 only their own `BreakState` and their task's `leadAssist` move. An adapter whose platform lists the lead
 among their own members filters the signed-in identity out before publishing. **Being a lead is a
 role the provider knows, never inferred from who is listed:** it is declared at sign-in, a lead
-with nobody in their team publishes `members: []`, an agent with no such role publishes nothing, and no
-member count can tell those two apart.
+with nobody in their team publishes `members: []`, and an agent with no such role publishes nothing.
 
 ### Lead commands
 
@@ -177,8 +171,8 @@ stands -- see **Runtime break prerequisite checks** in `guide/breaks.md`.
 
 `requests-suspended` means requests are **rejected outright** rather than left pending — nobody is coming to
 approve them. A provider that suspends break requests must also publish `canRequestBreak: false` to the team's
-agents so they see it before asking. A `ban` must likewise reach that member on their own break state
-on their own desk, or they are stopped from working with no way to see why.
+agents so they see it before asking. A `ban` must likewise reach that member on their own break
+state.
 
 What happens when no lead is online — auto-approving, for instance — is the provider's decision and is
 never expressed here.
@@ -186,10 +180,8 @@ never expressed here.
 ### Lead assist
 
 An agent on a call may ask a lead to join it -- a dispute that needs approval, a customer who
-asks for a manager, a moment the agent wants a second pair of ears. A call centre calls this
-assistance or escalation, and the name says who assists: the capability is `leadAssist` on the
-task; the lead's side is the team member list, which is already the lead's view of the team. The
-flow, in order:
+asks for a manager, a moment the agent wants a second pair of ears. The capability is
+`leadAssist` on the task; the lead's side is the team member list. The flow, in order:
 
 ```ts
 // 1. The agent asks, with a small note. Their task carries `leadAssist` from here on.
@@ -213,7 +205,7 @@ work assigned to them.
 
 **A lead is on one member's call at a time.** A `join` from a lead already on a call -- their own
 or a member's -- is answered `failed`; the request stands for another lead, or until it is
-withdrawn or declined. A join is work, so Omni offers Join only to a lead whose voice channel is
+withdrawn or declined. Omni offers Join only to a lead whose voice channel is
 free, and a provider answers a `join` from one whose channel is not `failed`.
 
 **On `decline`, or a request the agent withdraws with `{ type: "lead-assist", action: "cancel" }`, the
@@ -345,7 +337,7 @@ onCall: [
 
 In `join-call`, and
 on a `join` answering a request, the lead is heard by everyone and is in the room: the task's
-`onCall` carries them as an `agent` by user id, no longer marked `coaching`, on the member's
+`onCall` carries them as an `agent` by user id, not marked `coaching`, on the member's
 computer and on every lead's copy of the task alike, and `leave` takes the entry off as it takes the
 channel off (`team.member.listening.heard`).
 
@@ -353,7 +345,7 @@ channel off (`team.member.listening.heard`).
 
 A member who has asked for a break **keeps working** until Omni commits it, so asking is not an
 availability of its own — it rides alongside one on `break`. That a request exists says nothing
-about whether anybody has to act on it, and the difference is a lead's entire action list:
+about whether anybody has to act on it:
 
 | `break` | Means |
 | --- | --- |
@@ -364,20 +356,19 @@ about whether anybody has to act on it, and the difference is a lead's entire ac
 Those three are the only values that appear here. `not-requested` is absence — omit `break`
 instead. `on-break` is `availability: "on-break"`, and a denial transitions to `not-requested`,
 so neither survives to be reported. It is otherwise the same `BreakStatus` the member's own
-break state uses, rather than a parallel vocabulary for the lead's view, so the two cannot drift
-apart.
+break state uses.
 
 Omni offers Approve and Deny only while a member is `awaiting-approval`, shows `granted` as agreed
 but not started, and shows `starting-after-task` as settled.
 
-**Live status, not a record.** The provider derives it from what is true now — not stored, not
-historical, carrying no decision made earlier. Like the team member list it belongs to, it is published
-whole and replaced whole, and a provider that cannot say omits it.
+**Live status, not a record.** The provider derives it from what is true now. Like the team
+member list it belongs to, it is published whole and replaced whole, and a provider that cannot
+say omits it.
 
 **An agent is not waiting on one person.** Authority is held by several, everyone who holds it
 sees the request on their own console, and **any one of them settles it**. Omni offers the
-decision to every user whose capabilities include `lead` and who has the team feature on — which is how the provider already
-says who may decide — and does not try to work out whose turn it is.
+decision to every user whose capabilities include `lead` and who has the team feature on, and
+does not try to work out whose turn it is.
 
 A request needing *more than one* approval is not something this contract describes. There is
 no partial state to report and no progress to display: a request is either still owed a

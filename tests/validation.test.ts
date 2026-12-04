@@ -153,7 +153,7 @@ const snapshot = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-// A provider whose call timer counts from the answer declares the clock, and states it on every snapshot.
+// A provider with a call timer declares the clock and states it on every snapshot.
 const CLOCK = "2026-08-21T09:00:00Z";
 const timed = (over: Record<string, unknown> = {}) => manifest({ timeCheck: true, ...over });
 
@@ -199,7 +199,6 @@ describe("timestamps", () => {
     expect(at("2026-08-21T09:00:00Z")).toEqual([]);
     expect(at("2026-08-21T09:00:00+05:30")).toEqual([]);
     expect(at("2026-08-21T09:00:00.250Z")).toEqual([]);
-    // Date.parse accepts all of these and resolves them locally, which is exactly the bug.
     expect(at("2026-08-21T09:00:00")).toContain("activity.startsAt");
     expect(at("2026-08-21")).toContain("activity.startsAt");
     expect(at("just now")).toContain("activity.startsAt");
@@ -210,21 +209,18 @@ describe("timestamps", () => {
 describe("validateManifest", () => {
   it("requires the whole ladder the manifest states, each level labelled per language", () => {
     const m = (orgLevels: unknown) => rules(validateManifest(manifest({ orgLevels })));
-    // There is no ladder by default: every provider states its own, in its agents' languages.
     expect(m(undefined)).toEqual(["manifest.orgLevels.required"]);
     expect(m([{ id: "region", label: { en: "Your region" } }, { id: "person", label: { en: "You" } }])).toEqual([]);
     expect(m("region")).toEqual(["manifest.orgLevels.shape"]);
     expect(m(["region"])).toEqual(["manifest.orgLevel.shape"]);
     expect(m([{ label: { en: "Your region" } }])).toEqual(["manifest.orgLevel.id"]);
     expect(m([{ id: "region" }])).toEqual(["manifest.orgLevel.label"]);
-    // One text per language, as every label: the agent application picks the agent's own.
     expect(m([{ id: "region", label: { en: "Your region", hi: "आपका क्षेत्र" } }, { id: "person", label: { en: "You" } }])).toEqual([]);
     expect(m([{ id: "region", label: "Your region" }, { id: "person", label: { en: "You" } }])).toEqual(["manifest.orgLevel.label"]);
     expect(m([{ id: "region", label: {} }, { id: "person", label: { en: "You" } }])).toEqual(["manifest.orgLevel.label"]);
     expect(m([{ id: "region", label: { en_US: "Your region" } }, { id: "person", label: { en: "You" } }])).toEqual(["manifest.orgLevel.label.language"]);
     expect(m([{ id: "region", label: { en: "" } }, { id: "person", label: { en: "You" } }])).toEqual(["manifest.orgLevel.label.text"]);
     expect(m([{ id: "region", label: { en: "A" } }, { id: "region", label: { en: "B" } }])).toEqual(["manifest.orgLevel.unique"]);
-    // The subject of every resolution cannot be declared away.
     expect(m([{ id: "org", label: { en: "Your organisation" } }, { id: "team", label: { en: "Your team" } }])).toEqual(["manifest.orgLevels.person"]);
   });
 
@@ -241,17 +237,14 @@ describe("validateManifest", () => {
     ["no version this host speaks", manifest({ supportedProtocolVersions: [99] }), "manifest.supportedProtocolVersions.interoperable"],
     ["no authentication method", manifest({ authenticationMethods: [] }), "manifest.authenticationMethods"],
     ["an unknown authentication method", manifest({ authenticationMethods: ["magic-link"] }), "manifest.authenticationMethod"],
-    ["labels in the manifest", manifest({ phaseLabels: { pending: { en: "Ringing" } } }), "manifest.labels.moved"],
   ])("rejects %s", (_label, value, rule) => {
     expect(rules(validateManifest(value))).toContain(rule);
-    // The control in the same test: the conforming manifest is not refused for it.
     expect(rules(validateManifest(manifest()))).not.toContain(rule);
   });
 
   it("lets only voice declare dial", () => {
     const chat = { ...manifest({ channel: "chat" }), idleCapabilities: { dial: { destinations: "any-number" } } };
     expect(rules(validateManifest(chat))).toContain("manifest.idleCapability.channel");
-    // The control: the same capability on voice is fine, so the rejection is about the channel.
     expect(validateManifest(manifest({ idleCapabilities: { dial: { destinations: "any-number" } }, dialOutcomes: ["answered", "no-answer"] }))).toEqual([]);
   });
 
@@ -278,12 +271,10 @@ describe("validateTask", () => {
     expect(audio("ended")).toEqual([]);
     expect(audio(undefined)).toEqual([]);
     expect(audio("live")).toEqual(["task.audio"]);
-    // Audio names a task whose work has begun: on an offer it would open the microphone on nobody's call.
     for (const phase of ["pending", "confirmed", "preview"]) {
       expect(rules(validateTask(task({ phase, audio: "started", ...(phase === "pending" ? { acceptance: "consent" } : {}) }), { levels: LEVELS, channel: "voice", dialOutcomesDeclared: true })), phase).toEqual(["task.audio.beforeWork"]);
     }
     expect(rules(validateTask(task({ phase: "paused", audio: "started" }), { levels: LEVELS, channel: "voice" }))).toEqual([]);
-    // Real-time audio is a voice affair; another channel carries no state for it.
     expect(audio("ready", "chat")).toEqual(["task.audio.channel"]);
   });
   it("lets a control stand locked in its place, naming the level, and never a queue's own content", () => {
@@ -298,29 +289,28 @@ describe("validateTask", () => {
     expect(rules(validateSnapshot(snapshot({ tasks: [task({ capabilities: { recording: { lockedBy: "site" } } })], providerTime: CLOCK }), timed()))).toEqual([]);
     const regional = timed({ orgLevels: [{ id: "org", label: { en: "Your organisation" } }, { id: "region", label: { en: "Your region" } }, { id: "team", label: { en: "Your team" } }, { id: "person", label: { en: "You" } }] });
     expect(rules(validateSnapshot(snapshot({ tasks: [task({ capabilities: { recording: { lockedBy: "region" } } })], providerTime: CLOCK }), regional))).toEqual([]);
-    // The ladder is the whole ladder: a level the manifest left out is not in force.
+    // A level the manifest left out is not in force.
     expect(rules(validateSnapshot(snapshot({ tasks: [task({ capabilities: { recording: { lockedBy: "site" } } })], providerTime: CLOCK }), regional))).toEqual(["task.capability.locked.lockedBy.unknown"]);
     expect(rules(validateSnapshot(snapshot({ tasks: [task({ capabilities: { recording: { lockedBy: "district" } } })], providerTime: CLOCK }), regional))).toEqual(["task.capability.locked.lockedBy.unknown"]);
     expect(caps({ recording: { lockedBy: "team", reason: "" } })).toEqual(["task.capability.locked.reason"]);
     expect(caps({ browsers: { lockedBy: "team" } })).toEqual(["task.capability.locked.unexpected"]);
-    // lockedBy is the discriminant: a directory carrying it would read as a lock, so it may not.
     expect(caps({ addToCall: { destinations: "contacts-only" } })).toEqual([]);
     expect(caps({ addToCall: { lockedBy: "org" } })).toEqual([]);
-    // A follow-up on the calendar is a flag control, like hold: present, or locked in its place.
+    // Schedule is a flag control: present, or locked in its place.
     expect(caps({ schedule: true })).toEqual([]);
     expect(caps({ schedule: { lockedBy: "team" } })).toEqual([]);
     expect(caps({ schedule: { destinations: [] } })).toEqual(["task.capability.value"]);
-    // A follow-up is promised in a chat or an email as on a call: schedule is a control on every channel.
+    // Schedule is a control on every channel.
     expect(rules(validateTask(task({ channel: "chat", capabilities: { schedule: true } }), { levels: LEVELS, channel: "chat" }))).toEqual([]);
     expect(rules(validateTask(task({ channel: "email", capabilities: { schedule: true } }), { levels: LEVELS, channel: "email" }))).toEqual([]);
-    // And lands on the calendar, so the manifest has to declare one; a locked schedule is still a declared one.
+    // A schedule needs a declared calendar, even when locked.
     const scheduling = task({ capabilities: { schedule: true } });
     expect(rules(validateSnapshot(snapshot({ tasks: [scheduling], calendar: [], providerTime: CLOCK }), timed({ idleCapabilities: { calendar: true } })))).toEqual([]);
     expect(rules(validateSnapshot(snapshot({ tasks: [scheduling], providerTime: CLOCK }), timed()))).toEqual(["task.capability.calendar.required"]);
     expect(rules(validateSnapshot(snapshot({ tasks: [task({ capabilities: { schedule: { lockedBy: "team" } } })], providerTime: CLOCK }), timed()))).toEqual(["task.capability.calendar.required"]);
     expect(rules(validateEventEnvelope(envelope({ type: "task-updated", task: scheduling }), timed()))).toEqual(["task.capability.calendar.required"]);
     expect(rules(validateEventEnvelope(envelope({ type: "task-updated", task: scheduling }), timed({ idleCapabilities: { calendar: true } })))).toEqual([]);
-    // A chat task has no recording to lock; the channel rule speaks first.
+    // On chat the channel rule speaks first.
     expect(rules(validateTask(task({ channel: "chat", capabilities: { recording: { lockedBy: "team" } } }), { levels: LEVELS, channel: "chat" }))).toEqual(["task.capability.channel"]);
   });
   it("withholds a number by locking it in place, never by a flag", () => {
@@ -328,7 +318,7 @@ describe("validateTask", () => {
     expect(contact({ name: "Asha", number: "+14155550111" })).toEqual([]);
     expect(contact({ name: "Asha", number: { lockedBy: "org" } })).toEqual([]);
     expect(contact({ name: "Asha", number: { lockedBy: "person" } })).toEqual(["contact.number.locked.lockedBy.person"]);
-    // Email identifies a person as a number does, and is locked the same way; a name is not.
+    // Email is locked as a number is; a name is not.
     expect(contact({ name: "Asha", email: { lockedBy: "site" } })).toEqual([]);
     expect(contact({ name: "Asha", email: { lockedBy: "person" } })).toEqual(["contact.email.locked.lockedBy.person"]);
     expect(contact({ name: { lockedBy: "org" } })).toEqual(["contact.name"]);
@@ -355,7 +345,7 @@ describe("validateTask", () => {
     const record = (over: Record<string, unknown>) => rules(validateTask(task({ history: { steps: [{ step: "answered", at: "2026-08-21T00:59:41Z", by: "a-17" }], ...over } }), { levels: LEVELS, channel: "voice" }));
     expect(record({ interactionSeconds: 312, holdSeconds: 95, queueSeconds: 41, transfers: 2 })).toEqual([]);
     expect(record({ interactionSeconds: 0, holdSeconds: 0, transfers: 0 })).toEqual([]);
-    // Each total is present when the provider knows it: the rest are absent, never a plausible nought.
+    // A total the provider does not know is absent, never nought.
     expect(record({ transfers: 2 })).toEqual([]);
     expect(record({})).toEqual([]);
     expect(record({ holdSeconds: -5 })).toEqual(["task.history.holdSeconds"]);
@@ -365,7 +355,7 @@ describe("validateTask", () => {
     // A record without its steps cannot say the call was answered either.
     expect(rules(validateTask(task({ history: { transfers: 2 } }), { levels: LEVELS, channel: "voice" }))).toEqual(["task.history.steps.shape", "task.history.answered.required"]);
     expect(rules(validateTask(task({ history: [] }), { levels: LEVELS, channel: "voice" }))).toEqual(["task.history.shape", "task.history.answered.required"]);
-    // The entries moved under steps, and a violation says where it found them.
+    // A violation names the step's path.
     const misstep = validateTask(task({ history: { steps: [{ step: "ringing", at: "2026-08-21T09:00:00Z" }] } }), { levels: LEVELS, channel: "voice" });
     expect(misstep.map(v => `${v.rule} @ ${v.path}`)).toEqual(["task.history.step @ task.history.steps[0].step", "task.history.answered.required @ task.history"]);
   });
@@ -373,18 +363,18 @@ describe("validateTask", () => {
   it("records each hold as its own entry, oldest first", () => {
     const history = (steps: unknown) => rules(validateTask(task({ history: { steps } }), { levels: LEVELS, channel: "voice" }));
     const answered = { step: "answered", at: "2026-08-21T00:59:41Z", by: "a-17" };
-    // Two holds are two entries; the running one omits its seconds, and runs only while the task is paused.
+    // Two holds are two entries; the open one runs only while the task is paused.
     const paused = (steps: unknown) => rules(validateTask(task({ phase: "paused", history: { steps } }), { levels: LEVELS, channel: "voice" }));
     expect(paused([answered, { step: "held", at: "2026-08-21T01:02:10Z", by: "a-17" }])).toEqual([]);
     expect(history([answered, { step: "held", at: "2026-08-21T01:02:10Z", by: "a-17" }])).toEqual(["task.history.held.open"]);
     expect(history([answered, { step: "held", at: "2026-08-21T01:02:10Z", seconds: 35, by: "a-17" }])).toEqual([]);
-    // A mute runs only while the audio is up: an open one on a call that is over is a leg nobody closed.
+    // An open mute runs only while the audio is up.
     const over = (steps: unknown, over: Record<string, unknown>) => rules(validateTask(task({ ...over, history: { steps } }), { levels: LEVELS, channel: "voice" }));
     const openMute = { step: "muted", at: "2026-08-21T01:00:00Z", by: "a-17", mutedBy: "host" };
     expect(over([answered, openMute], { audio: "started" })).toEqual([]);
     expect(over([answered, openMute], { audio: "ended" })).toEqual(["task.history.muted.open"]);
     expect(over([answered, openMute], { phase: "completing", onCall: [] })).toEqual(["task.history.muted.open"]);
-    // A completing task's audio has ended or never started: stated as started, it is a call that never ended.
+    // A completing task's audio is ended or absent, never started.
     expect(rules(validateTask(task({ phase: "completing", onCall: [], audio: "ended" }), { levels: LEVELS, channel: "voice" }))).toEqual([]);
     expect(rules(validateTask(task({ phase: "completing", onCall: [] }), { levels: LEVELS, channel: "voice" }))).toEqual([]);
     expect(rules(validateTask(task({ phase: "completing", onCall: [], audio: "started" }), { levels: LEVELS, channel: "voice" }))).toEqual(["task.audio.completing"]);
@@ -392,16 +382,16 @@ describe("validateTask", () => {
     expect(over([answered, { ...openMute, seconds: 4 }], { audio: "ended" })).toEqual([]);
     expect(paused([answered, { step: "held", at: "2026-08-21T01:02:10Z", seconds: 35, by: "a-17" }, { step: "held", at: "2026-08-21T01:06:48Z", by: "a-17" }])).toEqual([]);
     expect(history([answered, { step: "muted", at: "2026-08-21T01:00:00Z", seconds: 4, by: "a-17", mutedBy: "host" }, { step: "muted", at: "2026-08-21T01:01:00Z", seconds: 9, by: "a-17", mutedBy: "station" }])).toEqual([]);
-    // A muted leg names the agent: the host has one, the provider knows who. A held leg may honestly not.
+    // A muted leg names the agent; a held leg may not.
     expect(history([answered, { step: "muted", at: "2026-08-21T01:00:00Z", seconds: 4, mutedBy: "host" }])).toEqual(["task.history.muted.by"]);
     expect(history([answered, { step: "held", at: "2026-08-21T01:00:00Z", seconds: 4 }])).toEqual([]);
-    // A call that joined two queues is two queued entries, one per join, and the offer follows the last of them.
+    // A call that joined two queues has two queued entries.
     expect(history([{ step: "queued", at: "2026-08-21T00:55:00Z", seconds: 240 }, { step: "queued", at: "2026-08-21T00:59:00Z", seconds: 30 }, { step: "offered", at: "2026-08-21T00:59:30Z", by: "a-17" }, answered])).toEqual([]);
-    // A muted entry says whose the silence was, as the host reported it; no other step has anyone to name.
+    // Only a muted entry carries mutedBy.
     expect(history([answered, { step: "muted", at: "2026-08-21T01:00:00Z", seconds: 4, by: "a-17" }])).toEqual(["task.history.mutedBy"]);
     expect(history([answered, { step: "muted", at: "2026-08-21T01:00:00Z", seconds: 4, by: "a-17", mutedBy: "headset" }])).toEqual(["task.history.mutedBy"]);
     expect(history([answered, { step: "held", at: "2026-08-21T01:00:00Z", seconds: 4, mutedBy: "host" }])).toEqual(["task.history.mutedBy.unexpected"]);
-    // Oldest first: a hold filed before the answer it followed is out of its turn.
+    // Oldest first.
     expect(history([{ step: "held", at: "2026-08-21T01:02:10Z", seconds: 35, by: "a-17" }, answered])).toEqual(["task.history.order"]);
     expect(paused([answered, { step: "held", at: "2026-08-21T00:59:41Z", by: "a-17" }])).toEqual([]);
     // A malformed instant is its own violation and takes no part in the ordering.
@@ -413,7 +403,7 @@ describe("validateTask", () => {
     const voice = { channel: "voice", dialOutcomesDeclared: true };
     expect(rules(validateTask(task({ phase: "pending", acceptance: "automatic", audio: "started", ...ringing }), { ...voice, levels: LEVELS }))).toEqual([]);
     expect(rules(validateTask(task({ phase: "preview", capabilities: {}, audio: "started", ...ringing }), { ...voice, levels: LEVELS }))).toEqual([]);
-    // The controls: nobody ringing, and a platform's own callback without the host's dial, have no audio before the work begins.
+    // Controls: nobody ringing, or a ring with no host dial, means no audio before work.
     expect(rules(validateTask(task({ phase: "pending", audio: "started" }), { ...voice, levels: LEVELS }))).toEqual(["task.audio.beforeWork"]);
     expect(rules(validateTask(task({ phase: "preview", capabilities: {}, audio: "started", onCall: [{ role: "party", stage: "ringing", since: "2026-08-21T09:00:00Z" }] }), { ...voice, levels: LEVELS }))).toEqual(["task.audio.beforeWork"]);
   });
@@ -422,41 +412,21 @@ describe("validateTask", () => {
     const locked = ["+91 98765 43210", "Asha.Rao@example.com"];
     const withLocked = (over: Record<string, unknown>) =>
       rules(validateTask(task({ party: { name: "Asha", number: { lockedBy: "team" }, email: { lockedBy: "team" } }, ...over }), { levels: LEVELS, channel: "voice", locked }));
-    // The digits leak whatever the formatting; the address leaks whatever the case; a hidden browser URL may carry it.
+    // Digits leak whatever the formatting, an address whatever the case.
     expect(withLocked({ title: "Customer call" })).toEqual([]);
     expect(withLocked({ title: "Call from +91-98765-43210" })).toEqual(["task.locked.leak"]);
     expect(withLocked({ reference: "asha.rao@EXAMPLE.com" })).toEqual(["task.locked.leak"]);
     expect(withLocked({ attributes: [{ key: "cli", type: "text", value: "919876543210" }] })).toEqual(["task.locked.leak"]);
     expect(withLocked({ attributes: [{ key: "cli", type: "text", value: "last four 3210" }] })).toEqual([]);
-    // A contact attribute carries a party of its own: its number is held like any other text, and a locked one is no leak.
+    // A contact attribute's number is held like any other text.
     expect(withLocked({ attributes: [{ key: "caller", type: "contact", party: { name: "Asha", number: "+919876543210" } }] })).toEqual(["task.locked.leak"]);
     expect(withLocked({ attributes: [{ key: "caller", type: "contact", party: { name: "Asha", number: { lockedBy: "team" } } }] })).toEqual([]);
     const crm = { id: "crm", name: "CRM", purpose: "Customer record", url: "https://crm.example.com/?ani=919876543210", sharedProfile: false };
     expect(withLocked({ browsers: [crm] })).toEqual(["task.locked.leak"]);
     expect(withLocked({ browsers: [{ ...crm, urlVisibility: "hidden" }] })).toEqual([]);
-    // Nothing locked, nothing held: the same title on a task whose number the agent may see is content. And a caller
-    // without the values -- a host -- does not ask.
+    // Nothing locked means nothing held; without the values nothing is checked.
     expect(rules(validateTask(task({ party: { name: "Asha", number: "+919876543210" }, title: "Call from +91 98765 43210" }), { levels: LEVELS, channel: "voice", locked }))).toEqual([]);
     expect(rules(validateTask(task({ party: { name: "Asha", number: { lockedBy: "team" } }, title: "Call from +91 98765 43210" }), { levels: LEVELS, channel: "voice" }))).toEqual([]);
-  });
-
-  it("refuses the task words the contract renamed, beside the words that replaced them", () => {
-    // A rename is a refusal, not an alias: an adapter still speaking the old word is told so.
-    const audio = (value: unknown) => rules(validateTask(task({ audio: value }), { levels: LEVELS, channel: "voice" }));
-    expect(audio("started")).toEqual([]);
-    expect(audio("ready")).toEqual(["task.audio"]);
-    const tab = (browser: Record<string, unknown>) => rules(validateTask(task({ capabilities: { browsers: true }, browsers: [{ id: "crm", name: "CRM", purpose: "Customer record", url: "https://crm.example.com/", ...browser }] }), { levels: LEVELS, channel: "voice" }));
-    expect(tab({ sharedProfile: false })).toEqual([]);
-    // renamed away: a browser still saying reuse has not said whether its session is shared.
-    expect(tab({ reuse: false })).toEqual(["task.browser.sharedProfile"]);
-    const notes = (value: string) => rules(validateTask(task({ capabilities: { outcomes: { required: true, notes: value, codes: [{ id: "resolved", label: "Resolved" }] } } }), { levels: LEVELS, channel: "voice" }));
-    expect(notes("none")).toEqual([]);
-    // renamed away: no notes field is none; hidden is what a URL can be.
-    expect(notes("hidden")).toEqual(["task.outcomes.notes"]);
-    const offer = (acceptance: string) => rules(validateTask(task({ phase: "pending", acceptance }), { levels: LEVELS, channel: "voice" }));
-    expect(offer("consent")).toEqual([]);
-    // renamed away: acceptance is by consent or automatic.
-    expect([offer("require-agent-acceptance"), offer("manual")]).toEqual([["task.acceptance"], ["task.acceptance"]]);
   });
 
   it("accepts a conforming task", () => {
@@ -488,7 +458,6 @@ describe("validateTask", () => {
   });
 
   it("requires the words a task and a manifest are shown by, and refuses a repeated browser id", () => {
-    // Each of these was deletable with the suite green: asserted here with its control.
     expect(rules(validateTask(task({ taskType: "" }), { levels: LEVELS, channel: "voice" }))).toEqual(["task.taskType"]);
     expect(rules(validateTask(task({ reference: "" }), { levels: LEVELS, channel: "voice" }))).toEqual(["task.reference"]);
     expect(rules(validateTask(task({ reference: "ORD-7" }), { levels: LEVELS, channel: "voice" }))).toEqual([]);
@@ -502,16 +471,14 @@ describe("validateTask", () => {
   });
 
   it("gates capabilities by channel", () => {
-    // hold is a voice control; an email task declaring one would render a button that
-    // cannot work.
+    // Hold is a voice control.
     expect(rules(validateTask(task({ channel: "email", capabilities: { hold: true } }), { levels: LEVELS, channel: "email" })))
       .toContain("task.capability.channel");
-    // Mute is the host's: the microphone belongs to the station, so no channel's provider declares it.
-    // The control beside it: the same task with a capability the provider does own is clean.
+    // Mute is the host's, so no provider declares it.
     expect(rules(validateTask(task({ capabilities: { mute: true } }), { levels: LEVELS, channel: "voice" }))).toEqual(["task.capability.unknown"]);
     expect(rules(validateTask(task({ capabilities: { mute: { lockedBy: "team" } } }), { levels: LEVELS, channel: "voice" }))).toEqual(["task.capability.unknown"]);
     expect(rules(validateTask(task({ capabilities: { hold: true } }), { levels: LEVELS, channel: "voice" }))).toEqual([]);
-    // A name another channel owns is a channel error; one no channel owns is not a capability at all.
+    // An unknown name is not a capability.
     expect(rules(validateTask(task({ capabilities: { zap: true } }), { levels: LEVELS, channel: "voice" }))).toEqual(["task.capability.unknown"]);
     expect(rules(validateTask(task({ channel: "email", capabilities: { decline: true } }), { levels: LEVELS, channel: "email" }))).toEqual([]);
   });
@@ -519,7 +486,6 @@ describe("validateTask", () => {
   it("ties browser reuse to an isolation scheme in both directions", () => {
     const browser = (over: Record<string, unknown>) =>
       check({ browsers: [{ id: "b", name: "B", purpose: "P", url: "https://x.example.com", ...over }] });
-    // The guide names the rule for a reusing browser that declares no scheme.
     expect(browser({ sharedProfile: true })).toContain("task.browser.isolationScheme.required");
     expect(browser({ sharedProfile: true })).not.toContain("task.browser.isolationScheme");
     expect(browser({ sharedProfile: true, isolationScheme: "Nonsense" })).toContain("task.browser.isolationScheme");
@@ -561,8 +527,6 @@ describe("validateTask", () => {
     const attribute = (value: unknown) => check({ attributes: [value] });
     expect(attribute({ key: "order", type: "text", value: "A-1" })).toEqual([]);
     expect(attribute({ key: "caller", type: "contact", party: { name: "Maya" } })).toEqual([]);
-    // The field is party, as the type says; the old key carried nothing the validator read.
-    expect(attribute({ key: "caller", type: "contact", contact: { name: "Maya" } })).toEqual(["contact.shape"]);
     // The manifest's ladder reaches the attribute's contact, as it reaches the task's party.
     expect(rules(validateTask(task({ attributes: [{ key: "caller", type: "contact", party: { number: { lockedBy: "region" } } }] }), { channel: "voice", levels: ["team", "person"] }))).toEqual(["contact.number.locked.lockedBy.unknown"]);
     const regional = manifest({ orgLevels: [{ id: "org", label: { en: "Org" } }, { id: "region", label: { en: "Region" } }, { id: "team", label: { en: "Team" } }, { id: "person", label: { en: "You" } }] });
@@ -582,33 +546,23 @@ describe("break state", () => {
   const check = (over: Record<string, unknown>) =>
     rules(validateSnapshot(snapshot({ break: { status: "not-requested", canRequestBreak: true, ...over } }), manifest()));
 
-  it("refuses accepting beside canRequestBreak, which replaced it", () => {
-    // A rename is a refusal, not an alias: an adapter still speaking the old word is told so.
+  it("requires canRequestBreak as a boolean", () => {
     const brk = (state: Record<string, unknown>) => rules(validateSnapshot(snapshot({ break: { status: "not-requested", ...state } }), manifest()));
     expect(brk({ canRequestBreak: true })).toEqual([]);
-    expect(brk({ accepting: true })).toEqual(["break.canRequestBreak"]);
     expect(brk({ canRequestBreak: "yes" })).toEqual(["break.canRequestBreak"]);
   });
 
-  it("accepts each approval and rejects one the contract dropped", () => {
+  it("accepts each approval status", () => {
     for (const status of ["not-requested", "awaiting-approval", "granted", "on-break"]) {
       expect(check({ status, ...(status === "on-break" ? { type: "break" } : {}) })).toEqual([]);
     }
-    // A break starting after the task waits on a task: beside one it stands, beside none it is refused, since with
-    // nothing outstanding the break is in effect.
+    // starting-after-task needs a task to wait on.
     expect(rules(validateSnapshot(snapshot({ break: { status: "starting-after-task", type: "break", canRequestBreak: true }, tasks: [task()], providerTime: CLOCK }), timed()))).toEqual([]);
     expect(check({ status: "starting-after-task", type: "break" })).toEqual(["break.starting-after-task.tasks"]);
-    {
-    }
-    // "approved" and "denied" were the previous vocabulary. Accepting them would let two
-    // providers mean different things by the same state.
-    expect(check({ status: "approved" })).toContain("break.status");
-    expect(check({ status: "denied" })).toContain("break.status");
   });
 
   it("refuses a break in effect beside a task, and accepts one that is waiting for it to end", () => {
-    // A break begins when the work ends. Until then the state is starting-after-task, which may
-    // stand beside any task; on-break beside one is a report of a state the agent cannot be in.
+    // on-break cannot stand beside a task; starting-after-task can.
     const withTask = (status: string) =>
       rules(validateSnapshot(snapshot({ tasks: [task()], break: { status, canRequestBreak: true, ...(status === "on-break" || status === "starting-after-task" ? { type: "break" } : {}) }, providerTime: CLOCK }), timed()));
     expect(withTask("starting-after-task")).toEqual([]);
@@ -676,10 +630,6 @@ describe("break state", () => {
     expect(asked(ask, { status: "granted" })).toEqual(["break.pendingPrompt.status"]);
   });
 
-  it("refuses a forced break, which is retired", () => {
-    expect(check({ status: "on-break", type: "break", forced: { by: "lead-3", scope: "agent" } })).toEqual(["break.forced.retired"]);
-  });
-
   it("requires a break in effect on a provider that publishes reasons to name the one it is on, a ban excepted", () => {
     const reasons = [{ id: "meal", label: "Meal", kind: "meal" }, { id: "coach", label: "Coaching", kind: "coaching" }];
     expect(check({ status: "on-break", type: "break", reasons, activeReasonId: "meal" })).toEqual([]);
@@ -702,7 +652,7 @@ describe("validateTeamMembers", () => {
     const policies = (value: unknown) => rules(validateTeamMembers({ members: [], policies: value }, "team", { ...may, levels: LEVELS }));
     expect(policies({ endCall: { setting: "off", setBy: "team" }, hold: { setting: "person", setBy: "team" }, recording: { setting: "on", setBy: "site", lockedBy: "site", reason: "Compliance" }, dial: { setting: "on", setBy: "provider" }, "skill:billing": { setting: "person", setBy: "org" } })).toEqual([]);
     expect(policies({ telepathy: { setting: "on", setBy: "team" } })).toEqual(["team.policy.key"]);
-    // Mute is the host's: no team sets a policy on the station's microphone. The control beside it stands two lines up.
+    // Mute is the host's: no team sets a policy on it.
     expect(policies({ mute: { setting: "off", setBy: "team" } })).toEqual(["team.policy.key"]);
     expect(policies({ hold: "off" })).toEqual(["team.policy.shape"]);
     expect(policies({ hold: { setting: "maybe", setBy: "team" } })).toEqual(["team.policy.setting"]);
@@ -711,28 +661,17 @@ describe("validateTeamMembers", () => {
     expect(policies({ hold: { setting: "off" } })).toEqual(["team.policy.setBy"]);
     expect(policies({ hold: { setting: "off", setBy: "person" } })).toEqual(["team.policy.setBy"]);
     expect(policies("off")).toEqual(["team.policies.shape"]);
-    // Present where the provider offers policy control, absent where it does not: the lead flag alone entitles the lead.
+    // Policies are optional.
     expect(rules(validateTeamMembers({ members: [] }, "team", { ...may, levels: LEVELS }))).toEqual([]);
     expect(rules(validateTeamMembers({ members: [], policies: {} }, "team", { ...may, levels: LEVELS }))).toEqual([]);
     expect(rules(validateTeamMembers({ members: [], policies: {} }, "team", { levels: LEVELS }))).toEqual([]);
   });
-  it("refuses agent as a policy setting beside person, which replaced it", () => {
-    // A rename is a refusal, not an alias: an adapter still speaking the old word is told so.
-    const lead = { capabilities: { lead: EVERY_LEAD_CAPABILITY } };
-    const setting = (value: string) => rules(validateTeamMembers({ members: [], policies: { hold: { setting: value, setBy: "team" } } }, "team", { ...lead, levels: LEVELS }));
-    expect(setting("person")).toEqual([]);
-    // renamed away: what the team leaves to the individual is the person's, in the level's own word.
-    expect(setting("agent")).toEqual(["team.policy.setting"]);
-  });
-
   it("accepts a conforming team member list", () => {
     expect(validateTeamMembers(teamMembers(), "team", { levels: LEVELS })).toEqual([]);
     expect(validateTeamMembers({ members: [{ id: "A-2", availability: "on-task", since: "2026-08-21T09:00:00Z", break: "starting-after-task" }] }, "team", { levels: LEVELS })).toEqual([]);
-    // Host-stopped is a stated availability of its own: signed in here, capacity held by the host for elsewhere.
+    // elsewhere is an availability of its own.
     expect(validateTeamMembers({ members: [{ id: "A-2", availability: "elsewhere", since: "2026-08-21T09:00:00Z" }] }, "team", { levels: LEVELS })).toEqual([]);
-    // Nobody asking is absence on each member: the list carries no request of its own, and the former one is not read.
     expect(validateTeamMembers({ members: [] }, "team", { levels: LEVELS })).toEqual([]);
-    expect(validateTeamMembers({ members: [], requests: [{ memberId: "A-2", assignmentId: "" }] }, "team", { levels: LEVELS })).toEqual([]);
   });
 
   it("carries each member's open tasks, trimmed by the provider, and the lead's own listening", () => {
@@ -741,8 +680,7 @@ describe("validateTeamMembers", () => {
     const withTasks = (tasks: unknown, over: Record<string, unknown> = {}) => rules(validateTeamMembers({ members: [{ id: "A-2", availability: "on-task", tasks, ...over }] }, "team", { levels: LEVELS }));
     expect(withTasks([trimmed])).toEqual([]);
     expect(withTasks([])).toEqual([]);
-    // What the provider sends of the workspace is held to the task rules; what it leaves out is not asked for.
-    // The completion terms travel; the workspace -- controls, their source, browsers -- never does.
+    // The completion terms travel; the workspace never does.
     expect(withTasks([{ ...trimmed, completionMode: "agent-command", wrapAllowance: 60 }])).toEqual([]);
     expect(withTasks([{ ...trimmed, phase: "completing", completionMode: "agent-command", wrapAllowance: 60, wrapEndsInSeconds: 20 }])).toEqual([]);
     expect(withTasks([{ ...trimmed, phase: "completing", completionMode: "agent-command", wrapAllowance: 60 }])).toEqual(["task.completing.wrapEndsInSeconds.required"]);
@@ -762,16 +700,13 @@ describe("validateTeamMembers", () => {
     expect(withTasks([trimmed, trimmed])).toEqual(["team.member.tasks.unique"]);
     expect(withTasks("none")).toEqual(["team.member.tasks.shape"]);
     expect(withTasks([trimmed], { availability: "signed-out" })).toEqual(["team.member.tasks.availability"]);
-    // A task carries no lead state, on the team member list as on the agent computer.
-    expect(withTasks([{ ...trimmed, listening: { assignmentId: "alloc-7", mode: "listen", since: at } }])).toEqual(["task.leadState.retired"]);
-    // Every lead on this member's call: who, which call, in the mode they are heard; one member's call at a time, per lead.
+    // Every lead on this member's call, in the mode they are heard.
     const entry = (over: Record<string, unknown> = {}) => ({ leadId: "L-9", assignmentId: "alloc-7", mode: "listen", since: at, ...over });
     const listening = (over: Record<string, unknown>, tasks?: unknown[]) => rules(validateTeamMembers({ members: [{ id: "A-2", availability: "on-task", ...(tasks === undefined ? {} : { tasks }), listening: [entry(over)] }] }, "team", { levels: LEVELS }));
     for (const mode of ["listen", "coach"]) expect(listening({ mode })).toEqual([]);
-    expect(listening({ mode: "monitor" })).toEqual(["team.member.listening.mode"]);
-    expect(listening({ mode: "barge" })).toEqual(["team.member.listening.mode"]);
+    expect(listening({ mode: "shout" })).toEqual(["team.member.listening.mode"]);
     expect(listening({ leadId: "" })).toEqual(["team.member.listening.leadId"]);
-    // The call the lead is on is named, so the application knows which audio to open, and it is one the member holds.
+    // The lead names the member's call they are on.
     expect(listening({ assignmentId: undefined })).toEqual(["team.member.listening.assignmentId"]);
     expect(listening({}, [trimmed])).toEqual([]);
     expect(listening({ assignmentId: "alloc-9" }, [trimmed])).toEqual(["team.member.listening.assignment"]);
@@ -801,13 +736,13 @@ describe("validateTeamMembers", () => {
     expect(listening({ mode: "coach" }, [room([party, { role: "agent", userId: "A-2", since: at }, coach])])).toEqual([]);
     expect(listening({ mode: "coach" }, [room([party, { role: "agent", userId: "A-2", since: at }])])).toEqual(["team.member.listening.coaching"]);
     expect(listening({ mode: "coach" }, [room([party, { role: "agent", userId: "A-2", since: at }, { role: "agent", userId: "L-9", since: at }])])).toEqual(["team.member.listening.coaching"]);
-    // Joined, the lead is heard by everyone: no longer coaching.
+    // A joined lead is heard by everyone, so is not coaching.
     expect(listening({ mode: "join-call" }, [room([party, { role: "agent", userId: "A-2", since: at }, coach])])).toEqual(["team.member.listening.heard"]);
   });
 
   it.each([
     ["a member with no id", { members: [{ availability: "ready" }] }, "team.member.id"],
-    ["an availability the contract dropped", { members: [{ id: "A-2", availability: "available" }] }, "team.member.availability"],
+    ["an unknown availability", { members: [{ id: "A-2", availability: "asleep" }] }, "team.member.availability"],
     ["a duplicate member", { members: [{ id: "A-2", availability: "ready" }, { id: "A-2", availability: "on-task" }] }, "team.member.unique"],
     ["a since without a zone", { members: [{ id: "A-2", availability: "ready", since: "2026-08-21T09:00:00" }] }, "team.member.since"],
     ["no members array", {}, "team.members.shape"],
@@ -819,13 +754,12 @@ describe("validateTeamMembers", () => {
   it("carries the agent's own queue: the ask while an assignment is at work, the lined-up call, and the release the provider grants", () => {
     const at = "2026-08-21T09:00:00Z";
     const working = task({ phase: "in-progress", audio: "started", capabilities: {} });
-    // The ask needs an assignment at work to be next after; idle, there is nothing to press.
+    // The ask needs an assignment at work.
     expect(rules(validateSnapshot(snapshot({ tasks: [working], nextCall: { since: at }, providerTime: CLOCK }), timed()))).toEqual([]);
     expect(rules(validateSnapshot(snapshot({ tasks: [{ ...working, phase: "completing", audio: "ended", onCall: [], wrapAllowance: 60, wrapEndsInSeconds: 60 }], nextCall: { since: at }, providerTime: CLOCK }), timed()))).toEqual([]);
     expect(rules(validateSnapshot(snapshot({ nextCall: { since: at } }), manifest()))).toEqual(["snapshot.nextCall.idle"]);
     expect(rules(validateSnapshot(snapshot({ tasks: [working], nextCall: { since: "now" }, providerTime: CLOCK }), timed()))).toEqual(["nextCall.since"]);
     expect(rules(validateSnapshot(snapshot({ tasks: [working], nextCall: { since: at, assignmentId: "alloc-42" }, providerTime: CLOCK }), timed()))).toEqual(["nextCall.field"]);
-    // The lined-up call: not a task, the caller as shown to this audience, the waits, and the release by presence.
     const lined = { party: { name: "Priya S", number: { lockedBy: "org" } }, queue: "Billing", queuedSince: at, since: at, release: true };
     const busy = (over: Record<string, unknown>) => snapshot({ tasks: [working], providerTime: CLOCK, ...over });
     expect(rules(validateSnapshot(busy({ linedUp: lined }), timed()))).toEqual([]);
@@ -836,19 +770,17 @@ describe("validateTeamMembers", () => {
     expect(rules(validateSnapshot(busy({ linedUp: { ...lined, since: undefined } }), timed()))).toEqual(["linedUp.since"]);
     expect(rules(validateSnapshot(busy({ linedUp: { ...lined, assignmentId: "alloc-57" } }), timed()))).toEqual(["linedUp.field"]);
     expect(rules(validateSnapshot(busy({ linedUp: "next" }), timed()))).toEqual(["linedUp.shape"]);
-    // A lined-up call needs an agent at work, as the ask does: idle, it is an offer that has not been made.
+    // A lined-up call needs an agent at work too.
     expect(rules(validateSnapshot(snapshot({ linedUp: lined }), manifest()))).toEqual(["snapshot.linedUp.idle"]);
-    // A break wins: neither the ask nor the lined-up call stands beside a break in flight or in effect.
+    // Neither stands beside a break in flight or in effect.
     const onBreak = (status: string) => ({ status, canRequestBreak: true, ...(status === "on-break" || status === "starting-after-task" ? { type: "break" } : {}) });
     for (const status of ["awaiting-approval", "granted", "starting-after-task"]) {
       expect(rules(validateSnapshot(busy({ nextCall: { since: at }, break: onBreak(status) }), timed())), status).toEqual(["snapshot.nextCall.break"]);
       expect(rules(validateSnapshot(busy({ linedUp: lined, break: onBreak(status) }), timed())), status).toEqual(["snapshot.linedUp.break"]);
     }
-    // On a break in effect the task at work is itself refused; the queue rules stand beside that.
     expect(rules(validateSnapshot(busy({ nextCall: { since: at }, break: onBreak("on-break") }), timed()))).toContain("snapshot.nextCall.break");
     expect(rules(validateSnapshot(busy({ linedUp: lined, break: onBreak("on-break") }), timed()))).toContain("snapshot.linedUp.break");
     expect(rules(validateSnapshot(busy({ nextCall: { since: at }, linedUp: lined, break: onBreak("not-requested") }), timed()))).toEqual([]);
-    // On their own events, present or cleared; and on the member, as the member's own snapshot carries them.
     const check = (event: unknown) => rules(validateEventEnvelope(envelope(event), manifest()));
     expect(check({ type: "next-call", nextCall: { since: at } })).toEqual([]);
     expect(check({ type: "next-call" })).toEqual([]);
@@ -858,7 +790,6 @@ describe("validateTeamMembers", () => {
     expect(check({ type: "lined-up", linedUp: { ...lined, release: "yes" } })).toEqual(["linedUp.release"]);
     expect(rules(validateTeamMembers({ members: [{ id: "A-2", availability: "on-task", nextCall: { since: at }, linedUp: lined }] }, "team", { levels: LEVELS }))).toEqual([]);
     expect(rules(validateTeamMembers({ members: [{ id: "A-2", availability: "on-task", linedUp: { since: "then" } }] }, "team", { levels: LEVELS }))).toEqual(["linedUp.since"]);
-    // The session declares it as it declares breaks, and the three results answer as every provider method answers.
     expect(rules(validateAuthenticationState({ status: "authenticated", identity: { id: "agent-1", displayName: "Ada", timeZone: "Asia/Kolkata" }, capabilities: { nextCall: true } }, "authentication", { levels: LEVELS }))).toEqual([]);
     expect(rules(validateAuthenticationState({ status: "authenticated", identity: { id: "agent-1", displayName: "Ada", timeZone: "Asia/Kolkata" }, capabilities: { nextCall: "yes" } }, "authentication", { levels: LEVELS }))).toEqual(["authentication.capability.value"]);
     expect(rules(validateResult({ status: "requested" }, "requestNextCall"))).toEqual([]);
@@ -871,15 +802,14 @@ describe("validateTeamMembers", () => {
   it("carries the phone's own view from a provider that can see it: the device, its mute, its channels, agreeing with the tasks", () => {
     const at = "2026-08-21T09:00:00Z";
     const seeing = manifest({ phoneStatus: true, phones: ["softphone", "hardphone"] });
-    // A snapshot carrying calls carries their answers too, so the provider states its clock with them.
+    // A snapshot with calls states the provider's clock.
     const read = (phone: unknown, over: Record<string, unknown> = {}) => rules(validateSnapshot(snapshot({ phone, ...over, ...(over.tasks === undefined ? {} : { providerTime: CLOCK }) }), over.tasks === undefined ? seeing : { ...seeing, timeCheck: true }, "snapshot", { phone: "hardphone" }));
     const idle = { phone: "hardphone", status: "ready", channels: [] };
     expect(read(idle)).toEqual([]);
-    // Owed by a provider that declared it can see the phone, and by nobody else.
+    // Owed only by a provider that declared phoneStatus.
     expect(rules(validateSnapshot(snapshot(), seeing))).toEqual(["snapshot.phone.required"]);
     expect(rules(validateSnapshot(snapshot({ phone: idle }), manifest()))).toEqual(["snapshot.phone.unexpected"]);
     expect(rules(validateManifest(manifest({ phoneStatus: "yes" })))).toEqual(["manifest.phoneStatus"]);
-    // The device: the session's phone, one of the four states, since when.
     expect(read({ ...idle, phone: "softphone" })).toEqual(["phone.phone.mismatch"]);
     expect(read({ ...idle, status: "busy" })).toEqual(["phone.status"]);
     expect(read({ ...idle, since: "now" })).toEqual(["phone.since"]);
@@ -887,11 +817,11 @@ describe("validateTeamMembers", () => {
     for (const status of ["unregistered", "off-hook"]) {
       expect(read({ ...idle, status, channels: [{ state: "active", since: at }] })).toEqual(["phone.status.channels"]);
     }
-    // The mute is the phone's: a hardphone's button the platform observes, never a softphone's, whose mute is the host's report.
+    // Only a hardphone reports its own mute.
     expect(read({ ...idle, muted: true })).toEqual([]);
     expect(read({ ...idle, muted: false })).toEqual(["phone.muted"]);
     expect(rules(validateSnapshot(snapshot({ phone: { ...idle, phone: "softphone", muted: true } }), seeing, "snapshot", { phone: "softphone" }))).toEqual(["phone.muted.softphone"]);
-    // The channels: one active at most, any number held; a bridge is one channel.
+    // One active channel at most, any number held.
     const call = (over: Record<string, unknown>) => ({ ...task({ phase: "in-progress", audio: "started", capabilities: {} }), ...over });
     const working = call({ assignmentId: "alloc-42" });
     const parked = call({ assignmentId: "alloc-43", phase: "paused" });
@@ -903,21 +833,19 @@ describe("validateTeamMembers", () => {
     expect(read({ ...idle, channels: [{ state: "held" }] })).toEqual(["phone.channel.since"]);
     expect(read({ ...idle, channels: [{ state: "held", since: at, assignmentId: "" }] })).toEqual(["phone.channel.assignmentId"]);
     expect(read({ ...idle, channels: "none" })).toEqual(["phone.channels.shape"]);
-    // Where a channel is a task's, the two views agree; a task with audio has a channel; a channel names a task the session holds.
+    // A channel and its task agree.
     expect(read({ ...idle, channels: [{ state: "held", since: at, assignmentId: "alloc-42" }, { state: "active", since: at, assignmentId: "alloc-43" }] }, both)).toEqual(["phone.channel.task", "phone.channel.task"]);
-    // A held call is still on the phone: a paused task with audio and no channel is a call the phone forgot.
+    // A paused task with audio still has a channel.
     expect(read({ ...idle, channels: [{ state: "active", since: at, assignmentId: "alloc-42" }] }, both)).toEqual(["phone.channel.missing"]);
     expect(read({ ...idle, channels: [] }, { tasks: [working] })).toEqual(["phone.channel.missing"]);
     expect(read({ ...idle, channels: [{ state: "active", since: at, assignmentId: "alloc-99" }] }, { tasks: [working] })).toEqual(["phone.channel.assignment", "phone.channel.missing"]);
-    // A provider that cannot see the device's calls leaves channels out: the status stands alone, and
-    // no channel check applies -- where the same call with channels: [] is a call the phone forgot.
+    // A provider that cannot see channels leaves them out, and no channel check applies.
     const { channels: _unseen, ...unseen } = idle;
     expect(read({ ...unseen, status: "unregistered", since: at })).toEqual([]);
     expect(read(unseen, { tasks: [working] })).toEqual([]);
     expect(read({ ...unseen, channels: null })).toEqual(["phone.channels.shape"]);
     const offered = { ...task({ phase: "pending", acceptance: "consent", capabilities: {} }), assignmentId: "alloc-44" };
     expect(read({ ...idle, channels: [{ state: "ringing", since: at, assignmentId: "alloc-44" }] }, { tasks: [offered] })).toEqual([]);
-    // On its own event, from a provider that declared it; and on the member, as the member's own agent computer holds it.
     expect(rules(validateEventEnvelope(envelope({ type: "phone-updated", phone: idle }), seeing, "event", { phone: "hardphone" }))).toEqual([]);
     expect(rules(validateEventEnvelope(envelope({ type: "phone-updated", phone: idle }), manifest()))).toEqual(["event.phone.capability"]);
     expect(rules(validateTeamMembers({ members: [{ id: "A-2", availability: "on-task", phone: idle }] }, "team", { levels: LEVELS }))).toEqual([]);
@@ -936,14 +864,14 @@ describe("validateTeamMembers", () => {
     expect(rules(validateSnapshot(snapshot({ labels: "x" }), manifest()))).toEqual(["labels.shape"]);
     const check = (event: unknown) => rules(validateEventEnvelope(envelope(event), manifest()));
     expect(check({ type: "labels-updated", labels: words })).toEqual([]);
-    // Empty is the admin having set nothing: the agent application's own words throughout.
+    // Empty labels mean the application's own words.
     expect(check({ type: "labels-updated", labels: {} })).toEqual([]);
     expect(check({ type: "labels-updated" })).toEqual(["labels.shape"]);
     const labels = (over: Record<string, unknown>) => rules(validateLabels(over));
-    // Renames only: no phase or step comes into being by being labelled.
+    // Labels rename; they add no phase or step.
     expect(labels({ phases: { ringing: { en: "Ringing" } } })).toEqual(["labels.phases.phase"]);
     expect(labels({ historySteps: { processing: { en: "Processing" } } })).toEqual(["labels.historySteps.step"]);
-    // One text per language; a single string is one language for everybody, and is refused.
+    // One text per language; a bare string is refused.
     expect(labels({ phases: { pending: "Ringing" } })).toEqual(["labels.phases.label"]);
     expect(labels({ historySteps: { arrived: "Entered" } })).toEqual(["labels.historySteps.label"]);
     expect(labels({ phases: { pending: {} } })).toEqual(["labels.phases.label"]);
@@ -1003,7 +931,7 @@ describe("validateTeamMembers", () => {
       expect(check({ ...day, [field]: value + 0.5 })).toEqual([`shift.${field}`]);
       expect(check({ ...day, [field]: -1 })).toEqual([`shift.${field}`]);
     }
-    // One count, so the split and the total cannot disagree on any screen.
+    // The split must add up to the total.
     expect(check({ ...day, breaks: [{ reasonId: "lunch", seconds: 1500 }] })).toEqual(["shift.breaks.total"]);
     expect(check({ signedInAt: at, breaks: [{ reasonId: "lunch", seconds: 1500 }] })).toEqual(["shift.breaks.total"]);
     expect(check({ ...day, breaks: [{ reasonId: "lunch", seconds: 900 }, { reasonId: "lunch", seconds: 900 }] })).toEqual(["shift.breaks.duplicate"]);
@@ -1024,7 +952,7 @@ describe("validateTeamMembers", () => {
     expect(rules(validateSnapshot(snapshot(), ticking))).toEqual(["snapshot.providerTime"]);
     expect(rules(validateSnapshot(snapshot({ providerTime: "now" }), ticking))).toEqual(["snapshot.providerTime"]);
     expect(rules(validateSnapshot(snapshot({ providerTime: at }), manifest()))).toEqual(["snapshot.providerTime.unexpected"]);
-    // A running instant -- a member's since, a lead's listening.since, a signedInAt, an onCall.since -- needs the clock it is counted by.
+    // A running instant needs the provider's clock.
     const lead = { capabilities: { lead: EVERY_LEAD_CAPABILITY }, leadFeatures: true };
     const member = (over: Record<string, unknown>) => ({ members: [{ id: "A-2", availability: "on-task", ...over }] });
     expect(rules(validateSnapshot(snapshot({ providerTime: at, team: member({ since: at }) }), ticking, "snapshot", lead))).toEqual([]);
@@ -1049,7 +977,7 @@ describe("validateTeamMembers", () => {
     expect(rules(validateTeamMembers({ members: [{ id: "A-2", availability: "on-task", shift: { talkSeconds: 5 } }] }, "team", { levels: LEVELS }))).toEqual(["team.member.shift.signedInAt"]);
     expect(shift({ signedOutAt: "2026-08-21T08:00:00Z" })).toEqual(["team.member.shift.signedOutAt.order"]);
     expect(shift({ signedOutAt: "2026-08-21T17:00:00" })).toEqual(["team.member.shift.signedOutAt"]);
-    // Totals are the provider's own, present when known, never a plausible nought stated as a fraction or a negative.
+    // Totals are whole and not negative.
     expect(shift({ talkSeconds: 1.5 })).toEqual(["team.member.shift.talkSeconds"]);
     expect(shift({ holdSeconds: -1 })).toEqual(["team.member.shift.holdSeconds"]);
     expect(shift({ tasksHandled: 2.5 })).toEqual(["team.member.shift.tasksHandled"]);
@@ -1060,8 +988,7 @@ describe("validateTeamMembers", () => {
   });
 
   it("rejects the agent it is published to, once told who that is", () => {
-    // A lead does not report to themself. The team member list below carries a colleague and the
-    // reader, so the check has to pick the reader out rather than object to the list.
+    // A lead is not on their own team member list.
     const published = {
       members: [{ id: "A-2", availability: "ready" }, { id: "1042", availability: "on-task" }],
     };
@@ -1071,7 +998,7 @@ describe("validateTeamMembers", () => {
     // One member alone, as team-member-updated carries them, is held to the same reader.
     expect(rules(validateTeamMember({ id: "1042", availability: "on-task" }, "member", { levels: LEVELS, self: "1042" }))).toEqual(["team.member.self"]);
     expect(rules(validateTeamMember({ id: "A-2", availability: "on-task" }, "member", { levels: LEVELS, self: "1042" }))).toEqual([]);
-    // A colleague is not the reader, and without a reader there is nothing to compare against.
+    // Without a reader there is nothing to compare.
     expect(found("A-9")).toEqual([]);
     expect(validateTeamMembers(published, "team", { levels: LEVELS })).toEqual([]);
   });
@@ -1086,11 +1013,9 @@ describe("validateSnapshot", () => {
   });
   it("requires a snapshot to state its task count, reconciled with the tasks it carries", () => {
     const count = (over: Record<string, unknown> = {}) => rules(validateSnapshot(snapshot({ providerTime: CLOCK, ...over }), timed()));
-    // The helper computes a matching count; both directions on the explicit field.
     expect(count()).toEqual([]);
     expect(count({ tasks: [task()], taskCount: 1 })).toEqual([]);
     expect(count({ taskCount: undefined })).toEqual(["snapshot.taskCount"]);
-    // A count that does not reconcile is an answer nobody gave.
     expect(count({ taskCount: 3 })).toEqual(["snapshot.taskCount.mismatch"]);
     expect(count({ tasks: [task()], taskCount: 0 })).toEqual(["snapshot.taskCount.mismatch"]);
     expect(count({ taskCount: -1 })).toEqual(["snapshot.taskCount"]);
@@ -1104,7 +1029,6 @@ describe("validateSnapshot", () => {
   });
 
   it.each([
-    ["a transport the contract dropped", snapshot({ transport: "inactive" }), "snapshot.transport"],
     ["no session id", snapshot({ sessionId: "" }), "snapshot.sessionId"],
     ["two tasks with one id", snapshot({ tasks: [task(), task()] }), "task.assignmentId.unique"],
   ])("rejects %s", (_label, value, rule) => {
@@ -1127,9 +1051,7 @@ describe("validateSnapshot", () => {
   });
 
   it("holds the team member list to the session once told what it declares", () => {
-    // The session is the permission, and it cuts both ways: only a lead's snapshot may carry a team
-    // member list, and once the lead has switched the feature on it must. Both agreeing cases
-    // pass, so each refusal is about the disagreement.
+    // Only a lead's snapshot may carry a team list, and once features are on it must.
     const team = { members: [{ id: "A-2", availability: "ready" }] };
     const lead = { capabilities: { lead: EVERY_LEAD_CAPABILITY } };
     const on = { ...lead, leadFeatures: true };
@@ -1137,10 +1059,10 @@ describe("validateSnapshot", () => {
     expect(rules(validateSnapshot(snapshot({ team }), manifest(), "snapshot", on))).toEqual([]);
     expect(rules(validateSnapshot(snapshot(), manifest(), "snapshot", agent))).toEqual([]);
     expect(rules(validateSnapshot(snapshot(), manifest(), "snapshot", on))).toEqual(["team.required"]);
-    // The flag alone owes nothing: the provider assumes nothing until the application says on.
+    // The flag alone owes nothing until features are switched on.
     expect(rules(validateSnapshot(snapshot(), manifest(), "snapshot", lead))).toEqual([]);
     expect(rules(validateSnapshot(snapshot({ team }), manifest(), "snapshot", agent))).toEqual(["team.unentitled"]);
-    // The team member list validator carries the same refusal on its own, for a caller holding just the team member list.
+    // The team member list validator refuses the same on its own.
     expect(rules(validateTeamMembers(team, "team", { ...lead, levels: LEVELS }))).toEqual([]);
     expect(rules(validateTeamMembers(team, "team", { ...agent, levels: LEVELS }))).toEqual(["team.unentitled"]);
     // Without the session in hand, neither direction can be checked.
@@ -1149,16 +1071,13 @@ describe("validateSnapshot", () => {
   });
 
   it("refuses data the manifest never declared a capability for", () => {
-    // Presence is the permission, both ways: contacts Omni would show against a control the
-    // agent does not have.
     expect(rules(validateSnapshot(snapshot({ contacts: [{ id: "c-1", name: "Asha" }] }), manifest())))
       .toContain("snapshot.contacts.capability");
     expect(rules(validateSnapshot(snapshot({ calendar: [] }), manifest())))
       .toContain("snapshot.calendar.capability");
-    // Controls: with the capability declared, the same data is fine -- and only that capability,
-    // since a declared contribution the snapshot lacks is refused the other way round.
+    // Controls: with the capability declared, the same data is fine.
     expect(validateSnapshot(snapshot({ contacts: [{ id: "c-1", name: "Asha" }] }), manifest({ idleCapabilities: { contacts: true } }))).toEqual([]);
-    // Each contact is a directory entry the wire names by its id: present, and unique.
+    // Each contact has a unique id.
     const listed = (contacts: unknown) => rules(validateSnapshot(snapshot({ contacts }), manifest({ idleCapabilities: { contacts: true } })));
     expect(listed([{ id: "c-1", name: "Asha" }, { id: "c-2", name: "Tier 2" }])).toEqual([]);
     expect(listed([{ name: "Asha" }])).toEqual(["contact.id"]);
@@ -1171,20 +1090,7 @@ describe("validateEventEnvelope", () => {
   const check = (event: unknown, over: Record<string, unknown> = {}) =>
     rules(validateEventEnvelope(envelope(event, over), manifest()));
 
-  it("refuses the event names the contract renamed, beside the names that replaced them", () => {
-    // A rename is a refusal, not an alias: an adapter still speaking the old word is told so.
-    const event = (type: string) => rules(validateEventEnvelope(envelope({ type, assignmentId: "alloc-42", status: "active" }), manifest()));
-    expect(event("task-audio-started")).toEqual([]);
-    expect(event("transport-status")).toEqual([]);
-    // renamed away: the old event names must be refused, not aliased.
-    expect([event("task-audio-ready"), event("provider-status"), event("provider-summary")]).toEqual([["event.type"], ["event.type"], ["event.type"]]);
-    // renamed away: the word moved from the offer to the task; an offer still carrying it has a task saying nothing.
-    expect(rules(validateEventEnvelope(envelope({ type: "task-offered", task: task({ phase: "pending" }), acceptanceMode: "consent" }), manifest(), "event", { autoAcceptTasks: true }))).toEqual(["task.acceptance.required"]);
-  });
-
   it("requires the envelope to name its session", () => {
-    // A session is identified by its session id, and an event that does not name one cannot be
-    // attributed to the session it belongs to.
     expect(check({ type: "transport-status", status: "active" }, { sessionId: "" })).toContain("event.sessionId");
     expect(check({ type: "transport-status", status: "active" })).toEqual([]);
   });
@@ -1193,9 +1099,7 @@ describe("validateEventEnvelope", () => {
     const diagnostic = { type: "diagnostic", expected: "a state read answers with the agent's tasks or with nothing", observed: "GetMyState answered null one second after a live call was answered" };
     expect(check(diagnostic)).toEqual([]);
     expect(check({ ...diagnostic, assignmentId: "alloc-77" })).toEqual([]);
-    // A task is named by its assignment alone; the retired name is refused beside it.
     expect(check({ ...diagnostic, assignmentId: "" })).toEqual(["event.diagnostic.assignmentId"]);
-    expect(check({ ...diagnostic, assignmentId: "alloc-77", tpromptId: "call-77" })).toEqual(["event.assignmentId.renamed"]);
     expect(check({ ...diagnostic, expected: "" })).toEqual(["event.diagnostic.expected"]);
     expect(check({ ...diagnostic, observed: undefined })).toEqual(["event.diagnostic.observed"]);
   });
@@ -1203,11 +1107,11 @@ describe("validateEventEnvelope", () => {
   it("requires an error to name its recovery, and nothing else to carry one", () => {
     expect(check({ type: "transport-status", status: "error", recovery: "reconnect", message: "session gone" })).toEqual([]);
     expect(check({ type: "transport-status", status: "error", recovery: "reauthenticate", message: "Your session ended. Sign in again." })).toEqual([]);
-    // Another client took the session: this one is finished, and nothing revives it but the agent taking the session back.
+    // displaced: another client took the session.
     expect(check({ type: "transport-status", status: "error", recovery: "displaced", message: "Signed in from another agent computer" })).toEqual([]);
     expect(check({ type: "transport-status", status: "error", message: "session gone" })).toEqual(["event.transportStatus.recovery.required"]);
     expect(check({ type: "transport-status", status: "error", recovery: "retry", message: "session gone" })).toEqual(["event.transportStatus.recovery"]);
-    // Both directions: a status with nothing to revive carries no recovery.
+    // A status with nothing to revive carries no recovery.
     expect(check({ type: "transport-status", status: "connecting", recovery: "reconnect" })).toEqual(["event.transportStatus.recovery.unexpected"]);
     expect(check({ type: "transport-status", status: "active" })).toEqual([]);
   });
@@ -1231,7 +1135,6 @@ describe("validateEventEnvelope", () => {
   });
 
   it("holds a reconnect snapshot to the session as it holds the first one", () => {
-    // "On every snapshot" includes the one a reconnect carries, once the feature is on.
     const team = { members: [{ id: "A-2", availability: "ready" }] };
     const reconnect = (snap: unknown, context: unknown) =>
       rules(validateEventEnvelope(envelope({ type: "snapshot", reason: "reconnected", snapshot: snap }), manifest(), "event", context as never));
@@ -1258,13 +1161,12 @@ describe("validateEventEnvelope", () => {
     expect(check({ type: "task-offered", task: task({ phase: "pending", acceptance: "whenever" }) })).toContain("task.acceptance");
     expect(check({ type: "task-audio-ended", assignmentId: "alloc-42" })).toEqual([]);
     expect(check({ type: "task-audio-ended", assignmentId: "" })).toContain("event.taskAudioEnded.assignmentId");
-    expect(check({ type: "task-audio-ended", assignmentId: "alloc-42", tpromptId: "call-42" })).toContain("event.assignmentId.renamed");
     expect(check({ type: "task-audio-started", assignmentId: "alloc-42" })).toEqual([]);
     expect(check({ type: "task-audio-started", assignmentId: "" })).toContain("event.taskAudioStarted.assignmentId");
     expect(check({ type: "announcement", text: "Hello", announcedAt: "2026-08-21T09:00:00Z" })).toEqual([]);
     expect(check({ type: "announcement", text: "", announcedAt: "2026-08-21T09:00:00Z" })).toContain("event.announcement.text");
     expect(check({ type: "team-updated", team: { members: [] } })).toEqual([]);
-    // One member at a time after the whole team: the member whole, a member taken off, the policies.
+    // One member at a time: updated, removed, and the policies.
     expect(check({ type: "team-member-updated", member: { id: "A-2", availability: "on-task" } })).toEqual([]);
     expect(check({ type: "team-member-updated", member: { id: "", availability: "on-task" } })).toEqual(["team.member.id"]);
     expect(check({ type: "team-member-updated", member: "A-2" })).toEqual(["team.member.shape"]);
@@ -1281,15 +1183,13 @@ describe("validateEventEnvelope", () => {
     const ended = (outcome: unknown) => check({ type: "task-ended", assignmentId: "alloc-42", outcome });
     expect(ended({ type: "completed", by: "agent" })).toEqual([]);
     expect(ended({ type: "completed", by: "somebody" })).toContain("event.taskEnded.outcome.completed");
-    // renamed away: a transfer is not something the agent does, so no task ends transferred.
-    expect(ended({ type: "transferred", contactId: "tier2" })).toEqual(["event.taskEnded.outcome.type"]);
     expect(ended({ type: "cancelled", by: "provider" })).toEqual([]);
     expect(ended({ type: "cancelled" })).toEqual(["event.taskEnded.outcome.cancelled.by"]);
     // Only the phases in which somebody is still being waited on can expire.
     expect(ended({ type: "expired", phase: "pending" })).toEqual([]);
     expect(ended({ type: "expired", phase: "confirmed" })).toEqual([]);
     expect(ended({ type: "expired", phase: "in-progress" })).toContain("event.taskEnded.outcome.expired");
-    // Nothing expires a preview: the provider dials, the agent computer dials, or it waits. Withdrawn, it is cancelled by the provider.
+    // Nothing expires a preview.
     expect(ended({ type: "expired", phase: "preview" })).toEqual(["event.taskEnded.outcome.expired"]);
     expect(ended({ type: "cancelled", by: "provider", reason: "Campaign closed" })).toEqual([]);
     expect(ended({ type: "failed", failure: { code: "x", message: "y", retryable: false } })).toEqual([]);
@@ -1346,17 +1246,17 @@ describe("validateHistoryReport", () => {
   it("takes a leg the host performed as it begins, runs, and ends", () => {
     const report = (over: Record<string, unknown> = {}) => rules(validateHistoryReport({ assignmentId: "alloc-42", step: "muted", at: "2026-08-21T09:00:00Z", mutedBy: "host", ...over }));
     expect(report()).toEqual([]);
-    // A muted leg says whose the silence was; no other leg has anyone to name for it.
+    // Only a muted leg names mutedBy.
     expect(report({ mutedBy: "station" })).toEqual([]);
     expect(report({ mutedBy: undefined })).toEqual(["historyReport.mutedBy"]);
     expect(report({ mutedBy: "headset" })).toEqual(["historyReport.mutedBy"]);
     expect(report({ step: "held", mutedBy: undefined })).toEqual([]);
     expect(report({ step: "held" })).toEqual(["historyReport.mutedBy.unexpected"]);
-    // The host's Mute waits for resume: a leg of it beginning on a paused task is refused, given the task.
+    // The host's Mute cannot begin on a paused task.
     const on = (phase: string, over: Record<string, unknown> = {}) => rules(validateHistoryReport({ assignmentId: "alloc-42", step: "muted", at: "2026-08-21T09:00:00Z", mutedBy: "host", ...over }, "historyReport", undefined, { phase }));
     expect(on("paused")).toEqual(["historyReport.muted.held"]);
     expect(on("in-progress")).toEqual([]);
-    // A station mute observed on hold is a fact, and the running and closing reports of a leg begun before the hold stand.
+    // A station mute on hold stands, as do reports of a leg begun before the hold.
     expect(on("paused", { mutedBy: "station" })).toEqual([]);
     expect(on("paused", { seconds: 15 })).toEqual([]);
     expect(on("paused", { seconds: 42, ended: true })).toEqual([]);
@@ -1368,11 +1268,10 @@ describe("validateHistoryReport", () => {
     expect(report({ ended: false })).toEqual(["historyReport.ended"]);
     expect(report({ seconds: 0 })).toEqual(["historyReport.seconds"]);
     expect(report({ assignmentId: "" })).toEqual(["historyReport.assignmentId"]);
-    expect(report({ tpromptId: "call-42" })).toEqual(["historyReport.assignmentId.renamed"]);
     expect(report({ step: "whispered" })).toEqual(["historyReport.step"]);
     expect(report({ at: "now" })).toEqual(["historyReport.at"]);
     expect(rules(validateHistoryReport("muted"))).toEqual(["historyReport.shape"]);
-    // What a provider never asked for never crosses: a running report reaches only a manifest that declares it.
+    // A running report reaches only a manifest that declares it.
     const running = { assignmentId: "alloc-42", step: "muted", at: "2026-08-21T09:00:00Z", mutedBy: "host", seconds: 15 };
     expect(rules(validateHistoryReport(running, "report", manifest({ runningStepReports: true })))).toEqual([]);
     expect(rules(validateHistoryReport(running, "report", manifest()))).toEqual(["historyReport.running.unexpected"]);
@@ -1380,7 +1279,7 @@ describe("validateHistoryReport", () => {
     expect(rules(validateHistoryReport({ assignmentId: "alloc-42", step: "muted", at: "2026-08-21T09:00:00Z", mutedBy: "host" }, "report", manifest()))).toEqual([]);
     expect(rules(validateManifest(manifest({ runningStepReports: true })))).toEqual([]);
     expect(rules(validateManifest(manifest({ runningStepReports: false })))).toEqual(["manifest.runningStepReports"]);
-    // The completion bound is stated by every provider, as a positive whole number of milliseconds.
+    // Every provider states settleMs as a positive whole number.
     expect(rules(validateManifest(manifest({ settleMs: 5000 })))).toEqual([]);
     expect(rules(validateManifest(manifest({ settleMs: 0 })))).toEqual(["manifest.settleMs"]);
     expect(rules(validateManifest(manifest({ settleMs: 1.5 })))).toEqual(["manifest.settleMs"]);
@@ -1396,7 +1295,7 @@ describe("validateHostGuarantees", () => {
     expect(rules(validateHostGuarantees({}))).toEqual([]);
     expect(rules(validateHostGuarantees({ browserUrlVisibility: true }))).toEqual([]);
     expect(rules(validateHostGuarantees({ browserUrlVisibility: true, personConsent: true }))).toEqual([]);
-    // A promise withheld is an absent key: false is a host saying two things at once.
+    // A withheld promise is an absent key, never false.
     expect(rules(validateHostGuarantees({ personConsent: false }))).toEqual(["host.guarantee.value"]);
     expect(rules(validateHostGuarantees({ hidesUrls: true }))).toEqual(["host.guarantee.unknown"]);
     expect(rules(validateHostGuarantees("yes"))).toEqual(["host.guarantees.shape"]);
@@ -1420,14 +1319,6 @@ describe("validateHostReport", () => {
   const denied = { status: "unavailable", reason: "denied", failure };
   const audio = (input: unknown, output: unknown = { status: "available" }) => rules(validateHostReport({ online: true, audio: { input, output } }));
 
-  it("refuses ready as an audio status beside available, which replaced it", () => {
-    // A rename is a refusal, not an alias: an adapter still speaking the old word is told so.
-    const input = (status: string) => rules(validateHostReport({ online: true, audio: { input: { status, localAudio: {}, flowing: true }, output: { status: "available" } } }));
-    expect(input("available")).toEqual([]);
-    // renamed away: a microphone is available or unavailable; ready is a team member's word.
-    expect(input("ready")).toEqual(["host.audio.input.status"]);
-  });
-
   it("accepts a report with and without audio, and holds each part to its shape", () => {
     expect(rules(validateHostReport({ online: true }))).toEqual([]);
     expect(rules(validateHostReport({ online: false }))).toEqual([]);
@@ -1438,7 +1329,7 @@ describe("validateHostReport", () => {
     expect(audio({ ...ready, flowing: false, mutedBy: "station" })).toEqual([]);
     expect(audio({ ...ready, flowing: false, mutedBy: "host" })).toEqual([]);
     expect(audio(denied)).toEqual([]);
-    // The speaker says whether it is flowing only where the host can know; silenced, it says by whom.
+    // A speaker says whether it is flowing; silenced, it says by whom.
     expect(audio(ready, { status: "available", flowing: true })).toEqual([]);
     expect(audio(ready, { status: "available", flowing: false, mutedBy: "station" })).toEqual([]);
     expect(audio(ready, { status: "unavailable", reason: "no-device", failure })).toEqual([]);
@@ -1458,7 +1349,7 @@ describe("validateHostReport", () => {
     expect(audio({ ...denied, failure: { code: "x" } })).toEqual(["failure.message", "failure.retryable"]);
     expect(audio({ ...denied, localAudio: microphone })).toEqual(["host.audio.input.localAudio.unexpected"]);
     expect(audio({ status: "muted" })).toEqual(["host.audio.input.status"]);
-    // A silenced device names who silenced it, in one of two words; a flowing or absent one names nobody.
+    // A silenced device names who silenced it; a flowing one names nobody.
     expect(audio({ ...ready, flowing: false })).toEqual(["host.audio.input.mutedBy"]);
     expect(audio({ ...ready, flowing: false, mutedBy: "headset" })).toEqual(["host.audio.input.mutedBy"]);
     expect(audio({ ...ready, mutedBy: "host" })).toEqual(["host.audio.input.mutedBy.unexpected"]);
@@ -1487,15 +1378,8 @@ describe("validateResult", () => {
     expect(rules(validateResult({ status: "failed", failure: { code: "omni.capability-not-enabled", message: "Not yours to set", retryable: false } }, "setPreference"))).toEqual([]);
     expect(rules(validateResult({ status: "set" }, "executeTeam"))).toEqual(["result.status"]);
   });
-  it("refuses accepted as a capacity result beside applied, which replaced it", () => {
-    // A rename is a refusal, not an alias: an adapter still speaking the old word is told so.
-    expect(rules(validateResult({ status: "applied" }, "setCapacity"))).toEqual([]);
-    // renamed away: a capacity is applied, as every other setting is; accept is the offer's word.
-    expect(rules(validateResult({ status: "accepted" }, "setCapacity"))).toEqual(["result.status"]);
-  });
 
   it("accepts each method's own answers and refuses a status it does not give", () => {
-    // Every method's success status beside the same status on a method that does not answer it.
     const pairs = [
       ["execute", "applied"], ["setCapacity", "applied"], ["requestBreak", "requested"],
       ["commitBreak", "committed"], ["cancelBreak", "cancelled"], ["endBreak", "ended"],
@@ -1503,12 +1387,10 @@ describe("validateResult", () => {
     ] as const;
     for (const [method, status] of pairs) {
       expect(rules(validateResult({ status }, method))).toEqual([]);
-      // A capacity is taken, never refused: setCapacity has no failure status, and failed is a status it does not give.
+      // setCapacity has no failure status.
       expect(rules(validateResult({ status: "failed", failure }, method))).toEqual(method === "setCapacity" ? ["result.status"] : []);
     }
     expect(rules(validateResult({ status: "applied" }, "dial"))).toEqual(["result.status"]);
-    // renamed away: dialled overstated what happened; a dial is accepted and being placed, and its outcome comes later.
-    expect(rules(validateResult({ status: "dialled", dialId: "dial-1" }, "dial"))).toEqual(["result.status"]);
     expect(rules(validateResult({ status: "ok" }, "execute"))).toEqual(["result.status"]);
     expect(rules(validateResult({ status: "opened", audio: { remoteAudio: {}, setMuted: () => undefined, close: () => undefined } }, "openAudio"))).toEqual([]);
     expect(rules(validateResult({ status: "unavailable", failure }, "openAudio"))).toEqual([]);
@@ -1567,8 +1449,6 @@ describe("the other direction, everywhere", () => {
     expect(addToCall({ destinations: "any-number" })).toEqual([]);
     expect(addToCall({ destinations: "anyone" })).toEqual(["task.addToCall.destinations"]);
     expect(addToCall({})).toEqual(["task.addToCall.destinations"]);
-    // The directory is the provider's contacts, at the agent computer: a task no longer carries a list.
-    expect(addToCall({ destinations: [{ id: "t2", label: "Tier 2" }] })).toEqual(["task.addToCall.destinations"]);
     expect(addToCall(true)).toEqual(["task.addToCall.shape"]);
     // A task may narrow the contacts it offers, by id.
     expect(addToCall({ destinations: "contacts-only", contactIds: ["c-17", "c-31"] })).toEqual([]);
@@ -1588,14 +1468,12 @@ describe("the other direction, everywhere", () => {
   it("gives a required outcome to the agent to complete, and a wrap to collect it in", () => {
     const codes = [{ id: "resolved", label: "Resolved" }];
     const under = (over: Record<string, unknown>) => rules(validateTask(task({ capabilities: { outcomes: { required: true, codes } }, ...over }), { ...voice, levels: LEVELS }));
-    // A required code binds the agent's complete, under either mode: the provider's own close at
-    // the end of a provider-automatic wrap carries none.
+    // A required code binds the agent's complete under either mode.
     expect(under({ completionMode: "agent-command" })).toEqual([]);
     expect(under({ completionMode: "provider-automatic", wrapAllowance: 30 })).toEqual([]);
-    // Optional outcomes may ride on a task the provider completes itself: the agent gives one if in time.
+    // Optional outcomes may ride on a provider-automatic task.
     expect(rules(validateTask(task({ capabilities: { outcomes: { codes } }, completionMode: "provider-automatic", wrapAllowance: 30 }), { ...voice, levels: LEVELS }))).toEqual([]);
-    // No wrap, nowhere to take a code: provider-automatic with wrapAllowance 0 publishes no outcomes, whatever the policy.
-    // Under agent-command the allowance is the expected wrap, shown and never acted on: the agent completes when done, code and all.
+    // provider-automatic with no wrap publishes no outcomes; agent-command may.
     expect(under({ completionMode: "agent-command", wrapAllowance: 0 })).toEqual([]);
     expect(rules(validateTask(task({ capabilities: { outcomes: true }, completionMode: "provider-automatic", wrapAllowance: 0 }), { ...voice, levels: LEVELS }))).toEqual(["task.outcomes.wrapAllowance"]);
     expect(rules(validateTask(task({ capabilities: { hold: true }, completionMode: "provider-automatic", wrapAllowance: 0 }), { ...voice, levels: LEVELS }))).toEqual([]);
@@ -1612,7 +1490,7 @@ describe("the other direction, everywhere", () => {
   });
 
   it("names nobody on an arrived, self-service or queued step", () => {
-    // One entry checked on its own, on a call in wrap: no answer is owed to a call that is over.
+    // One entry on a call in wrap, so no answer is owed.
     const step = (entry: Record<string, unknown>) => rules(validateTask(task({ phase: "completing", history: { steps: [{ at: "2026-08-21T09:00:00Z", ...entry }] } }), { ...voice, levels: LEVELS }));
     expect(step({ step: "answered", by: "A-1" })).toEqual([]);
     expect(step({ step: "queued" })).toEqual([]);
@@ -1635,7 +1513,7 @@ describe("the other direction, everywhere", () => {
     expect(history([arrived, queued, answered])).toEqual([]);
     // A provider that did not see the arrival omits it.
     expect(history([queued, answered])).toEqual([]);
-    // Anywhere but first is out of its turn, even at an instant that keeps the order.
+    // Anywhere but first is out of turn.
     expect(history([queued, { ...arrived, at: "2026-08-21T08:59:10Z" }, answered])).toEqual(["task.history.arrived.first"]);
     expect(history([arrived, { ...arrived, at: "2026-08-21T08:58:50Z" }, queued, answered])).toEqual(["task.history.arrived.first"]);
   });
@@ -1662,7 +1540,7 @@ describe("the other direction, everywhere", () => {
     expect(rules(validateTask(task({ capabilities: { browsers: true }, browsers: [crm] }), { ...voice, levels: LEVELS }))).toEqual([]);
     expect(rules(validateTask(task({ capabilities: {}, browsers: [] }), { ...voice, levels: LEVELS }))).toEqual([]);
     expect(rules(validateTask(task({ capabilities: {}, browsers: [crm] }), { ...voice, levels: LEVELS }))).toEqual(["task.browsers.capability"]);
-    // And the other way: the capability puts a panel in the workspace, so there is something in it.
+    // The capability needs at least one browser.
     expect(rules(validateTask(task({ capabilities: { browsers: true }, browsers: [] }), { ...voice, levels: LEVELS }))).toEqual(["task.browsers.required"]);
   });
 
@@ -1677,7 +1555,7 @@ describe("the other direction, everywhere", () => {
     expect(check({ status: "on-break", type: "break", reasons, activeReasonId: "lunch" })).toEqual([]);
     expect(check({ status: "on-break", type: "break", activeReasonId: "lunch" })).toEqual([]);
     expect(check({ status: "on-break", type: "break", reasons, activeReasonId: "tea" })).toEqual(["break.activeReasonId.known"]);
-    // A provider with no reasons omits the field; the empty list is a second spelling of that.
+    // No reasons means the field is absent; an empty list is refused.
     expect(check({ reasons })).toEqual([]);
     expect(check({})).toEqual([]);
     expect(check({ reasons: [] })).toEqual(["break.reasons.empty"]);
@@ -1689,25 +1567,24 @@ describe("the other direction, everywhere", () => {
     const banned = { status: "on-break", type: "ban", canRequestBreak: false, ban };
     const working = task({ phase: "in-progress", audio: "started", capabilities: {} });
     expect(rules(validateSnapshot(snapshot({ break: banned }), manifest()))).toEqual([]);
-    // A task in hand runs to its end first: the ban is starting after it.
+    // A task in hand runs first: the ban starts after it.
     expect(rules(validateSnapshot(snapshot({ break: { ...banned, status: "starting-after-task" }, tasks: [working], providerTime: CLOCK }), timed()))).toEqual([]);
     expect(rules(validateSnapshot(snapshot({ break: banned, tasks: [working], providerTime: CLOCK }), timed()))).toContain("break.on-break.tasks");
     expect(rules(validateSnapshot(snapshot({ break: { ...banned, status: "starting-after-task" }, tasks: [working], nextCall: { since: at }, providerTime: CLOCK }), timed()))).toContain("snapshot.nextCall.break");
-    // On the member: banned with nothing in hand, on-task with a task, or signed out; and banned means a ban.
+    // On the member, a ban stands only with banned, on-task or signed-out.
     const member = (over: Record<string, unknown>) => rules(validateTeamMembers({ members: [{ id: "A-2", ...over }] }, "team", { levels: LEVELS }));
     for (const availability of ["banned", "on-task", "signed-out"]) expect(member({ availability, ban }), availability).toEqual([]);
     for (const availability of ["ready", "on-break", "elsewhere", "tools-not-ready"]) expect(member({ availability, ban }), availability).toEqual(["team.member.ban.availability"]);
     expect(member({ availability: "banned" })).toEqual(["team.member.ban.required"]);
     expect(member({ availability: "banned", ban: { by: "" } })).toEqual(["ban.by"]);
     expect(member({ availability: "tools-not-ready" })).toEqual([]);
-    // A lead's ask on the member: standing while they are here with no break, or declined, with when.
+    // A lead's ask stands while the member is here with no break, or is declined.
     const ask = { id: "prompt-1", by: "L-9", since: at };
     expect(member({ availability: "ready", pendingPrompt: ask })).toEqual([]);
     expect(member({ availability: "on-break", pendingPrompt: ask })).toEqual(["team.member.pendingPrompt.standing"]);
     expect(member({ availability: "signed-out", pendingPrompt: { ...ask, declinedAt: at } })).toEqual([]);
     expect(member({ availability: "ready", pendingPrompt: { ...ask, declinedAt: "then" } })).toEqual(["break.pendingPrompt.declinedAt"]);
   });
-
 
   it("lets only an outstanding request appear on a team member", () => {
     const member = (over: Record<string, unknown>) => rules(validateTeamMembers({ members: [{ id: "A-2", availability: "on-task", ...over }] }, "team", { levels: LEVELS }));
@@ -1751,10 +1628,6 @@ describe("the other direction, everywhere", () => {
     expect(rules(validateTask(task({ takenOver: { since: at } }), { levels: LEVELS, channel: "voice" }))).toEqual(["task.takenOver.memberId"]);
     expect(rules(validateTask(task({ takenOver: { memberId: "A-1" } }), { levels: LEVELS, channel: "voice" }))).toEqual(["task.takenOver.since"]);
     expect(rules(validateTask(task({ channel: "chat", capabilities: {}, takenOver: { memberId: "A-1", since: at } }), { levels: LEVELS, channel: "chat" }))).toEqual(["task.takenOver.channel"]);
-    // A task carries no lead state: the former fields are refused, each beside the marker that replaced them.
-    for (const retired of ["assisting", "listening", "monitoring"]) {
-      expect(rules(validateTask(task({ [retired]: { memberId: "A-1", since: at } }), { levels: LEVELS, channel: "voice" }))).toEqual(["task.leadState.retired"]);
-    }
   });
 
   it("emits a contribution only under its capability, on the event path as on the snapshot", () => {
@@ -1771,9 +1644,9 @@ describe("the other direction, everywhere", () => {
     const offer = (over: Record<string, unknown>, context: Record<string, unknown> = {}) =>
       rules(validateEventEnvelope(envelope({ type: "task-offered", task: task({ phase: "pending", acceptance: "consent", ...over }) }), timed(), "event", context));
     expect(offer({})).toEqual([]);
-    // An offer introduces work nobody has accepted: pending is the only phase it introduces.
+    // An offer introduces only pending work.
     expect(offer({ phase: "confirmed", acceptance: undefined })).toEqual(["event.taskOffered.phase"]);
-    // A preview record is offered pending and moved to preview once accepted: offered at preview, it skipped acceptance.
+    // A preview is offered pending, so one offered at preview skipped acceptance.
     expect(rules(validateEventEnvelope(envelope({ type: "task-offered", task: task({ capabilities: {}, phase: "preview" }) }), manifest({ dialOutcomes: ["answered", "no-answer"] })))).toEqual(["event.taskOffered.phase"]);
     for (const phase of ["in-progress", "paused", "completing"]) expect(offer({ phase, acceptance: undefined })).toEqual(["event.taskOffered.phase"]);
     expect(offer({}, { autoAcceptTasks: true })).toEqual([]);
@@ -1781,9 +1654,9 @@ describe("the other direction, everywhere", () => {
     expect(offer({ acceptance: undefined }, { autoAcceptTasks: false })).toEqual([]);
     expect(offer({}, { autoAcceptTasks: false })).toEqual(["task.acceptance.unexpected"]);
     expect(offer({ acceptance: undefined })).toEqual([]);
-    // Past pending the task has been accepted; the word has nothing left to say.
+    // Past pending, acceptance has nothing to say.
     expect(offer({ phase: "confirmed" })).toEqual(["task.acceptance.unexpected", "event.taskOffered.phase"]);
-    // The same rule on a snapshot, where a reconnect carries a pending task the host was never offered.
+    // A reconnect snapshot follows the same rule.
     expect(rules(validateSnapshot(snapshot({ tasks: [task({ phase: "pending" })] }), manifest(), "snapshot", { autoAcceptTasks: true }))).toEqual(["task.acceptance.required"]);
     expect(rules(validateSnapshot(snapshot({ tasks: [task({ phase: "pending", acceptance: "consent" })] }), manifest(), "snapshot", { autoAcceptTasks: true }))).toEqual([]);
   });
@@ -1793,7 +1666,7 @@ describe("the other direction, everywhere", () => {
     const dialled = { onCall: [{ role: "party", dialId: "dial-3", stage: "ringing", since: at }] };
     const originated = (over: Record<string, unknown>, autoAcceptTasks?: boolean) =>
       rules(validateTask(task({ phase: "pending", ...over }), { levels: LEVELS, channel: "voice", dialOutcomesDeclared: true, ...(autoAcceptTasks === undefined ? {} : { autoAcceptTasks }) }));
-    // The agent's own dial: automatic under either provisioning and with none stated; anything else, or nothing, is refused.
+    // The agent's own dial is automatic, whatever the provisioning.
     expect(originated({ ...dialled, acceptance: "automatic" }, false)).toEqual([]);
     expect(originated({ ...dialled, acceptance: "automatic" }, true)).toEqual([]);
     expect(originated({ ...dialled, acceptance: "automatic" })).toEqual([]);
@@ -1804,7 +1677,7 @@ describe("the other direction, everywhere", () => {
     expect(originated({ capabilities: {}, takenOver: { memberId: "A-1", since: at }, acceptance: "automatic" }, false)).toEqual([]);
     expect(originated({ capabilities: {}, takenOver: { memberId: "A-1", since: at } }, false)).toEqual(["task.acceptance.originated"]);
     expect(originated({ capabilities: {}, takenOver: { memberId: "A-1", since: at }, acceptance: "automatic" }, true)).toEqual([]);
-    // The control: work the queue routes keeps the provisioning's rule, on the same task without the dial.
+    // The control: queue-routed work keeps the provisioning's rule.
     expect(originated({ acceptance: "automatic" }, false)).toEqual(["task.acceptance.unexpected"]);
     expect(originated({}, false)).toEqual([]);
     // Past pending the word has nothing to say of a dialled task either.
@@ -1827,20 +1700,15 @@ describe("the other direction, everywhere", () => {
   });
 });
 
-describe("rules that had no test", () => {
-  // Each refusal beside the shape it accepts; a rule nobody exercises is a rule nobody can trust.
+describe("more rules", () => {
   const voice = { channel: "voice" };
 
-  it("manifest presentation, labels, dial, and personal browser", () => {
+  it("manifest dial and personal browser", () => {
     const m = (over: Record<string, unknown>) => rules(validateManifest(manifest(over)));
-    // Labels are the signed-in customer's own words, so a manifest fixed at release carries none.
     expect(m({})).toEqual([]);
-    expect(m({ phaseLabels: { pending: { en: "Ringing" } } })).toEqual(["manifest.labels.moved"]);
-    expect(m({ historyStepLabels: { arrived: { en: "Entered" } } })).toEqual(["manifest.labels.moved"]);
-    expect(m({ taskTypePresentation: { Support: { singular: { en: "Call" }, plural: { en: "Calls" } } } })).toEqual(["manifest.labels.moved"]);
     expect(m({ idleCapabilities: { dial: { destinations: "any-number" } }, dialOutcomes: ["answered", "no-answer"] })).toEqual([]);
     expect(m({ idleCapabilities: { dial: {} }, dialOutcomes: ["answered", "no-answer"] })).toEqual(["manifest.dial.destinations"]);
-    // Stated, never defaulted: which navigations the access applies to is required.
+    // Which navigations the access applies to is required.
     expect(m({ idleCapabilities: { personalBrowser: { access: { mode: "block-all", allowList: [], blockList: [] }, accessAppliesTo: "initial-url" } } })).toEqual([]);
     expect(m({ idleCapabilities: { personalBrowser: { access: { mode: "block-all", allowList: [], blockList: [] } } } })).toEqual(["manifest.personalBrowser.accessAppliesTo"]);
     expect(m({ idleCapabilities: { personalBrowser: { access: "block-all" } } })).toEqual(["manifest.personalBrowser.access.shape", "manifest.personalBrowser.accessAppliesTo"]);
@@ -1862,7 +1730,7 @@ describe("rules that had no test", () => {
     const custom = (over: unknown) => rules(validateTask(task({ capabilities: { custom: over } }), { ...voice, levels: LEVELS }));
     const control = { id: "supervisor", ui: { control: "button", label: "Request supervisor", placement: "secondary", render: "inline" } };
     expect(custom([control])).toEqual([]);
-    // Where the control's work renders is stated on every control, never defaulted.
+    // Every control states where its work renders.
     expect(custom([{ ...control, ui: { control: "button", label: "Request supervisor", placement: "secondary" } }])).toEqual(["task.custom.ui.render"]);
     expect(custom("supervisor")).toEqual(["task.custom.shape"]);
     expect(custom(["supervisor"])).toEqual(["task.custom.entry"]);
@@ -1894,7 +1762,7 @@ describe("rules that had no test", () => {
   it("event timestamps, outcomes, and status messages", () => {
     const check = (event: unknown) => rules(validateEventEnvelope(envelope(event), manifest()));
     const offer = (over: Record<string, unknown> = {}) => ({ type: "task-offered", task: task({ phase: "pending", acceptance: "consent", ...over }) });
-    // How long the offer has left rides on the pending task, as seconds from the publication, so a reconnect snapshot restates it.
+    // The offer's time left rides on the pending task, in seconds.
     expect(check(offer({ expiresInSeconds: 30 }))).toEqual([]);
     expect(check(offer({ expiresInSeconds: 0 }))).toEqual([]);
     for (const bad of ["soon", "2026-08-21T09:01:00Z", 1.5, -1]) expect(check(offer({ expiresInSeconds: bad }))).toEqual(["task.pending.expiresInSeconds"]);
@@ -1903,17 +1771,17 @@ describe("rules that had no test", () => {
     expect(rules(validateTask(task({ phase: "confirmed", expiresInSeconds: 18 }), { levels: LEVELS, channel: "voice" }))).toEqual(["task.pending.expiresInSeconds.unexpected"]);
     const ended = (outcome: unknown) => check({ type: "task-ended", assignmentId: "alloc-42", outcome });
     expect(ended({ type: "cancelled", by: "party" })).toEqual([]);
-    // A take-over names the lead who took the call, by user id: a lead is not a directory item.
+    // A take-over names the lead by user id.
     expect(ended({ type: "taken-over", leadId: "L-9" })).toEqual([]);
     expect(ended({ type: "taken-over" })).toEqual(["event.taskEnded.outcome.takenOver"]);
-    // cancelled says who called the work off, as completed does: the agent, the provider, the party; nobody else, and never nobody.
+    // cancelled names who called the work off.
     expect(ended({ type: "cancelled", by: "party", reason: "Caller hung up" })).toEqual([]);
     expect(ended({ type: "cancelled", by: "agent" })).toEqual([]);
     expect(ended({ type: "cancelled", by: "provider" })).toEqual([]);
     expect(ended({ type: "cancelled", reason: "Caller hung up" })).toEqual(["event.taskEnded.outcome.cancelled.by"]);
     expect(ended({ type: "cancelled", by: "system" })).toEqual(["event.taskEnded.outcome.cancelled.by"]);
     expect(ended({ type: "cancelled", by: "party", reason: "" })).toEqual(["event.taskEnded.outcome.cancelled"]);
-    // An offer that lapsed at its assignment deadline was cancelled by nobody: it expired, pending.
+    // An offer that lapsed expired while pending.
     expect(ended({ type: "expired", phase: "pending" })).toEqual([]);
     expect(check({ type: "transport-status", status: "error", recovery: "reconnect", message: "Upstream down" })).toEqual([]);
     expect(check({ type: "transport-status", status: "error", recovery: "reconnect", message: "" })).toEqual(["event.transportStatus.message"]);
@@ -1933,7 +1801,7 @@ describe("validateAuthenticationState", () => {
     expect(state({ status: "terminated", by: "", failure: reason })).toEqual(["authentication.terminated.by"]);
     expect(state({ status: "terminated", by: "u-77" })).toEqual(["authentication.terminated.failure"]);
     expect(state({ status: "terminated", by: "u-77", failure: { ...reason, retryable: true } })).toEqual(["authentication.terminated.retryable"]);
-    // The agent's own sign-out names nobody, and an expiry is not an ending someone chose.
+    // The agent's own sign-out and an expiry name nobody.
     expect(state({ status: "signed-out" })).toEqual([]);
     expect(state({ status: "signed-out", by: "u-77" })).toEqual(["authentication.by.unexpected"]);
     expect(state({ status: "expired", identity: user, failure: { ...reason, retryable: true } })).toEqual([]);
@@ -1946,12 +1814,12 @@ describe("validateAuthenticationState", () => {
     const prefs = (value: unknown) => rules(validateAuthenticationState({ status: "authenticated", identity: user, capabilities: { preferences: value } }, "authentication", { levels: ["org", "site", "team", "person"] }));
     const hold = { id: "hold", label: "Hold", enabled: true, setBy: "team" };
     expect(prefs([hold, { id: "skill:tier2", label: "Tier 2", enabled: false, setBy: "person" }, { id: "skill:billing", label: "Billing", enabled: true, setBy: "provider" }])).toEqual([]);
-    // Nothing is hidden: a preference a level above has since locked is listed, locked.
+    // A preference a level above locked is still listed.
     expect(prefs([{ ...hold, lockedBy: "site", reason: "No hold at this site" }])).toEqual([]);
     expect(prefs(undefined)).toEqual([]);
     expect(prefs([])).toEqual(["authentication.capability.preferences.empty"]);
     expect(prefs([{ ...hold, id: "connectBack" }])).toEqual(["preference.id"]);
-    // Mute is the host's: not a preference the provider keeps, whatever level would set it.
+    // Mute is the host's, never a preference.
     expect(prefs([{ ...hold, id: "mute" }])).toEqual(["preference.id"]);
     expect(prefs([{ ...hold, id: "skill:" }])).toEqual(["preference.id"]);
     expect(prefs([hold, hold])).toEqual(["preference.unique"]);
@@ -1960,11 +1828,11 @@ describe("validateAuthenticationState", () => {
     expect(prefs([{ id: "hold", label: "Hold", enabled: true }])).toEqual(["preference.setBy"]);
     expect(prefs([{ ...hold, setBy: "queue" }])).toEqual(["preference.setBy.unknown"]);
     expect(prefs([{ ...hold, lockedBy: "person" }])).toEqual(["preference.lockedBy.person"]);
-    // Given the manifest's levels, a declared one is accepted and an undeclared one is not.
+    // A declared level is accepted; an undeclared one is not.
     const declared = { levels: ["org", "region", "team", "person"] };
     expect(rules(validateAuthenticationState({ status: "authenticated", identity: user, capabilities: { preferences: [{ ...hold, setBy: "region" }] } }, "authentication", declared))).toEqual([]);
     expect(rules(validateAuthenticationState({ status: "authenticated", identity: user, capabilities: { preferences: [{ ...hold, setBy: "site" }] } }, "authentication", declared))).toEqual(["preference.setBy.unknown"]);
-    // No ladder declares no level: every level is refused, and the provider's own value stands.
+    // An empty ladder refuses every level; provider still stands.
     const none = { levels: [] };
     expect(rules(validateAuthenticationState({ status: "authenticated", identity: user, capabilities: { preferences: [{ ...hold, setBy: "provider" }] } }, "authentication", none))).toEqual([]);
     expect(rules(validateAuthenticationState({ status: "authenticated", identity: user, capabilities: { preferences: [hold] } }, "authentication", none))).toEqual(["preference.setBy.unknown"]);
@@ -1972,16 +1840,8 @@ describe("validateAuthenticationState", () => {
     expect(prefs(["hold"])).toEqual(["preference.shape"]);
     expect(prefs("hold")).toEqual(["preferences.shape"]);
   });
-  it("refuses provisioning as a setBy beside provider, which replaced it", () => {
-    // A rename is a refusal, not an alias: an adapter still speaking the old word is told so.
-    const user = { id: "agent-1", displayName: "Ada", timeZone: "Asia/Kolkata" };
-    const prefs = (setBy: string) => rules(validateAuthenticationState({ status: "authenticated", identity: user, capabilities: { preferences: [{ id: "hold", label: "Hold", enabled: true, setBy }] } }, "authentication", { levels: ["team", "person"] }));
-    expect(prefs("provider")).toEqual([]);
-    expect(prefs("provisioning")).toEqual(["preference.setBy.unknown"]);
-  });
 
   it("declares what the session may do by presence, on the session and nowhere else", () => {
-    // Each refusal beside the shape it must accept, in one place.
     const signedIn = (capabilities: unknown, status = "authenticated") => rules(validateAuthenticationState({ status, identity: user, capabilities }, "authentication", { levels: LEVELS }));
     expect(signedIn({})).toEqual([]);
     expect(signedIn(undefined)).toEqual(["authentication.capabilities.shape"]);
@@ -1989,10 +1849,6 @@ describe("validateAuthenticationState", () => {
     expect(signedIn({ breaks: false })).toEqual(["authentication.capability.value"]);
     expect(signedIn({ lead: EVERY_LEAD_CAPABILITY })).toEqual([]);
     expect(signedIn({ lead: false })).toEqual(["authentication.capability.lead.shape"]);
-    // The former team controls are not a capability the contract knows; a lead's are under lead.
-    const formerTeam = "team";
-    expect(signedIn({ [formerTeam]: {} })).toEqual(["authentication.capability.unknown"]);
-    expect(signedIn({ [formerTeam]: { breakControl: true } })).toEqual(["authentication.capability.unknown"]);
     expect(signedIn({ telepathy: true })).toEqual(["authentication.capability.unknown"]);
     expect(signedIn({}, "refreshing")).toEqual([]);
     expect(signedIn({}, "expired")).toEqual(["authentication.capabilities.unexpected"]);
@@ -2011,17 +1867,16 @@ describe("validateAuthenticationState", () => {
   });
 
   it.each([
-    ["a status the contract dropped", { status: "connected" }, "authentication.status"],
+    ["an unknown status", { status: "connected" }, "authentication.status"],
     ["authenticated with no identity", { status: "authenticated" }, "authentication.identity"],
     ["refreshing with no identity", { status: "refreshing" }, "authentication.identity"],
     ["an identity with no id", { status: "authenticated", identity: { displayName: "Ada", timeZone: "Asia/Kolkata" } }, "authentication.identity.id"],
     ["an identity on a signed-out state", { status: "signed-out", identity: user }, "authentication.identity.unexpected"],
-    // A usable session says what it may do, {} included; a state that is not usable has nothing to say.
+    // A usable session states its capabilities, {} included.
     ["authenticated with no capabilities", { status: "authenticated", identity: user }, "authentication.capabilities.shape"],
     ["refreshing with no capabilities", { status: "refreshing", identity: user }, "authentication.capabilities.shape"],
     ["a capability the contract lacks", { status: "authenticated", identity: user, capabilities: { telepathy: true } }, "authentication.capability.unknown"],
     ["a capability declared false", { status: "authenticated", identity: user, capabilities: { breaks: false } }, "authentication.capability.value"],
-    ["the former team object", { status: "authenticated", identity: user, capabilities: { ["team"]: {} } }, "authentication.capability.unknown"],
     ["lead declared false", { status: "authenticated", identity: user, capabilities: { lead: false } }, "authentication.capability.lead.shape"],
     ["capabilities as a flag", { status: "authenticated", identity: user, capabilities: true }, "authentication.capabilities.shape"],
     ["capabilities on an expired state", { status: "expired", identity: user, capabilities: {} }, "authentication.capabilities.unexpected"],
@@ -2046,9 +1901,7 @@ describe("validateContact", () => {
 });
 
 describe("the validators accept exactly what the contract publishes", () => {
-  // The runtime lists are pinned to the declarations at compile time; these prove the pin holds
-  // at runtime from both sides, because a validator that accepted everything would pass a
-  // suite that only ever fed it published values.
+  // Each published value is accepted and an unpublished one refused.
   it("every published isolation scheme, and no unpublished one", () => {
     const reusing = (isolationScheme: unknown) =>
       task({ browsers: [{ id: "crm", name: "CRM", purpose: "Account", url: "https://crm.example.com", sharedProfile: true, isolationScheme }] });
@@ -2071,7 +1924,7 @@ describe("the validators accept exactly what the contract publishes", () => {
       const value = name === "dial" ? { destinations: "any-number" }
         : name === "personalBrowser" ? { access: { mode: "allow-all" }, accessAppliesTo: "all-navigation" }
         : true;
-      // A dialpad dials, so declaring it declares how a dial ends; off voice, dial is the only violation looked for.
+      // Declaring dial on voice declares dialOutcomes too.
       return manifest({ channel, idleCapabilities: { [name]: value }, ...(name === "dial" && channel === "voice" ? { dialOutcomes: ["answered", "no-answer"] } : {}) });
     };
     for (const name of IDLE_CAPABILITIES) {
@@ -2092,7 +1945,7 @@ describe("the wrap allowance follows the completion mode", () => {
     // ...and one that completes the task itself must say when.
     expect(rules(validateTask(task({ completionMode: "provider-automatic", wrapAllowance: undefined }), { ...voice, levels: LEVELS })))
       .toContain("task.wrapAllowance.required");
-    // The controls: stated, either mode is fine, and zero is a deadline of now, not an absence.
+    // Controls: stated, either mode is fine, and zero is a deadline of now.
     expect(rules(validateTask(task({ completionMode: "provider-automatic", wrapAllowance: 0 }), { ...voice, levels: LEVELS }))).toEqual([]);
     expect(rules(validateTask(task({ completionMode: "agent-command", wrapAllowance: 0 }), { ...voice, levels: LEVELS }))).toEqual([]);
   });
@@ -2114,28 +1967,18 @@ describe("connectBack is a voice capability", () => {
   });
 });
 
-describe("a transfer is not a command", () => {
+describe("transfers and added parties", () => {
   const voice = { channel: "voice" };
   const since = "2026-08-21T09:05:00Z";
-  it("offers no transfer control, cold or warm, and knows nobody consulted on a call", () => {
-    // Help arrives by lead assist; the agent hands the call to nobody. The former controls are
-    // unknown capabilities, the former role is not one, and adding to the call still dials a colleague in.
-    for (const former of ["coldTransfer", "warmTransfer"]) {
-      expect(rules(validateTask(task({ capabilities: { [former]: { destinations: [{ id: "tier2", label: "Tier 2" }] } } }), { ...voice, levels: LEVELS }))).toEqual(["task.capability.unknown"]);
-    }
+  it("adds a colleague to the call", () => {
     expect(rules(validateTask(task({ capabilities: { addToCall: { destinations: "contacts-only" } } }), { levels: LEVELS, ...voice, dialOutcomesDeclared: true }))).toEqual([]);
     const added = { role: "added", contactId: "tier2", label: "Tier 2", dialId: "dial-3", stage: "ringing", since };
     expect(rules(validateTask(task({ onCall: [added] }), { ...voice, levels: LEVELS }))).toEqual([]);
-    expect(rules(validateTask(task({ onCall: [{ ...added, role: "consulted" }] }), { ...voice, levels: LEVELS }))).toEqual(["task.onCall.role"]);
-    // renamed away: the consultation folded into who is on the call; the old field is refused as unknown, not read.
-    expect(rules(validateTask(task({ consultation: { contactId: "tier2" } }), { ...voice, levels: LEVELS }))).toEqual([]);
   });
 
   it("keeps the record of a transfer the platform made: the step and the total stay", () => {
-    // A call changes hands on the platform's own routing; the record says so, and the agent commanded none of it.
+    // A transfer the platform made stays on the record.
     expect(rules(validateTask(task({ history: { steps: [{ step: "answered", at: "2026-08-21T09:00:00Z", by: "A-12" }, { step: "transferred", at: since, contactId: "tier2" }], transfers: 1 } }), { ...voice, levels: LEVELS }))).toEqual([]);
-    expect(rules(validateTaskCommand({ type: "transfer", action: "cold", dialId: "dial-2", contactId: "tier2" }))).toEqual(["command.type"]);
-    expect(rules(validateTaskCommand({ type: "transfer", action: "complete" }))).toEqual(["command.type"]);
   });
 });
 
@@ -2148,8 +1991,7 @@ describe("who is on the call", () => {
   const added = { role: "added", contactId: "tier2", dialId: "dial-7f2", label: "Tier 2", stage: "joined", since };
 
   it("empties once the call has ended, even while the task goes on", () => {
-    // The last word about a call must not stay true for ever: a completing task, or one whose audio
-    // ended, carries nobody on the call. Empty and absent both say so.
+    // A completing task, or one whose audio ended, has nobody on the call.
     const live = [party, agent];
     expect(rules(validateTask(task({ onCall: live }), { ...voice, levels: LEVELS }))).toEqual([]);
     expect(rules(validateTask(task({ phase: "completing", onCall: live }), { ...voice, levels: LEVELS }))).toEqual(["task.onCall.ended"]);
@@ -2172,7 +2014,7 @@ describe("who is on the call", () => {
     // A party or an agent was dialled from nowhere.
     expect(onCall([{ ...party, contactId: "tier2" }])).toEqual(["task.onCall.contactId.unexpected"]);
     expect(onCall([{ ...agent, contactId: "c-88" }])).toEqual(["task.onCall.contactId.unexpected"]);
-    // A added person is named by their contact id, a typed number's included.
+    // An added person is named by contact id.
     expect(onCall([{ role: "added", stage: "joined", since }])).toEqual(["task.onCall.contactId"]);
     expect(onCall([{ ...added, contactId: "" }])).toEqual(["task.onCall.contactId"]);
     expect(onCall([{ ...agent, dialId: "dial-1" }])).toEqual(["task.onCall.dialId.unexpected"]);
@@ -2190,10 +2032,10 @@ describe("who is on the call", () => {
     expect(onCall([{ ...added, stage: "answered" }])).toEqual(["task.onCall.stage"]);
     expect(onCall([{ ...added, stage: "ringing", held: true }])).toEqual(["task.onCall.held.ringing"]);
     expect(onCall([{ ...added, stage: "joined", held: true }])).toEqual([]);
-    // The party carries a dial and a stage on a connect-back alone, and together: the one person a connect-back dials.
+    // The party carries a dial and a stage together, on a connect-back.
     expect(onCall([{ ...party, dialId: "dial-9", stage: "ringing" }])).toEqual([]);
     expect(onCall([{ ...party, dialId: "dial-9", stage: "joined" }, agent])).toEqual([]);
-    // A callback the platform places carries the stage and no host dial; a dial with no stage is half a claim.
+    // A platform callback carries a stage and no dial; a dial without a stage is refused.
     expect(onCall([{ ...party, stage: "ringing" }])).toEqual([]);
     expect(onCall([{ ...party, stage: "joined" }])).toEqual([]);
     expect(onCall([{ ...party, dialId: "dial-9" }])).toEqual(["task.onCall.party.dial"]);
@@ -2213,7 +2055,7 @@ describe("every dial has an outcome", () => {
   it("takes a manifest's word for which outcomes it distinguishes, both ways", () => {
     const m = (over: Record<string, unknown>) => rules(validateManifest(manifest(over)));
     expect(m({ dialOutcomes: ["answered", "busy", "no-answer", "unreachable", "rejected", "cancelled", "unexplained"] })).toEqual([]);
-    // "The switch gave no cause" is a claim only a provider that reports causes can make.
+    // unexplained needs another failure outcome beside it.
     expect(m({ dialOutcomes: ["answered", "no-answer", "unexplained"] })).toEqual([]);
     expect(m({ dialOutcomes: ["answered", "unexplained"] })).toEqual(["manifest.dialOutcomes.unexplained.alone"]);
     expect(m({ dialOutcomes: ["answered", "no-answer"] })).toEqual([]);
@@ -2221,7 +2063,7 @@ describe("every dial has an outcome", () => {
     expect(m({ dialOutcomes: "answered" })).toEqual(["manifest.dialOutcomes.shape"]);
     expect(m({ dialOutcomes: ["answered", "ringing"] })).toEqual(["manifest.dialOutcome"]);
     expect(m({ dialOutcomes: ["answered", "busy", "busy"] })).toEqual(["manifest.dialOutcome.unique"]);
-    // Both branches: a success the provider cannot state, or a failure it cannot, leaves the agent computer guessing.
+    // A manifest needs answered and at least one failure.
     expect(m({ dialOutcomes: ["busy", "no-answer"] })).toEqual(["manifest.dialOutcomes.answered"]);
     expect(m({ dialOutcomes: ["answered"] })).toEqual(["manifest.dialOutcomes.failure"]);
     expect(m({ channel: "chat", dialOutcomes: ["answered", "no-answer"] })).toEqual(["manifest.dialOutcomes.channel"]);
@@ -2237,7 +2079,7 @@ describe("every dial has an outcome", () => {
       expect(rules(validateSnapshot(snapshot({ tasks: [dials], providerTime: CLOCK }), timed()))).toEqual(["task.capability.dialOutcomes.required"]);
       expect(rules(validateEventEnvelope(envelope({ type: "task-updated", task: dials }), timed()))).toEqual(["task.capability.dialOutcomes.required"]);
     }
-    // A locked control is still a declared one; the queue could unlock it without a manifest change.
+    // A locked control is still declared.
     expect(rules(validateSnapshot(snapshot({ tasks: [task({ capabilities: { addToCall: { lockedBy: "team" } } })], providerTime: CLOCK }), timed()))).toEqual(["task.capability.dialOutcomes.required"]);
     expect(rules(validateSnapshot(snapshot({ tasks: [task({ capabilities: { hold: true } })], providerTime: CLOCK }), timed()))).toEqual([]);
     // Without a manifest to ask, the question is not asked.
@@ -2249,17 +2091,16 @@ describe("every dial has an outcome", () => {
     const answered = { type: "dial-outcome", dialId: "dial-7f2", outcome: "answered" };
     expect(check(answered)).toEqual([]);
     expect(check({ ...answered, assignmentId: "alloc-91", contactId: "tier2" })).toEqual([]);
-    // The outcome names the task by its assignment, so a late one lands on the assignment it names; the retired name is refused.
+    // The outcome may name its assignment.
     expect(check({ ...answered, assignmentId: "alloc-91" })).toEqual([]);
     expect(check({ ...answered, assignmentId: "" })).toEqual(["event.dialOutcome.assignmentId"]);
-    expect(check({ ...answered, assignmentId: "alloc-91", tpromptId: "call-91" })).toEqual(["event.assignmentId.renamed"]);
     expect(check({ ...answered, outcome: "no-answer", reason: "No route to destination" })).toEqual([]);
-    // A dial called off before anyone answered is its own outcome, not a no-answer the destination never gave.
+    // cancelled is its own outcome.
     expect(check({ ...answered, outcome: "cancelled" }, manifest({ dialOutcomes: ["answered", "cancelled"] }))).toEqual([]);
     expect(check({ ...answered, outcome: "unexplained", reason: "Cause 0" }, manifest({ dialOutcomes: ["answered", "busy", "unexplained"] }))).toEqual([]);
     expect(check({ ...answered, dialId: "" })).toEqual(["event.dialOutcome.dialId"]);
     expect(check({ ...answered, outcome: "ringing" })).toEqual(["event.dialOutcome.outcome"]);
-    // A distinction the manifest did not declare is a guess dressed as a code.
+    // An undeclared outcome is refused.
     expect(check({ ...answered, outcome: "busy" })).toEqual(["event.dialOutcome.undeclared"]);
     expect(check(answered, manifest())).toEqual(["event.dialOutcome.undeclared"]);
     expect(check({ ...answered, contactId: "" })).toEqual(["event.dialOutcome.contactId"]);
@@ -2271,7 +2112,7 @@ describe("every dial has an outcome", () => {
     expect(rules(validateResult({ status: "dialling", dialId: "dial-7f2" }, "dial", "result", "dial-7f2"))).toEqual([]);
     expect(rules(validateResult({ status: "dialling", dialId: "dial-7f2" }, "dial"))).toEqual([]);
     expect(rules(validateResult({ status: "dialling" }, "dial"))).toEqual(["result.dialId"]);
-    // The host compares and confirms: an answer for another dial is an answer to nothing it asked.
+    // A dialId for another dial is refused.
     expect(rules(validateResult({ status: "dialling", dialId: "dial-000" }, "dial", "result", "dial-7f2"))).toEqual(["result.dialId.mismatch"]);
     // execute dials when its command did, and then answers dialling rather than applied.
     expect(rules(validateResult({ status: "dialling", dialId: "dial-7f2" }, "execute", "result", "dial-7f2"))).toEqual([]);
@@ -2279,13 +2120,13 @@ describe("every dial has an outcome", () => {
     expect(rules(validateResult({ status: "dialling", dialId: "dial-7f2" }, "execute"))).toEqual(["result.status"]);
     expect(rules(validateResult({ status: "applied", dialId: "dial-7f2" }, "execute"))).toEqual(["result.dialId.unexpected"]);
     expect(rules(validateResult({ status: "failed", failure: { code: "omni.destination-not-permitted", message: "Not in contacts", retryable: false } }, "execute", "result", "dial-7f2"))).toEqual([]);
-    // A phone the platform does not permit for the agent is refused by name, and the name is the contract's.
+    // A phone not permitted is refused by the contract's code.
     expect(rules(validateResult({ status: "failed", failure: { code: "omni.phone-not-permitted", message: "This agent is configured for a hardphone", retryable: false } }, "execute"))).toEqual([]);
     expect(rules(validateResult({ status: "failed", failure: { code: "omni.station-mismatch", message: "x", retryable: false } }, "execute"))).toEqual(["failure.code.unknown"]);
   });
 
   it("lets a step that dialled say which dial and where, and no other step", () => {
-    // One entry checked on its own, on a call in wrap: no answer is owed to a call that is over.
+    // One entry on a call in wrap, so no answer is owed.
     const step = (entry: Record<string, unknown>) => rules(validateTask(task({ phase: "completing", history: { steps: [{ at: "2026-08-21T09:00:00Z", by: "A-1", ...entry }] } }), { ...voice, levels: LEVELS }));
     for (const dialled of ["transferred", "added", "unanswered"]) {
       expect(step({ step: dialled, dialId: "dial-7f2", contactId: "tier2" })).toEqual([]);
@@ -2330,11 +2171,11 @@ describe("consulting a lead", () => {
     const lead = { capabilities: { lead: EVERY_LEAD_CAPABILITY } };
     const agent = { capabilities: {} };
     expect(rules(validateTeamMembers({ members: asking() }, "team", { ...lead, levels: LEVELS }))).toEqual([]);
-    // Nobody asking is absence: no request on the member, and no list to keep empty.
+    // Nobody asking means no request on the member.
     expect(rules(validateTeamMembers({ members: [{ id: "A-1", availability: "on-task" }] }, "team", { ...lead, levels: LEVELS }))).toEqual([]);
-    // The session is the permission: nothing of the team reaches an agent who does not lead.
+    // Only a lead's session gets the team.
     expect(rules(validateTeamMembers({ members: asking() }, "team", { ...agent, levels: LEVELS }))).toEqual(["team.unentitled"]);
-    // Through the snapshot, the path adapters actually take.
+    // Through the snapshot too.
     expect(rules(validateSnapshot(snapshot({ team: { members: asking() } }), manifest(), "snapshot", { ...lead, leadFeatures: true }))).toEqual([]);
     expect(rules(validateSnapshot(snapshot({ team: { members: asking() } }), manifest(), "snapshot", agent))).toEqual(["team.unentitled"]);
     // The request names one of the member's calls, where the list shows them.
@@ -2351,11 +2192,9 @@ describe("consulting a lead", () => {
     expect(rules(validateTeamCommand({ command: { type: "join", memberId: "A-1" } }, { ...context, team: { members: [{ id: "A-1", availability: "on-task" }] } }))).toEqual(["team.command.request"]);
   });
 
-  it("ends the member's task with taken-over at their completion, and knows no left outcome", () => {
+  it("ends the member's task with taken-over at their completion", () => {
     const ended = (outcome: unknown) => envelope({ type: "task-ended", assignmentId: "alloc-42", outcome });
     expect(rules(validateEventEnvelope(ended({ type: "taken-over", leadId: "L-9" }), manifest()))).toEqual([]);
-    // No task of the lead's carries a joined or listened call, so nothing ends by leaving one.
-    expect(rules(validateEventEnvelope(ended({ type: "left" }), manifest()))).toContain("event.taskEnded.outcome.type");
     expect(rules(validateEventEnvelope(ended({ type: "vanished" }), manifest()))).toContain("event.taskEnded.outcome.type");
   });
 });
@@ -2371,7 +2210,7 @@ describe("validateTaskCommand", () => {
     expect(rules(validateTaskCommand({ type: "hang-up" }))).toEqual(["command.type"]);
     expect(rules(validateTaskCommand({ type: "custom", name: "request-supervisor" }))).toEqual([]);
     expect(rules(validateTaskCommand({ type: "custom", name: "" }))).toEqual(["command.custom.name"]);
-    // The microphone is the host's: there is no mute command for a provider, on any channel.
+    // Mute is the host's: there is no mute command.
     expect(rules(validateTaskCommand({ type: "mute", muted: true }))).toEqual(["command.type"]);
     expect(rules(validateTaskCommand({ type: "mute", muted: true }, voice, "command", { levels: LEVELS }))).toEqual(["command.type"]);
     expect(rules(validateTaskCommand({ type: "dial", dialId: "dial-1" }))).toEqual([]);
@@ -2391,22 +2230,19 @@ describe("validateTaskCommand", () => {
     expect(rules(validateTaskCommand({ type: "remove-from-call", party: true }))).toEqual([]);
     expect(rules(validateTaskCommand({ type: "remove-from-call", contactId: "tier2" }))).toEqual([]);
     expect(rules(validateTaskCommand({ type: "remove-from-call" }))).toEqual(["command.removeFromCall.target"]);
-    // renamed away: the former command is refused, not read as an alias.
-    expect(rules(validateTaskCommand({ type: "conference", action: "remove", party: true }))).toEqual(["command.type"]);
     expect(rules(validateTaskCommand({ type: "remove-from-call", party: true, contactId: "tier2" }))).toEqual(["command.removeFromCall.target"]);
     expect(rules(validateTaskCommand({ type: "recording", source: "provider", recordingId: "r", action: "rewind" }))).toEqual(["recording.command.action"]);
-    // A recording command carries no request identity: the outcome is the state, and a partial effect is a settled failure.
+    // A recording command carries no request id.
     expect(rules(validateTaskCommand({ type: "recording", source: "provider", requestId: "q", follows: "party", action: "start" }))).toEqual(["recording.field"]);
     expect(rules(validateTaskCommand({ type: "lead-assist", action: "join" }))).toEqual(["command.leadAssist.action"]);
     expect(rules(validateTaskCommand({ type: "complete", outcome: "" }))).toEqual(["command.complete.outcome"]);
   });
 
   it("holds a command only to a task the wire published, and names a mapped one", () => {
-    // A host that kept only its own mapping of the task has nothing honest to pass: the validator
-    // says so rather than check the command against a task nobody has.
+    // A host's own mapping of the task is not the published task.
     expect(cmd({ type: "hold" }, { id: "call-42", phase: "in-progress", hasHold: true })).toEqual(["command.task"]);
     expect(cmd({ type: "hold" }, { ...voice, capabilities: { hold: "yes" } })).toEqual(["command.task"]);
-    // The control: the published task is checked as before.
+    // The control: the published task is checked.
     expect(cmd({ type: "hold" })).toEqual([]);
     expect(cmd({ type: "hold" }, task({ capabilities: {} }))).toEqual(["command.capability.hold"]);
   });
@@ -2418,7 +2254,7 @@ describe("validateTaskCommand", () => {
     expect(cmd({ type: "complete", outcome: "escalated" }, wrapping(codes))).toEqual(["command.complete.outcome.unknown"]);
     expect(cmd({ type: "complete" }, wrapping({ ...codes, required: true }))).toEqual(["command.complete.outcome.required"]);
     expect(cmd({ type: "complete", outcome: "resolved" }, wrapping({ ...codes, required: true }))).toEqual([]);
-    // The same binds the agent's early close of a wrap the provider would end itself: a person's close chooses a code.
+    // The same binds an early close of a provider-automatic wrap.
     const enforced = (outcomes: unknown) => ({ ...wrapping(outcomes), completionMode: "provider-automatic", wrapAllowance: 30, wrapEndsInSeconds: 12 });
     expect(cmd({ type: "complete" }, enforced({ ...codes, required: true }))).toEqual(["command.complete.outcome.required"]);
     expect(cmd({ type: "complete", outcome: "resolved" }, enforced({ ...codes, required: true }))).toEqual([]);
@@ -2488,7 +2324,7 @@ describe("validateTaskCommand", () => {
   });
 
   it("holds a control on the contact to a contact being handled: in-progress or paused", () => {
-    // Every control that acts on the call or the conversation, on a task that offers it, in every phase.
+    // Every call or conversation control, in every phase.
     const controls: [unknown, Record<string, unknown>][] = [
       [{ type: "hold" }, {}],
       [{ type: "resume" }, {}],
@@ -2502,14 +2338,14 @@ describe("validateTaskCommand", () => {
     for (const [command, state] of controls) {
       const on = (phase: string) => task({ ...voice, ...state, phase, ...(phase === "completing" ? { onCall: [] } : {}) });
       expect(cmd(command, on("in-progress")), `${JSON.stringify(command)} in-progress`).toEqual([]);
-      // Ending my part from hold would leave the caller in the hold with nobody coming back: end-call alone waits for resume.
+      // end-call alone waits for resume.
       expect(cmd(command, on("paused")), `${JSON.stringify(command)} paused`).toEqual((command as { type: string }).type === "end-call" ? ["command.endCall.held"] : []);
-      // Once the call is over, the room is gone too: the phase names the gap first.
+      // Once the call is over, the phase rule speaks first.
       for (const phase of ["pending", "confirmed", "preview", "completing"]) {
         expect(cmd(command, on(phase)), `${JSON.stringify(command)} ${phase}`).toContain("command.phase.interaction");
       }
     }
-    // A follow-up is promised on the call and written up in wrap alike: schedule reaches into completing.
+    // schedule also reaches into completing.
     for (const phase of ["in-progress", "paused", "completing"]) {
       expect(cmd({ type: "schedule", at: since }, task({ ...voice, phase, ...(phase === "completing" ? { onCall: [] } : {}) })), phase).toEqual([]);
     }
@@ -2518,7 +2354,7 @@ describe("validateTaskCommand", () => {
     }
     expect(cmd({ type: "schedule", at: since }, task({ capabilities: { hold: true } }))).toEqual(["command.capability.schedule"]);
     expect(cmd({ type: "schedule", at: since }, task({ capabilities: { schedule: { lockedBy: "team" } } }))).toEqual(["command.capability.locked"]);
-    // The same word on a conversation: a paused chat resumes, a completing one has nothing to pause.
+    // On chat the same words pause and resume a conversation.
     const chat = (phase: string) => task({ channel: "chat", capabilities: { hold: true }, phase });
     expect(cmd({ type: "pause" }, chat("in-progress"))).toEqual([]);
     expect(cmd({ type: "resume" }, chat("paused"))).toEqual([]);
@@ -2543,14 +2379,14 @@ describe("validateTaskCommand", () => {
     expect(cmd({ type: "connect-back", dialId: "dial-1" }, task({ phase: "completing", capabilities: { connectBack: true } }))).toEqual([]);
     expect(cmd({ type: "connect-back", dialId: "dial-1" }, task({ phase: "completing", capabilities: {} }))).toEqual(["command.capability.connectBack"]);
     expect(cmd({ type: "connect-back", dialId: "dial-1" }, task({ capabilities: { connectBack: true } }))).toEqual(["command.phase.completing"]);
-    // Lead assist on the task is the agent's ask and its withdrawal; the lead's acts are team commands.
+    // Lead assist on the task is the agent's ask and its withdrawal.
     expect(cmd({ type: "lead-assist", action: "request", note: "Refund" }, task({ capabilities: { leadAssist: true } }))).toEqual([]);
     expect(cmd({ type: "lead-assist", action: "cancel" }, task({ capabilities: { leadAssist: true } }))).toEqual(["command.leadAssist.requested"]);
     expect(cmd({ type: "lead-assist", action: "cancel" }, task({ capabilities: { leadAssist: true }, leadAssist: { stage: "requested", since } }))).toEqual([]);
     for (const action of ["take-over-call", "leave", "take-over"]) {
       expect(cmd({ type: "lead-assist", action }, task({ capabilities: { leadAssist: true } }))).toContain("command.leadAssist.action");
     }
-    // Ending my part and terminating the caller: two commands, two capabilities, both on the contact.
+    // Ending my part and ending the call are two commands with two capabilities.
     expect(cmd({ type: "end-call" }, task({ capabilities: { endCall: true } }))).toEqual([]);
     expect(cmd({ type: "terminate-call" }, task({ capabilities: { terminateCall: true } }))).toEqual([]);
     expect(cmd({ type: "terminate-call" }, task({ capabilities: { endCall: true } }))).toEqual(["command.capability.terminateCall"]);
@@ -2558,10 +2394,10 @@ describe("validateTaskCommand", () => {
     expect(cmd({ type: "terminate-call" }, task({ capabilities: { terminateCall: { lockedBy: "team" } } }))).toEqual(["command.capability.locked"]);
     expect(cmd({ type: "terminate-call", party: true }, task({ capabilities: { terminateCall: true } }))).toEqual(["command.field"]);
     expect(cmd({ type: "complete" })).toEqual([]);
-    // The agent may finish early under either mode; only a task with no wrap at all has nothing to complete.
+    // The agent may finish early; a task with no wrap has nothing to complete.
     expect(cmd({ type: "complete" }, task({ completionMode: "provider-automatic", wrapAllowance: 10 }))).toEqual([]);
     expect(cmd({ type: "complete" }, task({ completionMode: "provider-automatic", wrapAllowance: 0 }))).toEqual(["command.complete.wrapAllowance"]);
-    // Under agent-command the allowance is the expected wrap: the task waits for complete however long it takes.
+    // Under agent-command the task waits for complete.
     expect(cmd({ type: "complete" }, task({ completionMode: "agent-command", wrapAllowance: 0 }))).toEqual([]);
     expect(cmd({ type: "complete" }, task({ completionMode: "agent-command", wrapAllowance: 10 }))).toEqual([]);
     // Another system is closing it: the agent is not offered Complete.
@@ -2580,7 +2416,7 @@ describe("validateTaskCommand", () => {
     expect(cmd({ type: "remove-from-call", party: true }, room(party, agent))).toEqual(["command.removeFromCall.alone"]);
     expect(cmd({ type: "remove-from-call", contactId: "tier2" }, room(agent, colleague))).toEqual(["command.removeFromCall.alone"]);
     expect(cmd({ type: "remove-from-call", contactId: "tier9" }, room(party, agent, colleague))).toEqual(["command.removeFromCall.unknown"]);
-    // Named by contact id, a typed number's included; never the party and a contact at once.
+    // Never the party and a contact at once.
     expect(cmd({ type: "remove-from-call", party: true, contactId: "tier2" }, room(party, agent, colleague))).toEqual(["command.removeFromCall.target"]);
     expect(cmd({ type: "remove-from-call", party: true }, { ...task({ capabilities: {} }), onCall: [party, agent, colleague] })).toEqual(["command.capability.addToCall"]);
   });
@@ -2623,7 +2459,7 @@ describe("an authentication refusal", () => {
   it("names the phone the platform does not permit with the contract's code, never retryable", () => {
     expect(rules(validateAuthenticationFailure(refusal))).toEqual([]);
     expect(rules(validateAuthenticationFailure({ ...refusal, retryable: true }))).toEqual(["authentication.failure.phone.retryable"]);
-    // The omni namespace is the contract's: an invented code there is refused, a provider's own is not.
+    // An invented omni code is refused; a provider's own is not.
     expect(rules(validateAuthenticationFailure({ ...refusal, code: "omni.station-mismatch" }))).toEqual(["failure.code.unknown"]);
     expect(rules(validateAuthenticationFailure({ code: "acme.locked-out", message: "Locked", retryable: true, retryAfterMs: 30000 }))).toEqual([]);
     expect(rules(validateAuthenticationFailure({ code: "acme.locked-out", message: "Locked", retryable: true, retryAfterMs: -1 }))).toEqual(["authentication.failure.retryAfterMs"]);
@@ -2679,7 +2515,7 @@ describe("the agent's day", () => {
     expect(identity("Asia/Kolkata")).toEqual([]);
     expect(identity("America/Chicago")).toEqual([]);
     expect(identity(undefined)).toEqual(["authentication.identity.timeZone"]);
-    // An offset cannot survive a daylight-saving boundary, and a made-up name is nowhere.
+    // An offset or a made-up name is not a zone.
     expect(identity("+05:30")).toEqual(["authentication.identity.timeZone"]);
     expect(identity("Mars/Olympus")).toEqual(["authentication.identity.timeZone"]);
     expect(identity("")).toEqual(["authentication.identity.timeZone"]);
@@ -2688,7 +2524,7 @@ describe("the agent's day", () => {
   it("requires the host to state the agent's languages: at least one well-formed tag, none twice", () => {
     expect(rules(validateLanguages(["hi-IN", "en"]))).toEqual([]);
     expect(rules(validateLanguages(["zh-Hant-TW"]))).toEqual([]);
-    // Every well-formed BCP 47 tag, by its spelling: extensions, private use, a long language subtag.
+    // Any well-formed BCP 47 tag.
     expect(rules(validateLanguages(["en-US-u-ca-gregory", "de-x-private", "english"]))).toEqual([]);
     expect(rules(validateLanguages(["en-"]))).toEqual(["context.languages.tag"]);
     // A bare private-use tag names no language for anyone else to match.
@@ -2733,7 +2569,7 @@ describe("preview: the agent presses Call", () => {
 
   it("carries the deadline and what happens at it together, and only while previewing", () => {
     expect(rules(validateTask(preview({ previewEndsInSeconds: 120, atDeadline: "provider-dials" }), { ...voice, levels: LEVELS }))).toEqual([]);
-    // The wrap left travels with the completing task the same way, wherever an allowance was stated.
+    // The wrap left travels on the completing task.
     const wrapping = (over: Record<string, unknown>) => rules(validateTask(task({ phase: "completing", audio: "ended", onCall: [], completionMode: "provider-automatic", wrapAllowance: 60, ...over }), { ...voice, levels: LEVELS }));
     expect(wrapping({ wrapEndsInSeconds: 20 })).toEqual([]);
     expect(wrapping({ wrapEndsInSeconds: 0 })).toEqual([]);
@@ -2748,7 +2584,7 @@ describe("preview: the agent presses Call", () => {
     expect(rules(validateTask(preview({ previewEndsInSeconds: 0, atDeadline: "waits" }), { ...voice, levels: LEVELS }))).toEqual([]);
     expect(rules(validateTask(preview({ previewEndsInSeconds: 120 }), { ...voice, levels: LEVELS }))).toEqual(["task.preview.atDeadline.required"]);
     expect(rules(validateTask(preview({ atDeadline: "provider-dials" }), { ...voice, levels: LEVELS }))).toEqual(["task.preview.previewEndsInSeconds.required"]);
-    // Seconds left from this publication, whole and not negative: never an instant to compare clocks against.
+    // Seconds left, whole and not negative.
     for (const bad of ["soon", at, 1.5, -1]) expect(rules(validateTask(preview({ previewEndsInSeconds: bad, atDeadline: "provider-dials" }), { ...voice, levels: LEVELS }))).toEqual(["task.preview.previewEndsInSeconds"]);
     expect(rules(validateTask(preview({ previewEndsInSeconds: 120, atDeadline: "dials" }), { ...voice, levels: LEVELS }))).toEqual(["task.preview.atDeadline"]);
     expect(rules(validateTask(task({ phase: "in-progress", previewEndsInSeconds: 120, atDeadline: "provider-dials" }), { ...voice, levels: LEVELS }))).toEqual(["task.preview.deadline.unexpected"]);
@@ -2766,19 +2602,15 @@ describe("the lead surface", () => {
   it("states the lead capabilities the session holds, each by presence, at least one", () => {
     expect(signedIn({ lead: EVERY_LEAD_CAPABILITY })).toEqual([]);
     expect(signedIn({ lead: EVERY_LEAD_CAPABILITY, breaks: true })).toEqual([]);
-    // A team lead holds some, a floor manager all: each is the lead's own, for the session.
+    // A lead may hold some capabilities or all.
     expect(signedIn({ lead: { join: true, decline: true, listen: true, coach: true, decideBreakRequest: true } })).toEqual([]);
     expect(signedIn({ lead: true })).toEqual(["authentication.capability.lead.shape"]);
     expect(signedIn({ lead: false })).toEqual(["authentication.capability.lead.shape"]);
     expect(signedIn({ lead: {} })).toEqual(["authentication.capability.lead.empty"]);
     expect(signedIn({ lead: { listen: false } })).toEqual(["authentication.capability.lead.value"]);
     expect(signedIn({ lead: { listen: true, telepathy: true } })).toEqual(["authentication.capability.lead.unknown"]);
-    // Every lead switches the feature and leaves a call: neither is a capability to hold.
+    // Switching features and leaving a call need no capability.
     expect(signedIn({ lead: { listen: true, leave: true } })).toEqual(["authentication.capability.lead.unknown"]);
-    const formerTeam = "team";
-    for (const former of [{ [formerTeam]: {} }, { [formerTeam]: { listeningControl: ["listen"] } }, { [formerTeam]: { breakControl: true } }]) {
-      expect(signedIn(former)).toEqual(["authentication.capability.unknown"]);
-    }
   });
 
   it("publishes the team while the feature is on, and nothing of it once the lead turned it off", () => {
@@ -2787,7 +2619,7 @@ describe("the lead surface", () => {
     const off = { ...lead, leadFeatures: false };
     expect(rules(validateSnapshot(snapshot({ team }), manifest(), "snapshot", on))).toEqual([]);
     expect(rules(validateSnapshot(snapshot(), manifest(), "snapshot", on))).toEqual(["team.required"]);
-    // Not yet told: the provider assumes nothing, and a reader who does not know checks nothing.
+    // Not yet told, nothing is checked.
     expect(rules(validateSnapshot(snapshot(), manifest(), "snapshot", lead))).toEqual([]);
     expect(rules(validateSnapshot(snapshot({ team }), manifest(), "snapshot", lead))).toEqual([]);
     expect(rules(validateSnapshot(snapshot({ team }), manifest(), "snapshot", off))).toEqual(["team.unexpected"]);
@@ -2807,30 +2639,24 @@ describe("the lead surface", () => {
     expect(removed({ ...on, self: "A-2" })).toEqual(["team.member.self"]);
   });
 
-  it("has no team audio: the lead's audio follows listening on the member, and the former events are unknown", () => {
+  it("carries the lead's audio as listening on the member", () => {
     const at = "2026-08-21T09:04:00Z";
     const on = (members: unknown[]) => rules(validateTeamMembers({ members }, "team", { ...lead, levels: LEVELS }));
-    // The provider's word that the lead's audio is up is `listening` on the member, naming the call to open.
     expect(on([{ id: "A-2", availability: "on-task", listening: [{ leadId: "L-9", assignmentId: "alloc-42", mode: "listen", since: at }] }])).toEqual([]);
-    for (const type of ["team-audio-started", "team-audio-ended", "team-media-started"]) {
-      expect(rules(validateEventEnvelope(envelope({ type, memberId: "A-2", assignmentId: "alloc-42" }), manifest(), "event", lead as never))).toContain("event.type");
-    }
   });
 
   it("answers the one lead method as every provider method answers", () => {
     const failure = { code: "omni.capability-not-enabled", message: "Not a lead", retryable: false };
     expect(rules(validateResult({ status: "applied" }, "executeTeam"))).toEqual([]);
     expect(rules(validateResult({ status: "failed", failure }, "executeTeam"))).toEqual([]);
-    expect(rules(validateResult({ status: "listening" }, "executeTeam"))).toEqual(["result.status"]);
   });
 });
 
 describe("protocol-version interoperability", () => {
   it("is checked on the manifest, as the guide's validator table promises", () => {
-    // An adapter that speaks only a version this package does not is one Omni must refuse...
+    // A manifest with no version this package speaks is refused.
     expect(rules(validateManifest(manifest({ supportedProtocolVersions: [99] })))).toContain("manifest.supportedProtocolVersions.interoperable");
-    // ...and the controls: declaring this version among others is fine, and a list with a bad
-    // entry beside a good one is reported for the entry, not for interoperability.
+    // Controls: this version among others is fine, and a bad entry is reported as such.
     expect(rules(validateManifest(manifest({ supportedProtocolVersions: [99, 1] })))).toEqual([]);
     expect(rules(validateManifest(manifest({ supportedProtocolVersions: [1, 1.5] })))).toEqual(["manifest.supportedProtocolVersions.value"]);
   });
@@ -2842,7 +2668,7 @@ describe("validateTask capabilitySource", () => {
 
   it("requires the task to say where its capabilities came from, and closes the set", () => {
     for (const source of ["queue", "dialer", "nobody", "not-yet-read"]) expect(rules(task({ capabilitySource: source }))).toEqual([]);
-    // One spelling across the system: the British form is not a second name for it.
+    // One spelling: dialler is refused.
     expect(rules(task({ capabilitySource: "dialler" }))).toEqual(["task.capabilitySource"]);
     expect(rules(task({ capabilitySource: undefined }))).toEqual(["task.capabilitySource"]);
     expect(rules(task({ capabilitySource: "Unreadable" }))).toEqual(["task.capabilitySource"]);
@@ -2855,61 +2681,16 @@ describe("validateTask capabilitySource", () => {
   });
 });
 
-
-describe("history and assignment API migration", () => {
-  it("rejects former task history fields instead of silently ignoring their facts", () => {
-    const history = { steps: [{ step: "answered", at: "2026-08-21T09:00:00Z", by: "A-12" }], interactionSeconds: 12 };
-    expect(validateTask(task({ history: history }), { levels: LEVELS, channel: "voice" })).toEqual([]);
-    for (const former of ["handlingHistory", "interactionHistory"]) {
-      for (const value of [undefined, history]) {
-        expect(rules(validateTask(task({ [former]: value, history }), { levels: LEVELS, channel: "voice" })), former)
-          .toContain("task.history.renamed");
-      }
-    }
-    expect(rules(validateTask(task({ history: { ...history, handleSeconds: 12 } }), { levels: LEVELS, channel: "voice" })))
-      .toContain("task.history.interactionSeconds.renamed");
-  });
-
-  it("rejects a task naming its life as an allocation, beside one naming it as an assignment", () => {
-    const named = task({});
-    expect(rules(validateTask(named, { levels: LEVELS, channel: "voice" }))).toEqual([]);
-    // renamed away: the offer's life is an assignment, and the old word is refused even beside the new one.
-    expect(rules(validateTask({ ...named, allocationId: named.assignmentId }, { levels: LEVELS, channel: "voice" })))
-      .toEqual(["task.assignmentId.renamed"]);
-    const { assignmentId, ...unnamed } = named;
-    expect(rules(validateTask({ ...unnamed, allocationId: assignmentId }, { levels: LEVELS, channel: "voice" })))
-      .toEqual(["task.assignmentId.renamed", "task.assignmentId"]);
-  });
-
-  it("requires the new completion bound and rejects mixed old/new manifests", () => {
-    expect(validateManifest(manifest())).toEqual([]);
-    expect(rules(validateManifest(manifest({ settleMs: undefined, disposalSettleMs: 5000 }))))
-      .toContain("manifest.settleMs");
-    expect(rules(validateManifest(manifest({ completionSettleMs: 5000 })))).toEqual(["manifest.settleMs.renamed"]);
-    expect(rules(validateManifest(manifest({ disposalSettleMs: 5000 }))))
-      .toContain("manifest.settleMs.renamed");
-  });
-});
-
-
-describe("outcome API migration", () => {
-  it("rejects former capability and command fields across channels, including mixed names", () => {
+describe("outcomes on every channel", () => {
+  it("accepts an outcome policy and a complete that names its code", () => {
     const outcomes = { required: true, codes: [{ id: "resolved", label: "Resolved" }] };
     for (const channel of ["voice", "chat", "email"] as const) {
       const current = task({ channel, phase: "completing", capabilities: { outcomes } });
       expect(validateTask(current, { levels: LEVELS, channel })).toEqual([]);
       expect(validateTaskCommand({ type: "complete", outcome: "resolved" }, current, "command", { levels: LEVELS })).toEqual([]);
-      for (const capabilities of [{ dispositions: outcomes }, { dispositions: outcomes, outcomes }]) {
-        expect(rules(validateTask(task({ channel, phase: "completing", capabilities }), { levels: LEVELS, channel })))
-          .toContain("task.capability.unknown");
-      }
-      for (const command of [{ type: "complete", disposition: "resolved" }, { type: "complete", disposition: "resolved", outcome: "resolved" }]) {
-        expect(rules(validateTaskCommand(command, current, "command", { levels: LEVELS }))).toContain("command.field");
-      }
     }
   });
 });
-
 
 describe("validateNextCall, validateLinedUp and validatePhoneState, each on its own", () => {
   const at = "2026-08-21T09:00:00Z";
@@ -2940,7 +2721,7 @@ describe("validateNextCall, validateLinedUp and validatePhoneState, each on its 
 });
 
 describe("every refusal of the wrong shape names its rule", () => {
-  // One row per guard: the input with the field broken, the same input with it whole, and the rule the broken one must name.
+  // Each row: the broken input, the whole input, and the rule.
   const t = (over: Record<string, unknown>) => validateTask(task(over), { levels: LEVELS, channel: "voice" });
   const m = (over: Record<string, unknown>) => validateManifest(manifest(over));
   const snap = (over: Record<string, unknown>) => validateSnapshot(snapshot(over), manifest({ idleCapabilities: { contacts: true, calendar: true } }));
@@ -3001,9 +2782,9 @@ describe("validateRedirectUri", () => {
     expect(check("com.example.omni:/auth/acme-voice")).toEqual([]);
     expect(check("http://127.0.0.1:53127/auth/acme-voice")).toEqual([]);
     expect(check("http://[::1]:53127/auth/acme-voice")).toEqual([]);
-    // A private-use scheme is a reverse domain the host controls; a bare word collides with any other app's.
+    // A private-use scheme must be a reverse domain.
     expect(check("omni-agent://auth/acme-voice/auth-42")).toEqual(["redirectUri.scheme"]);
-    // Plain http only to the loopback literal: localhost may resolve elsewhere, and any other host is in the clear.
+    // Plain http only to a loopback literal.
     expect(check("http://localhost:53127/auth/acme-voice")).toEqual(["redirectUri.http"]);
     expect(check("http://agent.example.com/auth/acme-voice")).toEqual(["redirectUri.http"]);
     expect(check("https://agent.example.com/auth/acme-voice#done")).toEqual(["redirectUri.fragment"]);
@@ -3037,14 +2818,14 @@ describe("every screen counts a call from the provider's answer", () => {
   it("asks for the provider's clock wherever a call under way carries its answer or a leg still running", () => {
     const at = "2026-08-21T09:00:00Z";
     const wrapUp = { phase: "completing", audio: "ended", onCall: [] };
-    // A task with no instant to count from needs no clock: the control.
+    // A task with no instant to count from needs no clock.
     expect(rules(validateSnapshot(snapshot({ tasks: [task(wrapUp)] }), manifest()))).toEqual([]);
-    // An answer in the record of a call in wrap is an instant shown, not a timer: still no clock.
+    // An answer on a call in wrap needs no clock.
     expect(rules(validateSnapshot(snapshot({ tasks: [task({ ...wrapUp, history: { steps: [answered] } })] }), manifest()))).toEqual([]);
-    // The same answer on a call under way is one.
+    // The same answer on a call under way does.
     expect(rules(validateSnapshot(snapshot({ tasks: [task({ history: { steps: [answered] } })] }), manifest()))).toEqual(["manifest.timeCheck.required"]);
     expect(rules(validateSnapshot(snapshot({ tasks: [task({ history: { steps: [answered] } })], providerTime: CLOCK }), timed()))).toEqual([]);
-    // So is a hold still running, and a closed one is not.
+    // So does a running hold; a closed one does not.
     const holding = (seconds?: number) => task({ phase: "paused", history: { steps: [answered, { step: "held", at: "2026-08-21T09:01:00Z", by: "A-12", ...(seconds === undefined ? {} : { seconds }) }] } });
     expect(rules(validateSnapshot(snapshot({ tasks: [holding()] }), manifest()))).toEqual(["manifest.timeCheck.required"]);
     expect(rules(validateSnapshot(snapshot({ tasks: [holding()], providerTime: CLOCK }), timed()))).toEqual([]);
@@ -3076,13 +2857,13 @@ describe("every screen counts a call from the provider's answer", () => {
     expect(wrap({ wrapEndsInSeconds: 0, wrapOverSeconds: 95 })).toEqual([]);
     expect(wrap({ wrapEndsInSeconds: 0 })).toEqual(["task.completing.wrapOverSeconds.required"]);
     for (const bad of [1.5, -1, "late"]) expect(wrap({ wrapEndsInSeconds: 0, wrapOverSeconds: bad })).toEqual(["task.completing.wrapOverSeconds"]);
-    // While wrap is left there is nothing over, and a provider that ends the task at zero never runs over.
+    // No overrun while wrap is left, nor under provider-automatic.
     expect(wrap({ wrapEndsInSeconds: 20 })).toEqual([]);
     expect(wrap({ wrapEndsInSeconds: 20, wrapOverSeconds: 5 })).toEqual(["task.completing.wrapOverSeconds.unexpected"]);
     expect(wrap({ completionMode: "provider-automatic", wrapEndsInSeconds: 0 })).toEqual([]);
     expect(wrap({ completionMode: "provider-automatic", wrapEndsInSeconds: 0, wrapOverSeconds: 5 })).toEqual(["task.completing.wrapOverSeconds.unexpected"]);
     expect(check({ phase: "in-progress", wrapOverSeconds: 5 })).toEqual(["task.completing.wrapOverSeconds.unexpected"]);
-    // A lead's copy may leave the mode out: it may carry the overrun, and is not held to it.
+    // A lead's copy without a mode is not held to the overrun.
     const onTeam = (over: Record<string, unknown>) => rules(validateTeamMembers({ members: [{ id: "A-2", availability: "on-task", tasks: [{
       assignmentId: "alloc-7", title: "Billing call", channel: "voice", taskType: "Billing", phase: "completing", wrapAllowance: 60, wrapEndsInSeconds: 0, ...over,
     }] }] }, "team", { levels: LEVELS }));

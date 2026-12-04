@@ -5,9 +5,7 @@ The three kinds of time away -- a break, a ban, tools not ready -- a lead prompt
 ## Breaks
 
 Everything about an agent's breaks on one provider arrives as one object, `Snapshot.break`,
-replaced whole by a single `break-state` event. These facts are only meaningful together — an
-approval says nothing without knowing whether the agent chose the break, and a list of reasons says
-nothing while none are being accepted — so they are not published separately.
+replaced whole by a single `break-state` event. These facts are not published separately.
 
 | Field | Contract |
 | --- | --- |
@@ -17,13 +15,12 @@ nothing while none are being accepted — so they are not published separately.
 | `decisionReason` | The words whoever decided attached, from `decide.reason`. About one request and one decision, not a standing gate. |
 | `retryRequestInSeconds` | Whole seconds until the agent may ask for a break again, as of this publication and restated on each, when the provider can say. |
 | `reasons` | Not-ready codes this provider offers. Omitted when it defines none; an empty list is refused, being a second spelling of the same fact. |
-| `activeReasonId` | The `BreakReason.id` the current break is on. Omitted when there is no break. Required on a break `on-break` or `starting-after-task` where the provider publishes `reasons`, tools not ready included and a ban excepted (`break.activeReasonId.required`): a break with a kind the provider cannot name is a break whose rules nobody can apply. |
+| `activeReasonId` | The `BreakReason.id` the current break is on. Omitted when there is no break. Required on a break `on-break` or `starting-after-task` where the provider publishes `reasons`, tools not ready included and a ban excepted (`break.activeReasonId.required`). |
 | `type` | Which kind of time away a break in effect is: `break`, `ban` or `tools-not-ready`. See **Three kinds of time away**. |
 | `ban` | A ban's terms, with `type: "ban"` alone. See **Bans**. |
 | `pendingPrompt` | A lead's prompt that the agent take a break, while it stands. See **A lead prompts a break**. |
 
-A request can be waiting for two unrelated things, and they are separate values because
-rendering one as the other tells an agent to wait for somebody who is never coming:
+A request can be waiting for two unrelated things, and they are separate values:
 
 | `status` | Meaning |
 | --- | --- |
@@ -34,17 +31,17 @@ rendering one as the other tells an agent to wait for somebody who is never comi
 | `on-break` | The agent is on the break now. It holds no task: a break begins when the work ends, so a snapshot reporting `on-break` beside a task is refused as `break.on-break.tasks`. The one exception is a call a lead took over, which the provider assigns whatever break the lead is on -- see **Lead assist** in `guide/lead.md`. |
 
 A denial is a decision, not a standing approval state. The provider transitions the request directly
-to `not-requested`; Omni returns the agent to idle and never asks again on their behalf. They saw the
-answer and ask again when they want to. `decisionReason` may carry the words attached to that
-decision, but `status` does not remain denied.
+to `not-requested`; Omni returns the agent to idle and never asks again on their behalf.
+`decisionReason` may carry the words attached to that decision, but `status` does not remain
+denied.
 
 A provider reports `starting-after-task` only after Omni commits a `granted` request while
-work is still active. Omni does not send the request again, because asking again would not move
-it; it sends the commit again only from a reconnect snapshot that shows the grant still standing.
+work is still active. Omni does not send the request again. It sends the commit again only from a
+reconnect snapshot that shows the grant still standing.
 
-`canRequestBreak: false` is what lets Omni withdraw the control rather than let an agent ask and be
-refused. A `BreakReason` marked `alwaysAvailable` survives it: a mandatory rest period is not
-something a busy hour can cancel, and Omni keeps offering those while the rest are withdrawn.
+`canRequestBreak: false` lets Omni withdraw the control rather than let an agent ask and be
+refused. A `BreakReason` marked `alwaysAvailable` survives it: Omni keeps offering those while the
+rest are withdrawn.
 
 **The provider's own reasons are offered to nobody.** Tools not ready -- a phone that will not
 register, a station being set up -- still needs a reason, since `activeReasonId` names it where
@@ -60,14 +57,12 @@ naming it is refused
 A break is the agent's own: their time away from work, which counts as break time and reaches
 every provider they work. Nobody else puts them on one, with one exception: after an offer rang out
 unanswered on a hardphone, the platform puts the agent on a break on its own reason, and the agent
-ends it when they are back. A hardphone is one the agent could have answered. On a softphone the
-agent had no choice, so a missed offer there is tools not ready, not a break: on a softphone
-session, a `break` on a `providerOnly` reason is refused (`stream.breakState.softphone`).
+ends it when they are back. On a softphone a missed offer is tools not ready, not a break: on a
+softphone session, a `break` on a `providerOnly` reason is refused (`stream.breakState.softphone`).
 
 A lead who wants the agent somewhere else -- training, a meeting, a coaching session -- prompts a
-break, and the agent answers. The agent has a say because the hours are theirs. Prompting is an act,
-not a kind of break: an accepted prompt is the agent's own break, and nothing on it records the
-prompt.
+break, and the agent answers. Prompting is an act, not a kind of break: an accepted prompt is the
+agent's own break, and nothing on it records the prompt.
 
 The prompt arrives on the agent's own break state as `BreakState.pendingPrompt`, and travels with
 `break-state` like the rest of it.
@@ -138,7 +133,7 @@ A task in hand runs to its end first, as `starting-after-task`, whatever the kin
 
 The platform cannot give the agent work because their tools are not ready: a phone that will not
 register, a microphone it cannot reach, a station still being set up, an agent application that is
-not ready, an offer a softphone missed. Nobody chose it, so it is not a break, and nobody judged the agent, so it is not a ban.
+not ready, an offer a softphone missed. It is neither a break nor a ban.
 It is on one of the platform's own reasons, marked `providerOnly`
 (`break.activeReasonId.toolsNotReady`), which the agent application shows by its label.
 
@@ -191,8 +186,7 @@ other providers, and the leads there, are untouched, and the agent application l
 it states on them as it was.
 
 **Signing out does not end a ban.** The provider keeps it, and the first snapshot of the agent's next
-session carries it again while it stands. Without that, signing out and straight back in would undo
-any ban. Its time while the agent is away counts toward no figure, `banSeconds` and
+session carries it again while it stands. Its time while the agent is away counts toward no figure, `banSeconds` and
 `signedInSeconds` included, though its clock runs on. `testAdapter` holds a provider to this when
 given `signInAgain`: a run that ends with the agent banned signs out, signs in again, and expects the
 same ban, placed by the same one, its time left having run on and never grown (`test.signIn.ban`). A
@@ -206,10 +200,7 @@ again, or is on tools not ready if those still are not.
 
 ## Capacity and break actions
 
-**Each method answers in its own words.** A result is read by a person far more often than it is
-branched on by code — in a log, a support ticket, a conformance failure — so it says what happened
-rather than that something happened. `failed` is shared, because failing is the same act
-everywhere; success is not.
+**Each method answers in its own words.** `failed` is shared; success is not.
 
 | Method | Succeeded |
 | --- | --- |
@@ -229,9 +220,8 @@ again.
 Every break method reports its real result through `break-state`; `setCapacity` reports none at
 all, because capacity is a statement rather than a request.
 
-`execute` keeps `applied` rather than a verb per command, because the command
-is in the request: `execute({ command: { type: "hold" } })` returning `applied` already says the
-hold applied. A `held` result would repeat the discriminant that travelled with it.
+`execute` answers `applied` for every command, since the command is in the request:
+`execute({ command: { type: "hold" } })` returning `applied` says the hold applied.
 
 ### `setCapacity(capacity)`
 
@@ -245,38 +235,30 @@ local policy change rather than a task starting or ending -- with one exception 
 **The provider counts its own outstanding tasks against it.** Assign while you hold fewer than
 `count` tasks for this agent, and stop when you hold that many; when one of yours ends you have
 room again and need no new signal to know it. Omni does not re-state capacity as tasks come and
-go, and a provider that waits for it will stall.
+go.
 
-Your own tasks are the only ones you count. What the agent holds at other providers is not your
-concern — Omni set `count` knowing it, and this is how: the agent is one person on several
-providers, and the agent application divides their capacity among them rather than telling each the whole. A
-provider that has none of it for now is told **`count: 0`, stopped by the agent application**: assign nothing, show
-the member as `elsewhere` on the team member list -- signed in here, capacity held by the agent application for elsewhere,
-a fact this provider holds, where `on-task` would assert work it cannot see -- and take the next
-count as any other when the agent application has capacity for this provider again. Zero is the one restatement
-that follows work rather than local policy.
+Your own tasks are the only ones you count. The agent application divides one person's capacity
+among their providers rather than telling each the whole. A provider that has none of it for now
+is told **`count: 0`, stopped by the agent application**: assign nothing, show the member as
+`elsewhere` on the team member list -- signed in here, capacity held by the agent application for
+elsewhere -- and take the next count as any other when the agent application has capacity for
+this provider again. Zero is the one restatement that follows work rather than local policy.
 
-**A capacity is taken, never refused.** `setCapacity` answers `applied` and nothing else: a
-statement has no failure to report, and a `failed` arm gave four agent application-provider pairings four
-readings of which ceiling stood after it. A provider that cannot carry the count assigns within
-what it can and says so on a `diagnostic`, so the gap is visible and nothing is inferred from a
-refusal.
+**A capacity is taken, never refused.** `setCapacity` answers `applied` and nothing else. A
+provider that cannot carry the count assigns within what it can and says so on a `diagnostic`.
 
 Capacity supersedes rather than accumulates: the latest value is the ceiling, and a decrease is as
-ordinary as an increase. A provider whose ceiling can only rise -- one that keeps the highest count
-it was ever told, or returns early on a small one -- cannot be told to take less work, and an agent application
-taking capacity away is answered `applied` while the work keeps coming. The harness moves the axis
-both ways after the test, two then one then nought, and an offer after a lower count is caught
-against it (`stream.taskOffered.overCapacity`).
+ordinary as an increase. A provider honours a lower count as it honours a higher one. The harness
+moves the axis both ways after the test, two then one then nought, and an offer after a lower
+count is caught against it (`stream.taskOffered.overCapacity`).
 
 **Capacity gates what the provider assigns, not what the agent starts.** A call placed from the
 idle dialpad arrives through `task-offered` like any other task, and a full agent does not forbid
-it: the ceiling binds assignment, not the agent's own hand.
+it.
 
 **Capacity is not the agent's readiness.** It is the agent computer's division of one person across
-providers, a ceiling on assignments at once, and it says nothing about the moment. An agent who
-is about to finish a call and wants the next one lined up has a different thing to say, and says
-it as **The agent's own queue** in `guide/queue.md` sets out; the ceiling stands unchanged while they do,
+providers, a ceiling on assignments at once. An agent who wants the next call lined up says so as
+**The agent's own queue** in `guide/queue.md` sets out; the ceiling stands unchanged while they do,
 and the queue lives within it: `count: 0` clears the ask and lets a lined-up call go, and a break
 in flight or in effect does the same, since the break wins.
 
@@ -356,8 +338,8 @@ break: {
 }
 ```
 
-Reason ids are non-empty and unique within the provider. They live on the snapshot rather than the
-manifest because a provider may change the codes it offers during a shift; a `snapshot` event
+Reason ids are non-empty and unique within the provider. They live on the snapshot, not the
+manifest: a provider may change the codes it offers during a shift, and a `snapshot` event
 replaces the list. `BreakRequest.reason` remains available for free text and is never a substitute
 for `reasonId` when the provider publishes codes. A provider that defines no codes omits the
 field.
@@ -396,10 +378,6 @@ supports mapping them onto, and every member means something specific:
 | `personal` | Personal time the deployment does not classify further. |
 | `other` | None of the above. Matches nothing, including another provider's `other`. |
 
-**The definitions are the point, not decoration.** Ten undefined strings would be the label
-problem one level up: two providers could both declare `technical`, one meaning a dead headset
-and the other scheduled maintenance, match on it, and nothing could tell the difference.
-
 `training`, `coaching` and `meeting` can all fit one session, so take them in that order of
 specificity: about this agent's own work is `coaching`, else something they must know afterwards is
 `training`, else `meeting`.
@@ -410,8 +388,7 @@ Omni matches in this order:
    label: "Meal", kind: "meal" }` lines up with `{ id: "lunch", label: "Lunch", kind: "meal" }`
    and nobody has to word their codes the same way.
 2. **The label**, folded for case and surrounding spacing, where a kind is missing. `"other"`
-   counts as missing: two providers saying `"other"` have only said their break is not on the
-   list, which is no evidence they mean the same thing.
+   counts as missing.
 
 Nothing else is matched. A break Omni cannot pair stays on its own, the agent is told how many
 platforms their break will actually reach, and they can pair the odd one by hand — Omni remembers
@@ -419,11 +396,9 @@ that for next time.
 
 Three rules for a provider:
 
-- **Declare `kind` where you can, and leave it out where you cannot.** Leaving it out costs a
-  little precision. Getting it wrong sends an agent to lunch on one platform and to training on
-  another, and nothing can detect that.
+- **Declare `kind` where you can, and leave it out where you cannot.**
 - **You may publish several reasons of one kind** — two meal slots, say. Omni will not choose
-  between them for the agent; saying they are the same kind is not saying they are interchangeable.
+  between them for the agent.
 - **Do not read `reason` as your own label.** It is the agent's single choice, in whichever
   provider's wording they picked it from, sent unchanged to every provider in the break.
 
@@ -446,8 +421,7 @@ outstanding and offers **Cancel break request**, but does not tell the agent tha
 begun.
 
 Omni offers the aggregate Break control only when every provider currently holding capacity
-declares `capabilities.breaks` at sign-in. If one cannot be stopped, offering a global break would
-knowingly permit partial availability.
+declares `capabilities.breaks` at sign-in.
 
 Omni coordinates one break attempt as follows:
 
@@ -480,31 +454,18 @@ Omni coordinates one break attempt as follows:
 Commit and cancel are mutually exclusive decisions for one break attempt. Once Omni chooses commit
 it never rolls that attempt back: it is reconciled by snapshot until every asked provider is stopped.
 A provider that reports `granted` must therefore preserve the request across reconnects and must
-honour a later commit or cancel. This
-durable promise prevents a provider from failing the commit after another provider has already
-stopped the agent.
+honour a later commit or cancel.
 
 #### Why the commit phase is bounded and the decision is not
 
-Waiting for unanimity forever is the one way this algorithm can strand an agent. The commit is
-durable and cannot be rolled back, so a provider that crashes, has its authentication revoked,
-or is uninstalled between granting and committing would hold Omni in `committing-break` with no
-exit: the providers that did commit have already stopped the agent, and the agent is neither
-working nor on a break.
-
-Unanimity is required for a reason that survives the bound. It exists so the agent is not stopped
-on one platform while another keeps routing work to them — and **a provider Omni cannot reach is
-routing nothing.** Setting it aside therefore costs none of the property it was protecting. Waiting
-for it costs the agent their break.
-
-Setting a provider aside is not a rollback and not a cancel. The commit stands and the
+The commit phase is bounded so a provider Omni cannot reach does not hold Omni in
+`committing-break`. Setting a provider aside is not a rollback and not a cancel. The commit stands and the
 obligation stands: until that provider is stopped it has not stopped. When it returns it emits a
 snapshot before anything else, and the snapshot decides:
 
 - `on-break` or `starting-after-task` — the commit arrived after all. Nothing to send.
 - still `granted` — the commit was lost. Omni sends `commitBreak()` now. If the original turns up
-  late behind it, the provider stops an agent who is already stopped; nothing happens, because a
-  commit is a state to be in, not an act to be done.
+  late behind it, nothing happens: a commit is a state to be in, not an act to be done.
 - `not-requested` — the grant did not survive. Omni makes a new request for that provider alone,
   against an agent who is already on break elsewhere. **A new session is this case too**: the grant
   belonged to the old session.
@@ -513,33 +474,27 @@ The provider must not offer work in the meantime, and the commit is what stops i
 no capacity until it is reconciled.
 
 **If the agent has already ended the break elsewhere, the break attempt is over** and the returning
-provider is reconciled to that instead: still `granted` gets `cancelBreak()`, because committing
-would stop an agent who is working again; `starting-after-task` or `on-break` gets `endBreak()`.
-Never rolling back is about a break that is still on, not one the agent has finished.
+provider is reconciled to that instead: still `granted` gets `cancelBreak()`;
+`starting-after-task` or `on-break` gets `endBreak()`.
 
-Omni may tell the agent which platforms the break has not yet reached, as it already does when a
+Omni may tell the agent which platforms the break has not yet reached, as it does when a
 break cannot be paired across every provider.
 
-The decision phase needs no such bound, because nothing has stopped. Work continues throughout
-`requesting-break`, so a provider that never answers costs the agent a wait rather than their
-availability, and the existing decision timeout resolves it by cancelling — which is safe precisely
-because no stop was ever committed.
+The decision phase has no such bound. Work continues throughout `requesting-break`, and the
+decision timeout resolves a provider that never answers by cancelling.
 
 If cancel races with a late approval, the provider remains on the cancel path. If commit has already
 won, cancel returns `omni.break-already-committed`, and Omni resumes commit recovery rather than
 returning the agent to `working`.
 
-This is two-phase coordination across vendor systems: the approval phase keeps the agent working;
-the durable commit decision and snapshot reconciliation provide convergence after partial delivery.
-
 #### Reporting the break the agent is on
 
-`BreakState.activeReasonId` is the `BreakReason.id` the current break is on. Omni remembers what it
-asked for, but only until the session ends — after a reload or reconnect, or where the provider put
-the agent on the break itself, the provider is the only one who knows.
+`BreakState.activeReasonId` is the `BreakReason.id` the current break is on. After a reload or
+reconnect, or where the provider put the agent on the break itself, the provider is the only
+source.
 
-Omit it when you cannot say, and when there is no break: reporting a reason alongside
-`status: "not-requested"` describes a break that is not happening, and is rejected.
+Omit it when you cannot say, and when there is no break: a reason alongside
+`status: "not-requested"` is rejected.
 
 ### `cancelBreak()`
 
@@ -559,6 +514,3 @@ Committing a break that is already in effect changes nothing and answers `commit
 
 Tells a provider that an agent already on a break wants to become available again. The provider
 reports the resulting state through `break-state` and provider status events.
-
-It ends the break, which is the thing that started. Nothing about the connection was ever paused,
-so there is nothing on it to resume.

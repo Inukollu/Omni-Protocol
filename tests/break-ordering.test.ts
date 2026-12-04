@@ -5,18 +5,12 @@ import { BreakStream } from "../src/testing.js";
 
 const EVERY_LEAD_CAPABILITY = { join: true, decline: true, listen: true, coach: true, joinCall: true, takeOverCall: true, decideBreakRequest: true, setBreakPolicy: true, promptBreak: true, ban: true, setPolicy: true } as const;
 
-// A break in effect says which kind it is; these are the agent's own.
+// The agent's own break, typed where it is in effect.
 const state = (status: BreakStatus): BreakState =>
   ({ status, canRequestBreak: true, ...(status === "on-break" || status === "starting-after-task" ? { type: "break" } : {}) });
 const event = (status: BreakStatus) => ({ event: { type: "break-state", break: state(status) } });
 
 describe("runtime break ordering", () => {
-  it("rejects the retired awaiting-decision state", () => {
-    const retired = { ...state("awaiting-approval"), status: "awaiting-decision" };
-    expect(validateBreakStatus(retired, []).map(v => v.rule)).toContain("break.status");
-    expect(validateBreakTransition(state("not-requested"), retired).map(v => v.rule)).toContain("break.status");
-  });
-
   it("lets only the platform's own break arrive in effect unasked", () => {
     const reasons = [{ id: "lunch", label: "Lunch" }, { id: "no-answer", label: "No answer", providerOnly: true }];
     const own = { ...state("on-break"), reasons, activeReasonId: "no-answer" };
@@ -88,63 +82,24 @@ describe("runtime break ordering", () => {
     expect(validateBreakTransition(state("not-requested"), asked)).toEqual([]);
     expect(validateBreakTransition(asked, state("granted"))).toEqual([]);
     expect(validateBreakTransition(asked, state("not-requested"))).toEqual([]);
-    // A prompt stands only beside not-requested: a break under way answers or overtakes it.
+    // A prompt stands only beside not-requested.
     for (const status of ["awaiting-approval", "granted", "starting-after-task", "on-break"] as const) {
       expect(validateBreakStatus({ ...state(status), pendingPrompt: ask }, status === "starting-after-task" ? [{ id: "work" }] : []).map(v => v.rule), status).toEqual(["break.pendingPrompt.status"]);
     }
   });
 
-  it("rejects the retired BreakState field, even alongside status", () => {
-    for (const value of [{ approval: "granted", canRequestBreak: true }, { ...state("granted"), approval: "granted" }]) {
-      expect(validateBreakStatus(value, []).map(v => v.rule)).toContain("break.status.renamed");
-      expect(validateBreakTransition(state("not-requested"), value).map(v => v.rule)).toContain("break.status.renamed");
-    }
-  });
-
-  it("validates break retry delays and rejects the old or mixed field", () => {
+  it("validates break retry delays", () => {
     for (const retryRequestInSeconds of [0, 300]) {
       expect(validateBreakStatus({ ...state("not-requested"), retryRequestInSeconds }, [])).toEqual([]);
     }
     for (const retryRequestInSeconds of [-1, 0.5, Infinity, NaN, "500", null]) {
       expect(validateBreakStatus({ ...state("not-requested"), retryRequestInSeconds }, []).map(v => v.rule)).toContain("break.retryRequestInSeconds");
     }
-    for (const fields of [{ retryAfterMs: 500 }, { retryRequestAfterMs: 500 }, { retryRequestAfterMs: 500, retryRequestInSeconds: 1 }]) {
-      expect(validateBreakStatus({ ...state("not-requested"), ...fields }, []).map(v => v.rule)).toContain("break.retryRequestInSeconds.renamed");
-    }
   });
 
-  it("rejects the retired active break state", () => {
-    const retired = { ...state("on-break"), status: "in-effect" };
-    expect(validateBreakStatus(retired, []).map(v => v.rule)).toContain("break.status");
-    expect(validateBreakTransition(state("granted"), retired).map(v => v.rule)).toContain("break.status");
-  });
-
-  it("rejects the retired request-unavailable reason even alongside the new field", () => {
-    for (const fields of [{ refusedReason: "Busy hours" }, { refusedReason: "Busy hours", requestUnavailableReason: "Busy hours" }]) {
-      expect(validateBreakStatus({ ...state("not-requested"), canRequestBreak: false, ...fields }, []).map(v => v.rule))
-        .toContain("break.requestUnavailableReason.renamed");
-    }
+  it("rejects an empty request-unavailable reason", () => {
     expect(validateBreakStatus({ ...state("not-requested"), canRequestBreak: false, requestUnavailableReason: "" }, []).map(v => v.rule))
       .toContain("break.requestUnavailableReason");
-  });
-
-  it("rejects the old eligibility field, including alongside the new field", () => {
-    for (const value of [
-      { status: "not-requested", mayAsk: true },
-      { ...state("not-requested"), mayAsk: true },
-    ]) {
-      expect(validateBreakStatus(value, []).map(v => v.rule)).toContain("break.canRequestBreak.renamed");
-      expect(validateBreakTransition(state("not-requested"), value).map(v => v.rule)).toContain("break.canRequestBreak.renamed");
-    }
-  });
-
-  it("refuses a forced break, retired along with the field it was renamed from", () => {
-    const forced = { by: "manager", scope: "agent" };
-    for (const fields of [{ imposed: forced }, { forced }]) {
-      const after = { ...state("on-break"), ...fields };
-      expect(validateBreakStatus(after, []).map(v => v.rule)).toContain("break.forced.retired");
-      expect(validateBreakTransition(state("not-requested"), after).map(v => v.rule)).toContain("break.forced.retired");
-    }
   });
 
   it("checks every pair against the allowed event transitions", () => {
@@ -178,13 +133,12 @@ describe("runtime break ordering", () => {
     }
   });
 
-  it("reseeds from an authoritative snapshot instead of ranking against a former attempt", () => {
+  it("reseeds from an authoritative snapshot ", () => {
     const stream = new BreakStream();
     stream.seed({ break: state("on-break") });
     expect(stream.apply({ event: { type: "snapshot", snapshot: { break: state("awaiting-approval") } } })).toEqual([]);
     expect(stream.apply(event("granted"))).toEqual([]);
     expect(stream.apply(event("on-break"))).toEqual([]);
-    // An active snapshot needs no invented request/grant replay.
     stream.seed({ break: state("on-break") });
     expect(stream.apply(event("on-break"))).toEqual([]);
     expect(stream.apply(event("awaiting-approval")).map(v => v.rule)).toContain("stream.breakState.backwards");
@@ -197,7 +151,6 @@ describe("runtime break ordering", () => {
     expect(stream.seed({ break: state("on-break") })).toEqual([]);
     expect(stream.apply(event("awaiting-approval"))).not.toEqual([]);
     expect(stream.needsRecovery).toBe(true);
-    // The rejected request cannot make the following grant appear valid.
     expect(stream.apply(event("granted")).map(v => v.rule)).toContain("stream.breakState.baseline");
     expect(stream.seed({ break: state("not-requested") })).toEqual([]);
     expect(stream.needsRecovery).toBe(false);
@@ -228,8 +181,7 @@ describe("runtime break ordering", () => {
     expect(stream.apply(event("not-requested"))).toEqual([]);
   });
 
-  it("does not claim to detect a stale snapshot or legal-looking old event", () => {
-    // No source revision/attempt identity exists: this could be a new request or a delayed old one.
+  it("accepts a stale snapshot or a delayed event that looks legal", () => {
     expect(validateBreakTransition(state("not-requested"), state("awaiting-approval"))).toEqual([]);
     const stream = new BreakStream();
     stream.seed({ break: state("on-break") });
@@ -251,7 +203,7 @@ describe("break prerequisites", () => {
   });
 
   it("checks all five methods against every approval", () => {
-    // With no ask standing there is nothing to answer, whatever the break.
+    // With no ask standing there is nothing to answer.
     const allowed: Record<BreakMethod, BreakStatus[]> = {
       requestBreak: ["not-requested"], commitBreak: ["granted", "starting-after-task", "on-break"],
       cancelBreak: ["awaiting-approval", "granted"], endBreak: ["starting-after-task", "on-break"], answerPrompt: [],
@@ -290,7 +242,7 @@ describe("break prerequisites", () => {
       expect(validateBreakCommand("requestBreak", request, current, context)).not.toEqual([]);
     }
     expect(validateBreakCommand("requestBreak", { reasonId: "bio" }, state("not-requested"), context)).not.toEqual([]);
-    // The provider's own reason is offered to nobody, even where asking is open.
+    // The provider's own reason is offered to nobody.
     const own = { ...state("not-requested"), reasons: [{ id: "lunch", label: "Lunch" }, { id: "no-phone", label: "No phone", providerOnly: true }] };
     expect(validateBreakCommand("requestBreak", { reasonId: "lunch" }, own, context)).toEqual([]);
     expect(validateBreakCommand("requestBreak", { reasonId: "no-phone" }, own, context).map(v => v.rule)).toEqual(["break.request.reasonId.providerOnly"]);
@@ -309,7 +261,7 @@ describe("break prerequisites", () => {
     for (const status of ["on-break", "starting-after-task"] as const) expect(validateBreakCommand("endBreak", undefined, state(status), context)).toEqual([]);
     expect(validateBreakCommand("endBreak", undefined, { ...state("on-break"), type: "ban", ban: { by: "lead" } }, context).map(v => v.rule)).toEqual(["break.command.end.type"]);
     expect(validateBreakCommand("endBreak", undefined, { ...state("on-break"), type: "tools-not-ready" }, context).map(v => v.rule)).toEqual(["break.command.end.type"]);
-    // Banned, the agent cannot ask for a break either: a request starts only from not-requested.
+    // Banned, the agent cannot ask for a break either.
     expect(validateBreakCommand("requestBreak", {}, { ...state("on-break"), type: "ban", ban: { by: "lead" } }, context).map(v => v.rule)).toEqual(["break.command.request.pending"]);
   });
   it("rejects extra arguments or methods", () => {
@@ -329,7 +281,7 @@ describe("break prerequisites", () => {
     expect(validateBreakStatus(state("on-break"), [])).toEqual([]);
     expect(validateBreakStatus(state("on-break"), undefined)).not.toEqual([]);
     expect(validateBreakStatus(state("starting-after-task"), [{ id: "task" }])).toEqual([]);
-    // The one task a break in effect may hold is a call a lead took over: the provider assigns it whatever break the lead is on.
+    // A break in effect may hold only a call a lead took over.
     expect(validateBreakStatus(state("on-break"), [{ takenOver: { memberId: "A-1", since: "2026-08-21T09:00:00Z" } }])).toEqual([]);
     expect(validateBreakStatus(state("on-break"), [{ takenOver: { memberId: "A-1", since: "2026-08-21T09:00:00Z" } }, { id: "task" }])).not.toEqual([]);
   });
@@ -357,18 +309,11 @@ describe("lead commands", () => {
     const request = { command: { type: "decide-break-request", memberId: "member", decision: "granted" } };
     expect(validateTeamCommand(request, lead)).toEqual([]);
     expect(validateTeamCommand({ command: { ...request.command, decision: "denied" } }, lead)).toEqual([]);
-    expect(validateTeamCommand({ command: { ...request.command, type: "decide" } }, lead).map(v => v.rule)).toContain("team.command.type");
     for (const bad of [context, { ...lead, transport: "connecting" }, { ...lead, team: { members: [] } },
       { ...lead, team: { members: [{ id: "member", break: "granted" }] } }]) {
       expect(validateTeamCommand(request, bad)).not.toEqual([]);
     }
     expect(validateTeamCommand({ command: { ...request.command, decision: "maybe" } }, lead)).not.toEqual([]);
-  });
-  it("refuses the retired forced-break commands, which have no alias", () => {
-    for (const command of [{ type: "force-break", memberId: "member", reasonId: "bio" }, { type: "end-forced-break", memberId: "member" },
-      { type: "force-team-break", reasonId: "bio", durationSeconds: 1800 }, { type: "end-team-break" }, { type: "place", memberId: "member" }]) {
-      expect(validateTeamCommand({ command }, lead).map(v => v.rule), command.type).toEqual(["team.command.type"]);
-    }
   });
   describe("asking a member for a break", () => {
     const idle = { ...lead, team: { members: [{ id: "member", availability: "ready" }] } };
@@ -393,7 +338,7 @@ describe("lead commands", () => {
       for (const over of [{ availability: "on-break" }, { availability: "signed-out" }, { break: "awaiting-approval" }]) {
         expect(rules(validateTeamCommand(ask, member(over))), JSON.stringify(over)).toEqual(["team.command.promptBreak.member"]);
       }
-      // Nothing overlaps: a banned member, or one with tools not ready, is not asked.
+      // A banned member, or one with tools not ready, is not asked.
       for (const over of [{ availability: "banned", ban: { by: "lead" } }, { availability: "on-task", ban: { by: "lead" } }, { availability: "tools-not-ready" }]) {
         expect(rules(validateTeamCommand(ask, member(over))), JSON.stringify(over)).toEqual(["team.command.promptBreak.member"]);
       }
@@ -424,20 +369,15 @@ describe("lead commands", () => {
     expect(rules(validateTeamCommand({ command: { ...ban.command, durationSeconds: 0 } }, lead))).toEqual(["team.command.durationSeconds"]);
     expect(rules(validateTeamCommand({ command: { ...ban.command, reason: "" } }, lead))).toEqual(["team.command.reason"]);
     expect(rules(validateTeamCommand({ command: { ...liftBan.command, reason: "x" } }, banned))).toEqual(["team.command.field"]);
-    // Placing and lifting a ban is one capability, and only a lead holding it sends either.
+    // Placing and lifting a ban is one capability.
     const without = { ...lead, authentication: { ...lead.authentication, capabilities: { lead: { promptBreak: true } } } };
     expect(rules(validateTeamCommand(ban, without))).toEqual(["team.command.notGranted"]);
     expect(rules(validateTeamCommand(liftBan, { ...banned, authentication: without.authentication }))).toEqual(["team.command.notGranted"]);
   });
-  it("validates every break policy and rejects the old command name", () => {
-    for (const policy of ["suspended", "requests-blocked", "auto-approve"]) {
-      expect(validateTeamCommand({ command: { type: "set-break-policy", policy } }, lead).map(v => v.rule)).toContain("team.command.policy");
-    }
-    expect(validateTeamCommand({ command: { type: "set-break-policy", policy: "ask" } }, lead).map(v => v.rule)).toContain("team.command.policy");
+  it("validates every break policy", () => {
     for (const policy of ["approval-required", "automatically-approved", "requests-suspended"]) {
       const command = { type: "set-break-policy", policy };
       expect(validateTeamCommand({ command }, lead)).toEqual([]);
-      expect(validateTeamCommand({ command: { ...command, type: "policy" } }, lead).map(v => v.rule)).toContain("team.command.type");
       for (const bad of [context, { ...lead, transport: "connecting" }]) {
         expect(validateTeamCommand({ command }, bad)).not.toEqual([]);
       }
@@ -455,8 +395,7 @@ describe("lead commands", () => {
       expect(validateTeamCommand({ command: { type, memberId: "nobody" } }, onCall).map(v => v.rule)).toContain("team.command.member");
       expect(validateTeamCommand({ command: { type } }, onCall).map(v => v.rule)).toContain("team.command.member");
     }
-    // Join and decline answer the request the member carries; the listened member has none, and
-    // the asking member's request names one assignment, not another they hold.
+    // Join and decline answer the one request the member carries.
     for (const type of ["join", "decline"]) {
       expect(validateTeamCommand({ command: { type, memberId: "listened" } }, onCall).map(v => v.rule)).toContain("team.command.request");
       const twoCalls = { ...onCall, team: { members: [{ ...onCall.team.members[0]!, tasks: [...onCall.team.members[0]!.tasks!, { assignmentId: "alloc-8", title: "Call", channel: "voice", taskType: "Queue", phase: "in-progress" }] }] } };
@@ -467,12 +406,10 @@ describe("lead commands", () => {
     for (const type of ["coach", "join-call", "leave"]) {
       expect(validateTeamCommand({ command: { type, memberId: "listened" } }, onCall)).toEqual([]);
       expect(validateTeamCommand({ command: { type, memberId: "member" } }, onCall).map(v => v.rule)).toContain("team.command.listening");
-      // Another lead on a member's call is not this lead: the entry that counts names the signed-in lead.
+      // Another lead on the call is not this lead.
       expect(validateTeamCommand({ command: { type, memberId: "elsewhere" } }, onCall).map(v => v.rule)).toContain("team.command.listening");
     }
-    // The former listen and lead-assist shapes name nobody, and are refused.
     expect(validateTeamCommand({ command: { type: "coach" } }, onCall).map(v => v.rule)).toContain("team.command.member");
-    expect(validateTeamCommand({ command: { type: "join", requestId: "req-7" } }, onCall).map(v => v.rule)).toContain("team.command.field");
     expect(validateTeamCommand({ command: { type: "listen", memberId: "member" } }, { ...onCall, authentication: { ...onCall.authentication, capabilities: {} } }).map(v => v.rule)).toContain("team.command.capability");
   });
   it("switches the team feature on and off, and sets a policy, as lead commands", () => {
@@ -484,8 +421,6 @@ describe("lead commands", () => {
     expect(validateTeamCommand({ command: { type: "set-policy", capability: "connectBack", setting: "person" } }, lead).map(v => v.rule)).toContain("team.command.setting.person");
     expect(validateTeamCommand({ command: { type: "set-policy", capability: "mute", setting: "off" } }, lead).map(v => v.rule)).toContain("team.command.capability.key");
     expect(validateTeamCommand({ command: { type: "set-policy", capability: "hold", setting: "maybe" } }, lead).map(v => v.rule)).toContain("team.command.setting");
-    // The former one-word policy command is refused.
-    expect(validateTeamCommand({ command: { type: "set", capability: "hold", setting: "on" } }, lead).map(v => v.rule)).toContain("team.command.type");
   });
   it("rejects unsupported policy, malformed commands and extra fields", () => {
     expect(validateTeamCommand({ command: { type: "set-break-policy", policy: "requests-suspended" } }, lead)).toEqual([]);

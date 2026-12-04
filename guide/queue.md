@@ -4,11 +4,10 @@ The next call, lined up for this agent while they finish the one they are on: th
 
 ## The agent's own queue
 
-The phone takes one call at a time, so "I am ready for the next one" cannot mean a second
-assignment now. It means: line the next queued call up for me, to start the moment my wrap ends,
-unless somebody else takes it first. That is a queue of the agent's own, one deep, beside the
-platform's queue and never instead of it, and the contract carries it in three parts: the ask,
-the lined-up call, and the release.
+The agent's own queue lines the next queued call up for this agent, to start the moment their
+wrap ends, unless somebody else takes it first. It is one deep, beside the platform's queue and
+never instead of it. The contract carries it in three parts: the ask, the lined-up call, and the
+release.
 
 ```ts
 // the user's capabilities include it, as they include breaks
@@ -51,9 +50,8 @@ promises to assign, and a promise the provider can no longer keep goes:
   lined-up call go back to the queue for anyone; an entry published after that is refused
   (`stream.nextCall.stopped`, `stream.linedUp.stopped`). The queue is per provider, as the ask
   was made on that provider's call, and the agent computer's division of capacity is what it was.
-- **A break wins.** An agent who has asked for a break, been granted one starting after this
-  task, or been put on one has said the opposite of "line up my next call", and the two never
-  stand together: while a break is in flight or in effect -- any status but `not-requested` --
+- **A break wins.** A break and the queue never stand together: while a break is in flight or in
+  effect -- any status but `not-requested` --
   `requestNextCall()` is refused with `omni.unavailable`, and a break arriving after a
   call was lined up drops the call, the caller going back to the queue for anyone
   (`snapshot.nextCall.break`, `snapshot.linedUp.break`). The agent computer shows Next call or the break
@@ -68,8 +66,7 @@ rings nothing: the caller is still in the platform's queue, the phone has no cha
 the agent computer shows "next for you" and nothing to act on but the release. It becomes a task by the
 ordinary `task-offered`, with `acceptance: "automatic"` since the agent asked, and counts against
 capacity from that moment as any assignment does; the `queued` step in its history carries the
-caller's whole wait. One at a time: the phone only ever takes the next one, so `linedUp` is an
-object, not a list. Nothing is guaranteed: the queue may give the call to whoever is free first,
+caller's whole wait. One at a time: `linedUp` is an object, not a list. Nothing is guaranteed: the queue may give the call to whoever is free first,
 and then the entry goes and no task ever was.
 
 **A repeat caller is the same shape, unasked.** A provider whose routing prefers the agent a

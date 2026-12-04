@@ -19,15 +19,13 @@ not-ready of its own, and `count: 0` is the agent application's division of capa
 agent's choice.
 
 **3. Omni states their concurrent capacity.** Only now does Omni ask providers for work, saying how
-much the agent can take at once. It is a standing declaration rather than a poll: Omni restates the
+much the agent can take at once. It is a standing declaration, not a poll. Omni restates the
 capacity every time it changes, in either direction, and does not ask again while that value holds.
-Silence keeps the last one in force, so a provider that waits to be asked a second time will never
-deliver again once it has gone quiet. Hold the capacity and deliver when work arrives.
+Silence keeps the last one in force. Hold the capacity and deliver when work arrives.
 
 **4. A provider offers a task.** The provider emits `task-offered` within the stated capacity, and
-the task is `pending`: an offer introduces work nobody has accepted, so it is the only phase an
-offer introduces (`event.taskOffered.phase`). `confirmed`, `preview` and the rest are reached from
-it, or carried on a snapshot.
+the task is `pending`. It is the only phase an offer introduces (`event.taskOffered.phase`).
+`confirmed`, `preview` and the rest are reached from it, or carried on a snapshot.
 
 **5. Omni decides how the task is accepted.** When `autoAcceptTasks` is `false`, every task requires
 agent acceptance. When it is `true`, the pending task's `acceptance` states the provider's
@@ -36,9 +34,7 @@ intent.
 ### Acceptance modes
 
 During sign-in, Omni sends the agent's `autoAcceptTasks` value to the provider. When it is `true`, the
-provider states `acceptance` on each pending task — on the task rather than the offer, so a
-reconnect snapshot says it too and an offer the agent application never received is not accepted on the
-person's behalf for want of a word:
+provider states `acceptance` on each pending task, so a reconnect snapshot says it too:
 
 | Directive | Contract |
 | --- | --- |
@@ -47,17 +43,15 @@ person's behalf for want of a word:
 | `automatic` | Omni accepts immediately without agent interaction. |
 
 When Omni sent `autoAcceptTasks: false`, the provider omits `acceptance` and every task the
-queue routes requires agent acceptance. The two are never confused on the wire: `consent` is always the
-provider's requirement, stated on a wire where Omni was willing to accept for the agent; Omni's own
-no-auto-accept policy puts no word on the wire at all — the field is absent, and the **Accept**
-press is Omni's doing, not the provider's.
+queue routes requires agent acceptance. `consent` is always the provider's requirement, stated
+where Omni was willing to accept for the agent. Omni's own no-auto-accept policy puts no word on
+the wire: the field is absent, and the **Accept** press is Omni's doing, not the provider's.
 
-**The value is stated, never assumed.** `autoAcceptTasks` is required of every connection: a
-agent application says which policy the deployment provisioned, and a validator that is not told checks
-neither rule rather than guess the permissive one (`task.acceptance.required` and
-`.unexpected` fire only against a stated value). `acceptance` is the provider's own control and
-outranks the policy: `consent` puts the decision back in the agent's hands for any task where it
-belongs, whatever the agent application was configured with.
+**The value is stated, never assumed.** `autoAcceptTasks` is required of every connection: an
+agent application says which policy the deployment provisioned. A validator that is not told checks
+neither rule (`task.acceptance.required` and `.unexpected` fire only against a stated value).
+`acceptance` is the provider's own control and outranks the policy: `consent` puts the decision
+in the agent's hands, whatever the agent application was configured with.
 
 An automatically accepted task still arrives through `task-offered`.
 
@@ -85,35 +79,29 @@ const assignment = {
 } satisfies Extract<ProviderEvent, { type: "task-offered" }>;
 ```
 
-The rule the phase exists to express: **nothing is acquired on the agent's behalf while a task
-is pending.** An agent application that carries audio must not open the microphone until the task is
-accepted. Omni does not open the task's browsers either — a task that rings out costs nothing.
+**Nothing is acquired on the agent's behalf while a task is pending.** An agent application that
+carries audio must not open the microphone until the task is accepted. Omni does not open the
+task's browsers either.
 
 When consent is required, Omni offers the agent an **Accept** control. The call is the
 medium the task arrives on, not a separate decision.
 
 **Once a task is accepted, the call that comes with it is answered.** Omni has no discretion
-there and the provider is not consulted twice: one decision about the work, and the medium
-follows it. Where the audio lands was settled at sign-in — in Omni on a softphone, on the handset
-on a hardphone — and is not in question per call. See **How the agent hears the call** in `guide/phone.md`.
-
-Automatic acceptance still begins with `task-offered`.
+there and the provider is not consulted twice. Where the audio lands was settled at sign-in — in
+Omni on a softphone, on the handset on a hardphone. See **How the agent hears the call** in `guide/phone.md`.
 
 `expiresInSeconds` is how long the offer has left, in whole seconds from the publication that
 carries it. It rides on the pending task, as `acceptance` does, so a reconnect snapshot restates
-it from what is actually left; it belongs to `pending` alone and is gone once the task is accepted
+it from what is actually left. It belongs to `pending` alone and is gone once the task is accepted
 (`task.pending.expiresInSeconds`, `.unexpected`). Where present, Omni counts down from receipt and
-stops offering **Accept** once it runs out; the provider ends the lapsed offer with `task-ended`
-and an `expired` outcome naming `pending`, since nobody cancelled it. **Omit it unless the provider can observe it.** A provider that reports only elapsed
-ring time after the fact cannot say how long an offer has left, and a computed value would have
-Omni withdraw **Accept** from a task still pending.
+stops offering **Accept** once it runs out. The provider ends the lapsed offer with `task-ended`
+and an `expired` outcome naming `pending`. **Omit it unless the provider can observe it.** A
+provider that reports only elapsed ring time after the fact omits it.
 
-**A deadline is seconds left, never an instant.** The agent application and the provider keep
-different clocks, and a countdown that compares one against the other is a countdown that runs
-fast or slow by their skew. Seconds from the publication that carries them are the provider's own
-arithmetic, counted down on the agent computer from the moment they arrive, and the transport delay is the
-only error. Restated on every publication that carries them, so a snapshot after a reconnect
-starts the countdown afresh from what is actually left (`task.pending.expiresInSeconds`,
+**A deadline is seconds left, never an instant.** Seconds count from the publication that carries
+them, and the agent computer counts them down from the moment they arrive. They are restated on
+every publication that carries them, so a snapshot after a reconnect starts the countdown afresh
+from what is actually left (`task.pending.expiresInSeconds`,
 `task.preview.previewEndsInSeconds`: a whole number, zero or more).
 
 A preview's deadline is not on the offer. It travels on the task, as `previewEndsInSeconds` with
@@ -122,8 +110,7 @@ A preview's deadline is not on the offer. It travels on the task, as `previewEnd
 A provider may withdraw a pending task by emitting `task-ended` with a `cancelled` outcome, `by:
 "provider"`. **`cancelled` says who called the work off**, as `completed` says who completed it:
 `agent` for a decline, `provider` for a withdrawal or a re-route, `party` for a caller who abandoned
-the ring. One word for the three left a lead's record unable to tell them apart, so `by` is
-required and closed (`event.taskEnded.outcome.cancelled.by`). An offer nobody acted on while
+the ring. `by` is required and closed (`event.taskEnded.outcome.cancelled.by`). An offer nobody acted on while
 `expiresInSeconds` ran is not cancelled by anyone: it lapses, and ends `expired` naming `pending`.
 
 ### Tasks already in progress
@@ -218,24 +205,18 @@ The canonical task transitions are:
 
 #### A task's life on the wire
 
-A task has one name, the assignment it is the record of, and the provider issues it. Platforms
-reuse their own handles: a closed one is retired minutes later, a requeue takes seconds, and on
-one platform a call was offered twice, thirteen seconds apart, under one handle, through a close
-and a re-offer. Everything that names a task after the fact -- a dial outcome, an audio event, an
-ending, a history report, a command -- would land on whichever assignment is open when it arrives.
-So the assignment id is unique within the provider and never reused: where the platform's handle
-never comes back, the adapter passes it through; where it does, the adapter mints the assignment id
-and keeps the mapping, and the agent computer never learns which. A late event finds the assignment it
-belongs to or is refused, and a task-scoped browser profile (`PROVIDER_NAME__ASSIGNMENT_ID__TAB_NAME`)
-lives one assignment, never the next customer's cookies. A dial the agent application placed was
-already safe, since its outcome is placed by the agent application's own `dialId`; where the
-assignment earns its place is everything the agent application does not mint --
-`task-audio-started`, `task-audio-ended`, `task-ended`, a `recordStep` naming a task -- any of which
-would otherwise find the next customer under a reused handle and act on them. A minted id is part
-of the task the adapter keeps, not a field held in memory beside it: it lives in the session's
-`store` with the task, or is derived from a platform handle that itself never reuses, so a rebuilt
-adapter comes back with the same assignment on the same task, or every late event it was minted to
-catch mismatches and the second adapter's snapshot no longer carries the task (`test.reload.snapshot`).
+A task has one name, the assignment it is the record of, and the provider issues it. The
+assignment id is unique within the provider and never reused. Where the platform's handle never
+comes back, the adapter passes it through. Where it does, the adapter mints the assignment id and
+keeps the mapping, and the agent computer never learns which. A late event -- a dial outcome, an
+audio event, an ending, a history report, a command -- finds the assignment it belongs to or is
+refused. A task-scoped browser profile (`PROVIDER_NAME__ASSIGNMENT_ID__TAB_NAME`) lives one
+assignment. A dial's outcome is placed by the agent application's own `dialId`; everything the
+agent application does not mint -- `task-audio-started`, `task-audio-ended`, `task-ended`, a
+`recordStep` naming a task -- is placed by the assignment. A minted id is part of the task the
+adapter keeps, not a field held in memory beside it. It lives in the session's `store` with the
+task, or is derived from a platform handle that itself never reuses, so a rebuilt adapter comes
+back with the same assignment on the same task (`test.reload.snapshot`).
 
 Assignment, acceptance, and progress are distinct. Acceptance follows `autoAcceptTasks` and the
 task's `acceptance`, moving the task from `pending` to `confirmed`. The provider reports
@@ -261,9 +242,8 @@ chooses how it went. It says nothing about the provider's own close. Under `agen
 task waits for the agent, so every close carries a code. Under `provider-automatic` the agent may
 still close early, with a code, and when the wrap runs out the provider closes it with none, since
 nobody chose one. The agent computer reads `required` and asks for a code before it sends
-`complete`, so the agent is never told one is needed only after pressing it. Optional outcomes
-ride on either mode; the agent gives one if they want to. And a code is given in wrap,
-so a `provider-automatic` task with `wrapAllowance: 0` publishes no `outcomes` at all
+`complete`. Optional outcomes ride on either mode. A code is given in wrap, so a
+`provider-automatic` task with `wrapAllowance: 0` publishes no `outcomes` at all
 (`task.outcomes.wrapAllowance`).
 
 **The allowance means one thing per mode.** Under `provider-automatic` it is what the provider
@@ -318,12 +298,10 @@ outcome, and complete the task.
 interaction, and `complete` has nothing to cut short. Under `agent-command` it is an expected wrap
 of nothing -- the agent computer shows the overrun from the start, from `wrapOverSeconds` -- and the task still waits for `complete`.
 
-There is no value meaning "unlimited", because a number that is not a duration would be read as
-one. A provider that imposes no deadline says so by **omitting** `wrapAllowance`, which
-only `agent-command` permits: the provider will not complete the task itself, so there is nothing
-for a deadline to trigger, and Omni counts nothing down. **Omitted and empty are different
-claims** applies -- omitted says there is no deadline to see, where `0` says the deadline is now.
-Under `provider-automatic` the field is required, because the provider is going to act on it.
+No value means "unlimited". A provider that imposes no deadline says so by **omitting**
+`wrapAllowance`, which only `agent-command` permits, and Omni counts nothing down. **Omitted and
+empty are different claims** applies -- omitted says there is no deadline to see, where `0` says
+the deadline is now. Under `provider-automatic` the field is required.
 
 ```ts
 const untimedWrap = {
@@ -332,9 +310,8 @@ const untimedWrap = {
 ```
 
 Here the customer has hung up, `task-audio-ended` has been sent on time, the task is `completing`,
-and the agent takes as long as the work needs. Moving the task to `completing` late to avoid a
-deadline is not an alternative on an audio channel: the clock starts at a real event, and delaying
-that event would falsify the phase and everything timed from it.
+and the agent takes as long as the work needs. On an audio channel the provider never delays
+`task-audio-ended` or the move to `completing` to avoid a deadline.
 
 #### Closed by another system
 
@@ -386,9 +363,8 @@ history: {
 ```
 
 **This is not an archive.** It is live data about a task that is still open: it travels with the task
-to whoever holds it next and ends when the task does. Nothing stores it, nothing queries it, and
-there is no archive behind it. A provider that keeps a record of *completed* contacts is describing
-something else, which will arrive under its own name and must not be folded in here.
+to whoever holds it next and ends when the task does. A record of *completed* contacts is not
+folded in here.
 
 It rides in the snapshot and is replaced whole like everything else there.
 
@@ -399,18 +375,15 @@ Steps are `arrived`, `self-service`, `queued`, `offered`, `answered`, `held`, `m
 provider, before any menu or queue, and its `seconds`, when the provider measured them, are how
 long it took to move on to the next step. Nobody takes part in it, so it never has `by`. It is the
 first step and appears once (`task.history.arrived.first`); a provider that did not see the call
-arrive omits it rather than guessing an instant. Omni shows it as *Incoming call* unless the customer words it in
-`labels.historySteps`, the way
-Amazon Connect keeps an initiation time, Genesys Cloud a conversation start and NICE CXone a contact
-start, separate from the queue.
+arrive omits it rather than guessing an instant. Omni shows it as *Incoming call* unless the
+customer words it in `labels.historySteps`.
 
 **Time the platform handles the customer before a queue is `self-service`.** The caller pressing
 through a menu, talking to a voice bot, hearing an announcement, or waiting while the platform
 looks them up; a chat customer with a bot before a person takes over: one step for all of them, on
-every channel. Genesys Cloud and NICE CXone report IVR and bot time as self-service; here it also
-takes in the routing time Genesys Cloud keeps as a separate system segment, so a provider that
-measures the gap before each queue without knowing what played in it reports it here rather than
-nowhere. It is therefore not evidence that the customer used a menu. Nobody from the provider takes
+every channel. It also takes in routing time before a queue, so a provider that measures the gap
+before each queue without knowing what played in it reports it here. It is therefore not evidence
+that the customer used a menu. Nobody from the provider takes
 part, so it has no `by`. `at` is when it began and `seconds`, once it ended, how long it lasted; a
 customer routed again after a transfer has a second entry, one per visit, as a second queue is a
 second `queued`. A customer that words it *IVR* for its agents does so in `labels.historySteps`.
@@ -425,9 +398,7 @@ where the provider has one. A reconnect that rings out reads as any dial does: i
 once an agent is free, the provider writes a `callback-requested` step. It is the caller's own choice,
 so it never names anyone (`task.history.by.unexpected`). The callback reaches an agent as a new task,
 and that task's history carries the earlier call's steps, oldest first, the `callback-requested` step
-among them, then the callback's own -- as a hand-over carries the steps before it. The agent opening a
-callback sees that the caller waited and asked, and a second try reads as one, the way contact-centre
-platforms keep a callback with its original contact. A call booked for later is a scheduled call: the
+among them, then the callback's own -- as a hand-over carries the steps before it. A call booked for later is a scheduled call: the
 `schedule` command, on the calendar, and never a `callback-requested` step.
 
 **One call has one history.** Every task the call reaches restates the earlier steps exactly as they
@@ -443,39 +414,32 @@ only while its audio is up and the agent application's own never begins on hold 
 `muted` one on a call that is over, is a leg nobody closed and reads exactly like a leg running now
 (`task.history.held.open`, `.muted.open`). Whoever performs the leg closes it — the
 provider whose platform parks the caller, the agent application whose microphone it is — by restating the entry
-with its duration, and **an entry that cannot be closed is not written**: open for ever is a
-plausible nought one level down from a total. **A leg still open when the audio ends is closed by
-the provider**, at that instant, in the same publication that says the audio ended: the provider
-is the one that knows the instant, and the agent application can only learn of it afterwards. Agents end calls
-muted, so the agent application's leg is routinely open at audio end; the provider closes it with the duration
-from the leg's `at` to the audio's end, and the agent application's own closing report for that leg, which
-follows what it hears, is answered `recorded` and changes nothing, the entry standing as the
-provider closed it. One publisher of the closed leg, and no order between them to get right. There is no resumed step; a resume is the end of a
-hold, at the entry's `at` plus its `seconds`, and nothing is lost by not naming it twice. The same goes for every step: two mutes are two
+with its duration. **An entry that cannot be closed is not written.** **A leg still open when the
+audio ends is closed by the provider**, at that instant, in the same publication that says the
+audio ended. The provider closes it with the duration from the leg's `at` to the audio's end. The
+agent application's own closing report for that leg is answered `recorded` and changes nothing:
+the entry stands as the provider closed it. There is no resumed step; a resume is the end of a
+hold, at the entry's `at` plus its `seconds`. The same goes for every step: two mutes are two
 `muted` entries, and a call that joined two queues -- a menu's, then this one -- has two `queued`
 entries, one per join. Order is enforced: an entry earlier than the one before it is refused
 (`task.history.order`).
 
-**Shown as spans.** The record keeps one entry per occurrence, because leads count them — two holds
-are two holds, the way Amazon Connect counts holds per contact, and two queues say which queue the
-call waited in. The agent sees consecutive entries of one step as one span: `historySpans(steps)`
-groups them, as Genesys Cloud keeps segments apart in its record and joins them in the agent's
-timeline. A provider never merges entries to get that look. **A screen shows the instants and the
-provider's own figures, and works out no interval between steps**: a wait such as *time to offer*,
-from the call joining its queue to the agent's screen lighting up, is a figure the provider's
-reports may count from a different step, so a screen that subtracted one `at` from another could
-show a number the provider never would. A desk that wants such a wait shown needs the provider to
-state it. `queueSeconds` keeps the industry's meaning -- the whole wait until somebody answered. **The second is the record's grain.** A duration is a positive whole number of
-seconds, and nought is refused because it claims no time; a leg that happened is stated at the
-grain: rounded to the nearest second, and a leg that rounds to nought is stated as `1`, the error
-being under the contract's resolution, where dropping the entry would say the leg never happened.
+**Shown as spans.** The record keeps one entry per occurrence: two holds are two holds, and two
+queues say which queue the call waited in. The agent sees consecutive entries of one step as one
+span: `historySpans(steps)` groups them. A provider never merges entries to get that look. **A
+screen shows the instants and the provider's own figures, and works out no interval between
+steps.** A wait such as *time to offer* is shown only where the provider states it.
+`queueSeconds` is the whole wait until somebody answered.
+
+**The second is the record's grain.** A duration is a positive whole number of seconds, and nought
+is refused. A leg that happened is rounded to the nearest second, and a leg that rounds to nought
+is stated as `1`.
 
 **A record once read is not unread.** Every restatement of a task's record -- on `task-updated`,
 on a resync snapshot -- carries every entry the agent application has already read, by step and instant, and
-may add to them; it never has fewer, and never drops the record while the task is open. A fact
-stated to the agent application and then withdrawn without an event is a record contradicting itself, exactly
-as a task that lost the terms it had read would be, and the stream refuses it the same way
-(`stream.taskUpdated.history`, `stream.snapshot.history`). A provider whose
+may add to them. It never has fewer, and never drops the record while the task is open. The
+stream refuses a record that lost an entry (`stream.taskUpdated.history`,
+`stream.snapshot.history`). A provider whose
 platform cannot hold a leg the agent application reported keeps it in the session's `store` for the life of the
 task, so a reload of the agent application restates the same record; the entry is keyed by `step` and `at`, so
 a running hold restated with its final `seconds` is the same entry.
@@ -502,17 +466,15 @@ or combine them: report the representation conflict. No ambiguous event is silen
 
 **Interaction time is anchored, not restarted.** It runs from the
 `answered` step's `at` until the task's audio ends, and a hold neither pauses nor resets it: the hold's own
-duration is the `held` entry's `seconds`, and an agent computer that restarts its counter on resume is
-counting the wrong thing. There is no fallback to the moment a screen first saw the task in
-progress: that moment is the screen's, and a screen that reloads twenty minutes in would show a
-call five seconds old. So a voice call under way -- `in-progress` or `paused` -- carries its
+duration is the `held` entry's `seconds`. An agent computer does not restart its counter on
+resume. There is no fallback to the moment a screen first saw the task in progress. So a voice
+call under way -- `in-progress` or `paused` -- carries its
 `answered` step (`task.history.answered.required`), and the provider that publishes it declares
 `timeCheck`, as any provider publishing a running instant does. See **Every screen counts from the
 provider's clock** in `guide.md`.
 
-`muted` is there because the mute is the agent application's and never the provider's — see **The station is
-the agent application's** — so without a step the provider, which alone keeps the task's record, would have no
-account of a period the agent could not be heard. Each `muted` entry carries `mutedBy`, as the agent application
+`muted` records a period the agent could not be heard. The mute is the agent application's and
+never the provider's — see **The station is the agent application's**. Each `muted` entry carries `mutedBy`, as the agent application
 reported it: `host` for the agent's own Mute, `station` for a headset or system mute the agent application
 observed. No other step has it (`task.history.mutedBy`, `.mutedBy.unexpected`).
 
@@ -526,20 +488,16 @@ up in the record, not discarded.
 Four rules a provider has to keep:
 
 - **Report `seconds`; never expect Omni to derive it.** Omni does not subtract one timestamp from
-  the next. An entry can be written while its leg is still running, so the arithmetic has no second
-  operand, and a provider holding the authoritative number should not have it recomputed from
-  instants that may be rounded or clock-skewed. And once stated, `seconds` is what every screen
-  shows for that leg: a count a screen kept while the leg ran is replaced by it, never kept beside it.
-- **Omit `seconds` while it is unknown. Never send `0`.** A leg still talking is not a zero-second
-  conversation, and on live data that is the ordinary case rather than an edge. A zero is rejected.
+  the next. Once stated, `seconds` is what every screen shows for that leg: a count a screen kept
+  while the leg ran is replaced by it, never kept beside it.
+- **Omit `seconds` while it is unknown. Never send `0`.** A zero is rejected.
 - **`by` is a bare `UserId`, and not necessarily an agent.** A lead or a manager takes part
   during an interaction too — a call taken over, someone added to a call — so the field names whoever it was,
   from the same directory `PendingPrompt.by` names a lead from. It comes from this provider's own directory, the same
   namespace as `AuthenticationState.identity.id` and the team member list, so entries pair
   within a provider and never across one.
-- **A task carries no names.** Omni resolves what to display with `getUserDetails()`. Two people
-  called Arun on one site is ordinary, and anything pairing entries on a display name pairs them
-  wrongly; carrying the name here would also copy it into every task and leave it to go stale.
+- **A task carries no names.** Omni resolves what to display with `getUserDetails()`. Nothing
+  pairs entries on a display name.
 
 **An absent `by` means different things on different steps, and both are legitimate.** On
 `arrived`, `self-service` and `queued` nobody takes part, so there is nothing to name. On every other step somebody did — see
@@ -548,11 +506,8 @@ Four rules a provider has to keep:
 `muted`: the agent application has exactly one agent and the provider knows who, so `by` is required there
 (`task.history.muted.by`).
 
-That case is ordinary rather than theoretical: a leg answered on a shared phone, a manager's
-handset, or a device the provider cannot resolve to a person. **Report the step without `by`
-rather than dropping it.** A list missing a real handler looks complete and is wrong, which is
-worse than one saying plainly it could not attribute a leg — and far better than publishing
-nothing because a single leg could not be named.
+A leg answered on a shared phone, a manager's handset, or a device the provider cannot resolve to
+a person is such a case. **Report the step without `by` rather than dropping it.**
 
 An agent application must render the two differently. Showing an unattributed `answered` the same way as
 `queued`, `self-service` or `arrived` tells the agent nobody was involved, which is not what was said. Omni renders it as
@@ -562,20 +517,17 @@ Omit `history` entirely when the provider cannot observe the steps. Empty `steps
 different claim — it says the task has had none.
 
 **What the record adds up to is stated, not summed.** A call that has changed hands arrives
-carrying what others already used of it, and the agent reads that before they say hello: the
-totals are the provider's own — never an agent computer summing instants that may be rounded or skewed, for
-the same reason `seconds` is reported and not derived — and each is present when the provider
-knows it and absent when it does not, never a plausible nought. A fresh call from the queue has
-`steps` with no prior `answered` and no totals to state, and an agent computer shows nothing rather than
-zeros. The record is restated with the task on every `task-updated` and snapshot, so an entry
-that arrives late corrects the sums. These four are what every platform reports; more will be
-added here as a need is shown, not invented ahead of one.
+carrying what others already used of it. The totals are the provider's own, never an agent
+computer's sum. Each is present when the provider knows it and absent when it does not, never a
+plausible nought. A fresh call from the queue has `steps` with no prior `answered` and no totals
+to state, and an agent computer shows nothing rather than zeros. The record is restated with the
+task on every `task-updated` and snapshot, so an entry that arrives late corrects the sums.
 
 #### The agent application records what it performs
 
-`muted` is the one leg the agent application performs rather than the provider, and a record kept by the
-provider would have a hole exactly there. So the agent application reports it, through `recordStep`, and the provider
-writes it into its record as it writes every other leg:
+`muted` is the one leg the agent application performs rather than the provider. The agent
+application reports it through `recordStep`, and the provider writes it into its record as it
+writes every other leg:
 
 ```ts
 declare const connection: Connection<"voice">;
@@ -672,15 +624,11 @@ Every scheme is supported and the provider picks the one its deployment needs. T
 default, and a `sharedProfile: true` browser that declares none is invalid — the type will not compile
 it and `validateSnapshot` reports `task.browser.isolationScheme.required`.
 
-That is deliberate. Sharing a signed-in profile decides **who else may see those credentials**,
-and it is not a decision to inherit from whichever value happened to be the default. `TAB_NAME`
-keys on the tab label alone, so two providers that each publish a browser named "CRM" share one
-signed-in profile — legitimate where a deployment wants exactly that, and a silent credential
-leak where it does not. It remains available; it has to be asked for.
+`TAB_NAME` keys on the tab label alone, so two providers that each publish a browser named "CRM"
+share one signed-in profile.
 
 `browserProfileKey` fails closed: given a reusing browser with no scheme it returns `undefined`
-and the browser is isolated. The safe reading of an invalid declaration is "do not share", never
-"share with everyone named the same".
+and the browser is isolated.
 
 ##### Permitted URL schemes
 
@@ -701,12 +649,9 @@ scheme that omits `TAB_NAME`, such as `PROVIDER_NAME__TASK_TYPE_NAME`, deliberat
 named browser of that task type in one signed-in profile without merging them into one page.
 
 `browserProfileKey()` derives the key. Every part is escaped before the `.` separator is applied,
-because `encodeURIComponent` leaves `.` untouched and a raw join would let one value forge
-another key: provider `Acme.Voice` with task type `Support` would otherwise produce the same key
-as provider `Acme` with task type `Voice.Support`, silently placing two providers in one cookie
-jar. Hosts that must flatten the key further — for a native window label or a partition name with
-a restricted charset — must keep the mapping injective, for example by appending a fingerprint of
-the exact key, since lowercasing or replacing punctuation reintroduces exactly this collision.
+`.` included, so no value can forge another key. Hosts that must flatten the key further — for a
+native window label or a partition name with a restricted charset — must keep the mapping
+injective, for example by appending a fingerprint of the exact key.
 
 ```ts
 browsers: [
@@ -736,28 +681,21 @@ The supported `BrowserIsolationScheme` values, declared under **Shapes** in `gui
 the browser tab label. Serialized values are stable protocol values and must not be renamed or
 reused.
 
-**`PROVIDER_NAME` is `manifest.id`, never `manifest.displayName`.** Only the id is required unique
-across an installation; two providers may legitimately share a display label, and keying a cookie
-jar on one would put them in the same signed-in profile. The id is also stable across launches,
-where a display name may be re-worded — and a changed key silently signs the agent out of every
-browser that used it.
+**`PROVIDER_NAME` is `manifest.id`, never `manifest.displayName`.** Only the id is unique across
+an installation and stable across launches.
 
 ### Task capabilities
 
 Task capabilities belong to each `Task`. If `hold` is omitted on one task, Omni
 must not show or issue hold for that task even if another task from the same provider supports it.
 
-**A capability is a property of the task, and of nothing the task names.** A provider derives it
-from no other source -- not the queue the task came from, not the session, not its own configuration
--- because each of those answers a question about this task from somewhere that does not know
-about this task, and a client with two sources and a rule for choosing between them is the shape
-that produces two consumers disagreeing about one fact. The task is the one source, and the
-provider puts on the task what the platform permits for it -- and says, in `capabilitySource`, who
-chose those terms. `queue` says somebody configured them. `nobody` says nothing handed the work
-over: an agent's own outbound call has no queue behind it, and the provider states what it permits
-for such a call. Neither changes where an agent application reads the capabilities from, which is the task; the
-source is one more published fact about them, and the one that lets an agent application tell a fact from a fault
-(see below).
+**A capability is a property of the task, and of nothing the task names.** An agent application
+reads capabilities from the task alone -- not the queue the task came from, not the session, not
+the provider's configuration. The provider puts on the task what the platform permits for it, and
+says in `capabilitySource` who chose those terms. `queue` says somebody configured them. `nobody`
+says nothing handed the work over: an agent's own outbound call has no queue behind it, and the
+provider states what it permits for such a call. The source lets an agent application tell a fact
+from a fault (see below).
 
 **Completing the task is not a capability, and no capability set withholds it.** `complete` is
 governed by `completionMode` alone: under `agent-command` it is always available, whatever the set
@@ -767,88 +705,62 @@ capability set governs what the agent may do *with* the task; completing it is n
 list.
 
 **A permission that changes while the task is open is republished on the task at the moment it
-changes.** An agent on a billing dispute may refund up to their own limit and no further. The
-customer wants more, the agent asks for a lead, and the moment the lead joins the call the task is
-republished with the Refund control the agent could not have a minute ago; when the lead leaves, it
-is republished without it. Nothing about the agent changed -- who is on the call did -- and the
-task said so both times, at the moment it became true. A call moves queues the same way: a caller
-identified as a priority customer is transferred to the priority queue, and the task arrives under
-that queue's terms -- a longer wrap allowance, a discount control the general queue never offered --
-restated on the task at the hand-over, not inferred from the queue it left. A capability stated
-once at offer or answer and never corrected is a fact with a shelf life and no expiry, and an agent application
-draws a control the provider will now refuse -- or withholds one the agent now has. So the provider republishes
-the task, with its capabilities as they now stand, and an agent application treats the last statement as current
-rather than re-deriving anything. This is the same shape as a room left full after the call ends
--- a field describing the present, carried past the moment it stopped being true -- carried past
-this time not by a spread but by nobody sending the correction. A provider whose platform can
-change a permission mid-task and does not republish is in breach, however conformant its offer was.
-A capability set can shrink as well as grow, and an agent application that has only ever seen it grow meets a
-control that was there a moment ago and is gone; a command that arrives after its capability was
-withdrawn is refused with a reason, never acted on. The asymmetry decides which direction a
-provider gets right first: a control gained late is a nicety, a control withdrawn and not
-republished is a button that fails when pressed. `assertTaskCapabilityWithdrawal` is the test for that
-direction: the task as offered and as republished, and one command that was issuable under the
-first and is refused under the last for want of the capability withdrawn -- and nothing else.
+changes.** A lead joining a call may add a control, and the lead leaving removes it. A transfer to
+another queue brings that queue's terms, restated on the task at the hand-over, not inferred from
+the queue it left. The provider republishes the task with its capabilities as they now stand, and
+an agent application treats the last statement as current rather than re-deriving anything. A
+provider whose platform can change a permission mid-task and does not republish is in breach.
+A capability set can shrink as well as grow. A command that arrives after its capability was
+withdrawn is refused with a reason, never acted on. `assertTaskCapabilityWithdrawal` is the test
+for that direction: the task as offered and as republished, and one command that was issuable
+under the first and is refused under the last for want of the capability withdrawn -- and nothing
+else.
 
 **An empty capability set is a statement, not a shrug.** `capabilities: {}` under `queue` or
 `nobody` says the platform permits nothing capability-gated on this task, and an agent application draws
 nothing beyond what the phase and `completionMode` require. A provider that has not yet learned
-what the platform permits -- a queue's configuration that has not reached it -- knows nothing of
-the kind, and must not publish the task as if it did, neither as `{}` nor as every control it has.
-It publishes the task under `capabilitySource: "not-yet-read"`, with the capabilities it will
-honour until it knows, and an agent application shows that where the agent works, beside the controls it draws
-from them: "no queue governs this call" is a fact, "the configuration has not arrived" is a fault,
-and the set alone cannot tell them apart, so the provider says which. What a provider honours
-under not-yet-read terms is its own call -- a floor that would rather an agent briefly hold a
-control the platform might not have granted than lose hold or hang-up mid-call over a slow
-configuration read publishes those -- and the protocol chooses no default set for it. The fault is
-also reported as a `diagnostic` naming the task, one per occurrence, so an operator counts it. When
-the terms arrive, the task is republished under `queue` with the set as it now stands: the same
-republish as any other permission that changed while the task was open. The move goes one way.
-Terms once read stay read: a re-read that fails mid-task is not a new fact about the task, so the
-last statement stands and the failure is a `diagnostic`, and a task that was published under
-`queue` or `nobody` never returns to `not-yet-read`, on an update (`stream.taskUpdated.capabilitySource`)
-or on a resync snapshot (`stream.snapshot.capabilitySource`); a record once read never loses an
-entry the same two ways (`stream.taskUpdated.history`, `stream.snapshot.history`);
-a snapshot carrying a task still at work does not forget the audio the stream held up, since audio
-ends on `task-audio-ended` and the call moves on (`stream.snapshot.audio`); a voice task ends after
-its audio ends, never around it, whatever the outcome (`stream.taskEnded.audioOpen`); and a task does not go
-backwards, on an update or on a resync (`stream.taskUpdated.phase`, `stream.snapshot.phase`): the
-stream sees publications, not
-transitions, and a task may pass through a phase between two, so `pending` to `in-progress` stands
-with `confirmed` between them, and what is refused is a phase unreachable from the last one read by
-the transition table -- back to `pending`, back to `confirmed` or `preview` once work began, out of
-`completing` except by the party being dialled again, a connect-back or a platform's callback,
-which the update itself shows: the party ringing, or joined by a dial whose answered outcome the
-stream saw in this life. A completing task republished as `in-progress` from a stale copy carries
-no such stage, and that is the ending the agent never saw. Audio arrives only on a task at work: `task-audio-started` on a `completing` task
-is refused as it is on a pending one (`stream.taskAudioStarted.beforeWork`), since a connect-back
-returns the task to `in-progress` before any audio. And a task completes after its audio ends,
-never around it: an update moving a task to `completing` while the stream holds its audio as
-started is refused (`stream.taskUpdated.audioOpen`), whoever caused the ending, and a task stating
-`completing` with `audio: "started"` contradicts itself on any snapshot or update
-(`task.audio.completing`). The consequence the rule exists for is concrete: the customer's audio
-keeps playing through the agent's wrap-up.
+what the platform permits -- a queue's configuration that has not reached it -- must not publish
+the task as if it did, neither as `{}` nor as every control it has. It publishes the task under
+`capabilitySource: "not-yet-read"`, with the capabilities it will honour until it knows. What a
+provider honours under not-yet-read terms is its own call, and the protocol chooses no default set
+for it. The fault is also reported as a `diagnostic` naming the task, one per occurrence. When
+the terms arrive, the task is republished under `queue` with the set as it now stands. The move
+goes one way. A re-read that fails mid-task leaves the last statement standing, and the failure
+is a `diagnostic`.
 
-What the agent is told differs by source, and only one source tells them anything. Under `queue`
-and `nobody` the agent sees controls and nothing about where they came from: both are facts,
-and an agent working a call has no use for the name of the rule behind its buttons. Under
+The stream holds a task to these rules, on an update and on a resync snapshot:
+
+- A task published under `queue` or `nobody` never returns to `not-yet-read`
+  (`stream.taskUpdated.capabilitySource`, `stream.snapshot.capabilitySource`).
+- A record once read never loses an entry (`stream.taskUpdated.history`, `stream.snapshot.history`).
+- A snapshot carrying a task still at work does not forget the audio the stream held up, since
+  audio ends on `task-audio-ended` (`stream.snapshot.audio`).
+- A voice task ends after its audio ends, never around it, whatever the outcome
+  (`stream.taskEnded.audioOpen`).
+- A task does not go backwards (`stream.taskUpdated.phase`, `stream.snapshot.phase`). The stream
+  sees publications, not transitions, so `pending` to `in-progress` stands with `confirmed` between
+  them. What is refused is a phase unreachable from the last one read by the transition table --
+  back to `pending`, back to `confirmed` or `preview` once work began, out of `completing` except
+  by the party being dialled again, a connect-back or a platform's callback. The update itself
+  shows that: the party ringing, or joined by a dial whose answered outcome the stream saw in this
+  life.
+- Audio arrives only on a task at work: `task-audio-started` on a `completing` task is refused as
+  it is on a pending one (`stream.taskAudioStarted.beforeWork`). A connect-back returns the task to
+  `in-progress` before any audio.
+- A task completes after its audio ends: an update moving a task to `completing` while the stream
+  holds its audio as started is refused (`stream.taskUpdated.audioOpen`), whoever caused the
+  ending. A task stating `completing` with `audio: "started"` contradicts itself on any snapshot or
+  update (`task.audio.completing`).
+
+Under `queue` and `nobody` the agent sees controls and nothing about where they came from. Under
 `not-yet-read` the agent is told, beside the controls, that these are what the provider will honour
-until the queue's terms arrive, and that the controls may change when they do -- a statement about
-the buttons in front of them now, not about the provider, because that is what changes when the
-republish lands. It stays for as long as the set is provisional, beside the controls it qualifies;
-a message that shows and clears has said nothing about the buttons still on the screen. The two
-words are close in English and far apart on the agent computer: `nobody` is silence, `not-yet-read` is a
-standing notice.
+until the queue's terms arrive, and that the controls may change when they do. The notice stays
+for as long as the set is provisional, beside the controls it qualifies.
 
-One consequence for whoever builds the agent application: because a conformance run fails on `not-yet-read`, a
-conformant adapter never shows an agent application `not-yet-read` under test, and a clean `testAdapter`
-result says nothing about how the agent application renders it. That rendering is tested against a fixture --
-a task published under `not-yet-read` shows the notice, the same task under `queue` shows none --
-and never against an adapter, even in principle. `testAdapter` treats a
-task published under `not-yet-read` as a violation (`capabilitySource.notYetRead`), as it treats
-a diagnostic: a conformance run against a platform that cannot say what it permits fails loudly
-rather than passing with a note.
+`testAdapter` treats a task published under `not-yet-read` as a violation
+(`capabilitySource.notYetRead`), as it treats a diagnostic. So an agent application tests its
+`not-yet-read` rendering against a fixture, never against an adapter: a task published under
+`not-yet-read` shows the notice, the same task under `queue` shows none.
 
 ```ts
 const taskCapabilities = {
@@ -903,10 +815,8 @@ the provider published none.
 
 #### Scheduling a follow-up
 
-An agent on a call promises to call back on Thursday, or in wrap writes up that the customer wants
-a callback once the refund lands. The follow-up goes on the calendar, and the platform owns the
-calendar: `schedule` asks the provider to put it there. A chat or an email agent promises a
-callback as often, so the control is on every channel.
+`schedule` asks the provider to put a follow-up on the platform's calendar. The control is on
+every channel.
 
 ```ts
 // From the call or the conversation, or from its wrap: the time, and a note where the agent wrote one.
@@ -978,9 +888,7 @@ unions are declared under **Shapes** in `guide.md`.
 
 `assignmentId` is not repeated on the command. It travels on the `TaskCommandRequest` around it.
 
-**A toggle carries the state it wants, not a flip.** Inverting whatever is found cannot converge
-with a stale view: a flip against a state the provider has already changed turns something on and
-then off again. A custom `toggle` control therefore carries its own boolean. `hold` and `resume`,
+**A toggle carries the state it wants, not a flip.** A custom `toggle` control carries its own boolean. `hold` and `resume`,
 `pause` and `resume` need no flag, being pairs rather than toggles.
 
 **`complete` sends an outcome only where one was published.** `outcome` is a
@@ -996,11 +904,10 @@ task. Nothing has happened until the provider applies them, and `failed` means n
 
 **The provider performs every action; the agent application only offers it.** A control drawn on the agent application is
 an affordance, never the enforcement: the agent application asks, and the provider does or declines. A provider
-answers `failed` for a command whose capability it did not publish, and that is the provider
-honouring its own declaration, not the agent application deciding policy -- an agent application that refuses a command on
-its own reading of a queue's flag has decided something that was never its to decide. What a
-command means on the platform is the provider's to work out: `end-call` disconnects the caller channel, and
-which legs on which bridge that touches is a fact about the switch, never a choice the agent application makes.
+answers `failed` for a command whose capability it did not publish. An agent application does not
+refuse a command on its own reading of a queue's flag. What a command means on the platform is the
+provider's to work out: `end-call` disconnects the caller channel, and which legs on which bridge
+that touches is the provider's, never the agent application's.
 The one thing the agent application performs physically is the microphone, and that is not a command at all.
 
 ### Which commands need a capability
@@ -1039,12 +946,9 @@ The commands with a phase of their own -- `answer`, `accept` and `decline` in `p
 
 `validateTaskCommand(command, task, path, { levels })` holds a command to this table at runtime, both ways: the
 capability it needs, the phase it belongs to, and the state that has to stand. The task it wants
-is the one the provider published, not an agent application's own mapping of it: an agent application that keeps only its
-mapped shape has nothing honest to pass, and then checks shape alone, which is still worth doing
--- it names a command the wire never had -- but is not the table. Keeping the published task
-beside the mapped one is what the full check costs an agent application; an adapter has it for free. The
-validator holds a command only to a task that stands: a task handed in that is not one the wire
-published is named (`command.task`) rather than checked against.
+is the one the provider published, not an agent application's own mapping of it. Without it, the
+validator checks shape alone. A task handed in that is not one the wire published is named
+(`command.task`) rather than checked against.
 
 Declining a pending offer ends it without accepting or completing it. The provider confirms the
 end with `task-ended` and a `cancelled` outcome, `by: "agent"`.
