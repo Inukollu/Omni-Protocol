@@ -21,24 +21,20 @@ never its audio** in `guide/voice.md`.
 
 ### The agent application reports, the adapter decides
 
-The adapter runs inside Omni and sees nothing of the station for itself: the devices, the
-permissions, the audio element and the network are the agent application's, and only the agent application can tell. So
-the agent application reports, and the adapter asks. **An adapter consults `ConnectContext.host` before it
+The devices, the permissions, the audio element and the network are the agent application's. The
+agent application reports, and the adapter asks. **An adapter consults `ConnectContext.host` before it
 declares the agent ready to its platform, and again whenever the report changes**, and it decides
 what any of it means and what to relay upstream — go not-ready, refuse calls, carry on because the
-platform's audio lands elsewhere. Omni facilitates and does not take responsibility: it captures
-the microphone once as the voice connection opens, so the permission prompt lands while the agent
-is signing in rather than over a contact, prompts, retries on the agent's request, tells the agent
-what failed, and reports. It never decides for the adapter what a missing microphone means.
+platform's audio lands elsewhere. Omni captures the microphone once as the voice connection opens,
+prompts, retries on the agent's request, tells the agent what failed, and reports. It never
+decides for the adapter what a missing microphone means.
 
-**The agent application also guarantees, and a promise the provider cannot see is not one it can rely on.**
-Two of this contract's obligations fall on the agent application rather than the provider — honouring a task
-browser's `urlVisibility`, and taking a `consent` offer only on the person's own press — and more
-than one agent computer speaks this contract: a browser and a native application differ in what they can
-reach, and a provider never branches on which it is talking to, only on what it has declared —
-here, and in `host.mute` (see **The station is the agent application's**). So `ConnectContext.host.guarantees` says which promises the
-connected agent application makes, declared once per connection, presence being the guarantee exactly as it is
-the permission everywhere else:
+**The agent application also guarantees.** Some obligations fall on the agent application rather
+than the provider — honouring a task browser's `urlVisibility`, and taking a `consent` offer only
+on the person's own press. A provider never branches on which kind of agent application it is
+talking to, only on what it has declared — here, and in `host.mute` (see **The station is the
+agent application's**). `ConnectContext.host.guarantees` says which promises the connected agent
+application makes, declared once per connection. Presence is the guarantee:
 
 | Guarantee | Contract |
 | --- | --- |
@@ -51,16 +47,16 @@ refuses a false one, as it refuses a name this contract does not list.
 
 | Field | Contract |
 | --- | --- |
-| `online` | Whether the agent application has a network interface up. Not a claim that anything is reachable — the adapter knows whether it can reach its own platform far better than the agent application does — so `false` is a reason not to go ready and `true` is not a reason to. |
+| `online` | Whether the agent application has a network interface up. Not a claim that anything is reachable: `false` is a reason not to go ready and `true` is not a reason to. |
 | `audio` | Present on a voice connection, absent where there is no audio. |
-| `audio.input` | `available` with `localAudio` — the microphone as captured, the same stream `openAudio` receives — and `flowing`, false while no audio moves through it, when `mutedBy` says who stopped it: `host`, the agent application's own Mute on an agent application that mutes the station, or `station`, a slider on the headset or the operating system, which the agent application observed and did not do. An adapter treats `host` as the agent's act on a call and `station` as a condition of the station. `unavailable` with `reason`, since each wants a different fix from the agent: `no-device`; `denied`; `not-asked`, which an agent application that asks at connect never publishes; `in-use`, a device present and permitted that another application holds — on an agent desktop the commonest of all; `lost`, a capture that ended. An agent application decides the reason from the devices before the error name: a browser can report a permission error on a machine with no microphone at all, and "grant permission" is the wrong instruction for an agent who needs to plug one in. `failure` carries the words Omni showed them. |
-| `audio.output` | `available`, with `flowing` where the agent application can know whether audio reaches the speaker — a browser mostly cannot, and omits it; a native agent application reads the endpoint — false while it is silenced, when `mutedBy` says who did it, as on input. Or `unavailable` with `reason` — `no-device`, or `lost` for one removed — and `failure`: an agent who cannot hear is as unable to take a call as one who cannot speak. |
+| `audio.input` | `available` with `localAudio` — the microphone as captured, the same stream `openAudio` receives — and `flowing`, false while no audio moves through it, when `mutedBy` says who stopped it: `host`, the agent application's own Mute on an agent application that mutes the station, or `station`, a slider on the headset or the operating system, which the agent application observed and did not do. An adapter treats `host` as the agent's act on a call and `station` as a condition of the station. `unavailable` with `reason`, since each wants a different fix from the agent: `no-device`; `denied`; `not-asked`, which an agent application that asks at connect never publishes; `in-use`, a device present and permitted that another application holds; `lost`, a capture that ended. An agent application decides the reason from the devices before the error name: a permission error on a machine with no microphone is `no-device`. `failure` carries the words Omni showed them. |
+| `audio.output` | `available`, with `flowing` where the agent application can know whether audio reaches the speaker — a browser mostly cannot, and omits it; a native agent application reads the endpoint — false while it is silenced, when `mutedBy` says who did it, as on input. Or `unavailable` with `reason` — `no-device`, or `lost` for one removed — and `failure`. |
 
 Omni republishes the report whenever it changes — a permission granted late, a headset unplugged,
 a network gone — and it publishes a state, not a flicker: a change that resolves within moments is
 not reported, so an adapter may act on what it reads without debouncing it again. Nothing in the
-report is a task fact or a capacity fact; it is what the station can do, and the adapter's platform
-is the one that knows whether an agent without a microphone, or without a speaker, can work.
+report is a task fact or a capacity fact; it is what the station can do. Whether an agent without
+a microphone, or without a speaker, can work is the adapter's decision.
 
 The agent application's own obligations here — asking at connect, never publishing `not-asked` when it does,
 publishing a state and not a flicker — are Omni's tests' to hold. `testAdapter` holds the
@@ -68,20 +64,15 @@ other side: it validates the shape of whatever agent application a test hands th
 a softphone session and none elsewhere -- not on a hardphone, not off voice
 (`context.host.audio.required` / `.unexpected`), holds `host.mute` to the same line (`host.mute.required`
 / `.unexpected`, `host.mute` for a third word) -- and refuses a voice adapter that never asked the
-agent application anything (`connection.host.consulted`), and one that subscribed to nothing will never hear of a
-change (`connection.host.subscribed`): the obligation has two halves, and each is held.
+agent application anything (`connection.host.consulted`), and one that subscribed to nothing
+(`connection.host.subscribed`).
 
 ### Capacity around setup
 
-Connecting is not the same as being able to take a call. A provider that treats a live connection
-as reachability opens a window where it believes the agent is available and the agent is not yet
-set up — the adapter's own registration incomplete, its credentials not yet renewed.
-
-Nothing closes that window, because nothing opens it: **Omni states no capacity until the
+Connecting is not the same as being able to take a call. **Omni states no capacity until the
 connection is established**, and **Work is pulled, never pushed** makes an assignment with none
-stated a violation. Capacity does not wait on the microphone: whether an agent without agent application audio
-can take calls is the platform's question, answered by the adapter from the agent application's report, not by
-Omni withholding capacity for every platform alike.
+stated a violation. Capacity does not wait on the microphone: whether an agent without agent
+application audio can take calls is answered by the adapter from the agent application's report.
 
 Capacity follows once the connection is established, when the agent application's local policy
 says -- at once, or when the agent presses Ready -- as **The agent becomes ready** in
@@ -100,9 +91,7 @@ says -- at once, or when the agent presses Ready -- as **The agent becomes ready
 **A break is not a capacity of zero, and neither is the reverse.** Capacity says how much of this
 agent this provider may carry; a break says they are not working at all. A provider told
 `count: 0` shows an agent whose capacity is elsewhere, `elsewhere`; a provider told a break shows
-`on-break`. Collapsing the two would leave a provider unable to tell an agent working on another
-provider from an agent who has gone to lunch, and only one of those needs a reason, a decision and
-a return.
+`on-break`.
 
 ### How the agent hears the call
 
@@ -128,20 +117,17 @@ hardphone the agent application reports no audio, opens nothing, and `task-audio
 moment the call is live so the agent computer shows it, with the sound on the handset. A platform that lists
 `hardphone` alone never implements `openAudio`; one that lists `softphone` always does.
 
-**The mode comes from the agent application; the status comes from the provider.** The agent application knows which kind
-of station the agent signed in at, because the person chose it, and nothing else can know that.
-The provider knows whether that station can carry a call right now -- whether a handset is
-registered -- which an agent application in a browser cannot see. So the agent application's `phone` selects the branch, and
-the provider's own knowledge of the device decides readiness within it. A provider never overrides
-the agent application's declaration from its device record: treating a hardphone session as a softphone because
-the handset is momentarily unregistered, and demanding a microphone of it, is the reading this
-sentence exists to refuse. What the provider does when the handset is not registered is what it
-does for any station that cannot take a call -- hold the agent not-ready and say why.
+**The mode comes from the agent application; the status comes from the provider.** The agent
+application's `phone` selects the branch: the person chose the station. The provider's own
+knowledge of the device -- whether a handset is registered -- decides readiness within it. A
+provider never overrides the agent application's declaration from its device record: a hardphone
+session whose handset is momentarily unregistered is still a hardphone session, and no microphone
+is demanded of it. When the handset is not registered, the provider does what it does for any
+station that cannot take a call -- hold the agent not-ready and say why.
 
-**On a hardphone session the agent application never calls `openAudio`.** There is no stream to hand over and
-no audio to attach; an agent application that calls it anyway is in error, and an adapter that receives the call
-answers `unavailable` with a non-retryable failure, since waiting changes nothing about a station
-that is a telephone. The harness requires no `openAudio` of such an adapter and never calls it.
+**On a hardphone session the agent application never calls `openAudio`.** An agent application
+that calls it anyway is in error, and an adapter that receives the call answers `unavailable` with
+a non-retryable failure. The harness requires no `openAudio` of such an adapter and never calls it.
 
 **Which handset a hardphone session rings is the platform's configuration for that agent**, and
 this wire never asks the agent for it: an agent application declares `phone` and nothing more. What a platform
@@ -149,14 +135,11 @@ asks on surfaces of its own is its own decision.
 
 **A declared phone the platform does not permit for this agent is a session that cannot be
 established.** The manifest says what the platform can do; the agent's record, kept by an
-administrator, says what this agent is configured for, and the two can disagree with the agent application's
-declaration -- a softphone declared for an agent whose record says hardphone. Honouring that
-declaration on a switch that allows one registration per endpoint would evict the handset: the
-agent's phone stops ringing and their calls land in a tab, and nobody is told. So the provider
-refuses the session at authentication, with `omni.phone-not-permitted` and a message the agent application shows
--- "this agent is configured for a hardphone" -- and refusing is correct, not an override of the
-agent application. It is a refusal, never a negotiation afterwards and never a quiet substitution, and it is
-never retryable: trying again does not reconfigure the agent, and an agent application validating the answer
+administrator, says what this agent is configured for -- a softphone declared for an agent whose
+record says hardphone is such a case. The provider refuses the session at authentication, with
+`omni.phone-not-permitted` and a message the agent application shows -- "this agent is configured
+for a hardphone". It is a refusal, never a negotiation afterwards and never a quiet substitution,
+and it is never retryable: an agent application validating the answer
 (`validateAuthenticationResult`) refuses a phone refusal marked otherwise
 (`authentication.failure.phone.retryable`). And **a
 provider never makes a declared phone true by changing the platform's configuration**: the record
@@ -228,13 +211,12 @@ application the agent application is; a provider reads only what the agent appli
 `audio.output.flowing: false` carry `mutedBy`: `host` when the agent application's own Mute did it -- which is
 only ever true of an agent application whose mute is `station`, since a stream mute leaves the microphone
 flowing -- and `station` when a slider on the headset or the operating system did, which the agent application
-observed and did not do. Without the word, a station-muting agent application's own Mute would read as a fault
-and an adapter would take the agent out of ready in the middle of a call. A browser reads a station
+observed and did not do. A browser reads a station
 mute through the capture track's muted state, read-only, and cannot lift it; a native agent application reads
 the endpoint and can clear an operating-system mute. A hardware slider is nobody's to clear.
 
 **The record carries the same word.** A `muted` interaction leg is a period the agent could not be
-heard, and the record exists so that period is not a hole. **The Mute waits for resume.** On a
+heard. **The Mute waits for resume.** On a
 softphone the agent application's own Mute is unavailable while the task is `paused`, as it
 promised at sign-in (`muteUnavailableOnHold`): mute then hold is ordinary, and the muted leg runs on
 across the held one; hold then mute is not, and a `muted` leg with `mutedBy: "host"` beginning on a
@@ -249,9 +231,7 @@ through `recordStep` -- its own Mute, and a station mute it observed during a ca
 the provider knows who that is: it attributes the leg to the session's agent in `by`, a fact it
 holds and not an inference, for a station mute as much as for the agent application's own. An unattributed
 `muted` entry is refused (`task.history.muted.by`); a shared handset's unattributed hold
-is a different claim, and stands. A lead reading the record then sees "the agent muted for
-forty seconds" and "the agent's headset was muted for forty seconds" as the different things they
-are. See **The agent application records what it performs** in `guide/agent.md`.
+is a different claim, and stands. See **The agent application records what it performs** in `guide/agent.md`.
 
 **Mute has a lifecycle, and none of it is inferred.** A call that starts while the station is
 already muted begins a `muted` leg the moment its audio starts, `mutedBy: "station"`. Audio that
@@ -266,7 +246,7 @@ as by a click. What a call-control headset sends, and what becomes of it:
 | Input | Where it comes from | What the agent application does | What crosses to the provider |
 | --- | --- | --- | --- |
 | Mute button | The headset, on the HID Telephony usage page: a Phone Mute report on the press, a Mute LED the agent application writes back | A press of the agent application's Mute, performed the agent application's way; the LED follows the agent application's state, so button, light and control are one state with one owner | The `muted` leg, `mutedBy: "host"` |
-| Hook switch | The headset, HID Telephony | A press of the agent application's Answer or End call, only where the task is in a phase that has one; the off-hook and ring lights follow the task | The existing `answer` and `end-call` commands |
+| Hook switch | The headset, HID Telephony | A press of the agent application's Answer or End call, only where the task is in a phase that has one; the off-hook and ring lights follow the task | The `answer` and `end-call` commands |
 | Flash, redial, speed dial | Older headsets and hardphone style devices | Flash is Hold and Resume where the task offers `hold`; redial and speed dial map to nothing on an agent computer that never redials, and are ignored | Nothing new |
 | Volume up and down | The headset's own amplifier, or the operating system through the consumer-control keys | Nothing: the device and the system handle it | Nothing, except that a speaker at nought is `audio.output.flowing: false` where the agent application can know it |
 | Microphone gain and level | The operating system, the headset's own boost | A level meter, so the agent can see they are heard | Nothing: a level is a flicker, not a state |
@@ -278,8 +258,7 @@ what to do, with a button that clears a system mute only on an agent application
 Mute control does not pretend: while the station is muted it shows the agent cannot be heard and
 that pressing it will not change that, and a press still toggles the agent application's own mute, so the two
 states stay separate and the agent is not unmuted by surprise when the slider moves back. Before a
-call, the same line in the ready state, so an agent does not learn of it from a silent customer;
-whether work is held back is the adapter's decision from the report, as it is for every station
+call, the same line shows in the ready state; whether work is held back is the adapter's decision from the report, as it is for every station
 fact. Where a provider's own platform holds a mute of its own -- a bridge that silences a leg --
 that is a fact about the switch, reported as the provider sees fit, and never the agent application's Mute.
 
@@ -340,8 +319,7 @@ registered but not which calls are on it: an internal call, a lead's listening l
 provider still declares `phoneStatus` and publishes the status, and leaves `channels` out. Omitted
 and empty are different claims: `[]` says the phone is idle, and no `channels` says nothing about
 its calls, so none of the channel checks apply. Present, the list is every call on the device.
-Leaving the status out instead would hide a phone that cannot take a call, which is the one thing
-the agent and the lead most need to see.
+The status is never left out.
 
 **The mute is the phone's, and it silences whatever is active.** It is one flag on the phone, not
 a property of a channel: whichever channel is active is silent while it is set, and the held

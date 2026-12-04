@@ -39,7 +39,6 @@ describe("recordings as published", () => {
     expect(validateRecordings([recording("recording", "party"), recording("starting", "agent", "capture-2")])).toEqual([]);
     expect(validateRecordings([recording("paused"), recording("not-recording", "party", "capture-0")])).toEqual([]);
     expect(validateRecordings([recording("unknown")])).toEqual([]);
-    // A mark that is not lit says why; a lit one has nothing to explain.
     expect(rules(validateRecordings([{ id: "c", follows: "party", status: "paused" }]))).toEqual(["recording.reason"]);
     expect(rules(validateRecordings([{ id: "c", follows: "party", status: "unknown", reason: "requested" }]))).toEqual(["recording.reason"]);
     expect(rules(validateRecordings([{ id: "c", follows: "party", status: "recording", reason: "requested" }]))).toEqual(["recording.reason.unexpected"]);
@@ -51,14 +50,13 @@ describe("recordings as published", () => {
   });
   it("allows one recording capturing on each side, and finished ones beside it", () => {
     expect(rules(validateRecordings([recording("recording"), recording("paused", "party", "capture-2")]))).toEqual(["recording.follows.live"]);
-    // An unknown one may still be capturing, so it holds its side too.
+    // An unknown one may still be capturing.
     expect(rules(validateRecordings([recording("unknown"), recording("starting", "party", "capture-2")]))).toEqual(["recording.follows.live"]);
     expect(validateRecordings([recording("not-recording"), recording("recording", "party", "capture-2")])).toEqual([]);
     expect(rules(validateRecordings([recording("recording"), recording("not-recording")]))).toEqual(["recording.id.unique"]);
   });
-  it("sits on a voice task as recordings, and refuses the former recording state", () => {
+  it("sits on a voice task as recordings, and on no other channel", () => {
     expect(validateTask(task(), { levels: LEVELS, channel: "voice" })).toEqual([]);
-    expect(rules(validateTask({ ...task(), recordings: undefined, recording: { provider: { status: "unknown" } } }, { levels: LEVELS, channel: "voice" }))).toContain("recording.task.renamed");
     expect(rules(validateTask({ ...task(), channel: "chat" }, { levels: LEVELS, channel: "chat" }))).toContain("recording.task.channel");
   });
 });
@@ -82,8 +80,6 @@ describe("independent recording controls", () => {
   it("names the recording by its id, and refuses one the task does not carry", () => {
     expect(rules(check("stop", "recording", "provider", { recordingId: "replacement" }))).toContain("recording.command.recordingId");
     expect(rules(check("stop", "recording", "provider", { recordingId: undefined }))).toContain("recording.command.identity");
-    // The former evidence identity is not part of a command.
-    expect(rules(check("stop", "recording", "provider", { observationId: "obs" }))).toContain("recording.field");
   });
   it("allows a task already recording without controls, even on arrival", () => {
     const current = { ...task(), phase: "pending", audio: undefined, capabilities: {} };
@@ -98,11 +94,10 @@ describe("independent recording controls", () => {
     expect(rules(validateTaskCommand(command("resume"), { ...task(paused), audio: undefined } as Task<"voice">, "command", { levels: LEVELS }))).toContain("recording.request.phase");
     expect(validateTaskCommand(command("resume"), task(paused), "command", { levels: LEVELS })).toEqual([]);
   });
-  it("routes provider commands only through execute and rejects legacy commands", () => {
+  it("routes provider commands only through execute", () => {
     expect(validateTaskCommand(command("pause"), task(), "command", { levels: LEVELS })).toEqual([]);
     expect(rules(validateTaskCommand(command("pause", "host"), task(), "command", { levels: LEVELS }))).toContain("recording.command.source");
     expect(validateTaskCommand({ type: "recording", action: "start" })).not.toEqual([]);
-    expect(validateRecordingPolicy(true)).not.toEqual([]);
   });
   it("keeps owners independent: the host's recordings are on its report, never on the provider's task", () => {
     expect(check("pause", "recording", "host", {}, {}, task([]))).toEqual([]);
@@ -120,15 +115,11 @@ describe("independent recording controls", () => {
     expect(check("stop", "recording", "host", {}, { host: undefined })).not.toEqual([]);
     expect(rules(check("stop", "recording", "provider", {}, {}, { ...task(), assignmentId: "next" }))).toContain("recording.request.scope");
   });
-  it("offers cancel as a discard-only action and refuses legacy effect fields", () => {
+  it("offers cancel as a permission flag", () => {
     expect(check("cancel", "recording")).toEqual([]);
     expect(check("cancel", "recording", "host")).toEqual([]);
-    for (const cancelEffect of ["retain", "discard", undefined]) {
-      expect(check("cancel", "recording", "provider", { cancelEffect })).not.toEqual([]);
-    }
     expect(validateRecordingPolicy({ provider: { cancel: true } })).toEqual([]);
     expect(validateRecordingPolicy({ provider: { cancel: false } })).not.toEqual([]);
-    expect(validateHostRecording({ ...host, cancelEffects: ["discard"] }, true)).not.toEqual([]);
     expect(validateRecordingPolicy({ host: { start: true } })).not.toEqual([]);
   });
   it("permits terminal actions during wrap-up but cannot resume or start ended audio", () => {
@@ -179,7 +170,6 @@ describe("recording outcomes", () => {
     }
     expect(validateRecordingOutcome(command("start"), [], [recording("recording", "party", "capture-9")], applied)).toEqual([]);
     expect(validateRecordingOutcome(command("start"), [recording("not-recording")], [recording("not-recording"), recording("recording", "party", "capture-9")], applied)).toEqual([]);
-    // A start still settling is not yet applied; a pause that moved another recording is not this one.
     expect(validateRecordingOutcome(command("start"), [], [recording("starting", "party", "capture-9")], applied)).not.toEqual([]);
     expect(validateRecordingOutcome(command("pause"), [recording()], [recording("paused", "party", "other")], applied)).not.toEqual([]);
     expect(validateRecordingOutcome(command("pause"), [recording()], [recording()], applied)).not.toEqual([]);
@@ -220,12 +210,6 @@ describe("recording validation context and direct permission checks", () => {
     expect(check("pause", "recording", "provider", {}, { taskContext: { dialOutcomesDeclared: true } }, current)).toEqual([]);
   });
 });
-
-// @ts-expect-error Cancel is a permission flag, not a configurable retain/discard policy.
-const legacyCancelPolicy: import("../src/index.js").RecordingActions = { cancel: { effect: "retain" } };
-// @ts-expect-error Cancel has a fixed discard meaning and carries no effect override.
-const legacyCancelCommand: RecordingCommand = { type: "recording", source: "provider", action: "cancel", recordingId: "r", cancelEffect: "retain" };
-void [legacyCancelPolicy, legacyCancelCommand];
 
 it("keeps recording capability withdrawal conformance scoped to the provider's levels", () => {
   const first = task();

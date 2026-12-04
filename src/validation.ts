@@ -576,17 +576,9 @@ export function validateManifest(manifest: unknown, path = "manifest"): Protocol
   validateDialOutcomes(manifest, `${path}.dialOutcomes`, into);
   validatePhones(manifest, `${path}.phones`, into);
 
-  for (const former of ["phaseLabels", "historyStepLabels", "taskTypePresentation"]) {
-    into.require(!Object.hasOwn(manifest, former), "manifest.labels.moved", `${path}.${former}`,
-      "labels are the signed-in customer's own words and travel as Snapshot.labels and labels-updated; the manifest carries none");
-  }
-
   if (manifest.runningStepReports !== undefined) {
     into.require(manifest.runningStepReports === true, "manifest.runningStepReports", `${path}.runningStepReports`,
       "runningStepReports is declared by presence, as true; a provider that takes begin and end only omits it");
-  }
-  for (const former of ["disposalSettleMs", "completionSettleMs"]) {
-    into.require(!Object.hasOwn(manifest, former), "manifest.settleMs.renamed", `${path}.${former}`, "use settleMs; the former field is not accepted");
   }
   into.require(typeof manifest.settleMs === "number" && Number.isInteger(manifest.settleMs) && manifest.settleMs > 0,
     "manifest.settleMs", `${path}.settleMs`,
@@ -1023,8 +1015,6 @@ function validateHistory(value: unknown, path: string, into: Collector, task: { 
     into.add("task.history.shape", path, "history must be an object with its steps when present");
     return;
   }
-  into.require(!Object.hasOwn(value, "handleSeconds"), "task.history.interactionSeconds.renamed", `${path}.handleSeconds`,
-    "use interactionSeconds; the former field is not accepted");
   for (const field of ["interactionSeconds", "holdSeconds", "queueSeconds"] as const) {
     if (value[field] !== undefined) {
       into.require(isDurationSeconds(value[field]), `task.history.${field}`, `${path}.${field}`,
@@ -1247,18 +1237,6 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
     into.add("task.shape", path, "a task must be an object");
     return;
   }
-  for (const retired of ["assisting", "listening", "monitoring"] as const) {
-    into.require(!Object.hasOwn(task, retired), "task.leadState.retired", `${path}.${retired}`,
-      "a task carries no lead state; a call a lead took over says takenOver, and the lead's view is the team member list");
-  }
-  for (const former of ["handlingHistory", "interactionHistory"] as const) {
-    into.require(!Object.hasOwn(task, former), "task.history.renamed", `${path}.${former}`,
-      "use history; the former field is not accepted");
-  }
-  for (const former of ["id", "allocationId"] as const) {
-    into.require(!Object.hasOwn(task, former), "task.assignmentId.renamed", `${path}.${former}`,
-      "use assignmentId; a task is named by its assignment alone, and the former field is not accepted");
-  }
   into.require(isAssignmentId(task.assignmentId), "task.assignmentId", `${path}.assignmentId`,
     "a task names the assignment it is the record of: the provider's name for it, unique within the provider and never reused");
   into.filled(task.title, "task.title", `${path}.title`, "a task needs a title");
@@ -1370,8 +1348,6 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
     validateNothingLeaksInto(task, context.locked, path, into);
   }
 
-  into.require(task.recording === undefined, "recording.task.renamed", `${path}.recording`,
-    "a task carries the provider's recordings as recordings, a list with the side each follows; the former recording state is not accepted");
   if (task.recordings !== undefined) {
     into.require(context.channel === "voice", "recording.task.channel", `${path}.recordings`, "recording is voice-only");
     into.violations.push(...validateRecordings(task.recordings, `${path}.recordings`));
@@ -1741,17 +1717,9 @@ function validateBreakState(value: unknown, path: string, into: Collector): void
     into.add("break.shape", path, "break state must be an object");
     return;
   }
-  for (const retired of ["imposed", "forced"]) into.require(!Object.hasOwn(value, retired), "break.forced.retired", `${path}.${retired}`,
-    "forced breaks are retired: a lead prompts the agent to take a break (pendingPrompt), or bans them on this provider (Snapshot.ban)");
-  into.require(!Object.hasOwn(value, "approval"), "break.status.renamed", `${path}.approval`,
-    "BreakState.approval was renamed to status; use only status");
   into.oneOf(value.status, BREAK_APPROVALS, "break.status", `${path}.status`);
-  into.require(!Object.hasOwn(value, "mayAsk"), "break.canRequestBreak.renamed", `${path}.mayAsk`,
-    "mayAsk was renamed to canRequestBreak; use only canRequestBreak");
   into.require(typeof value.canRequestBreak === "boolean", "break.canRequestBreak", `${path}.canRequestBreak`, "canRequestBreak says whether the agent may ask for a break: a boolean");
 
-  into.require(!Object.hasOwn(value, "refusedReason"), "break.requestUnavailableReason.renamed", `${path}.refusedReason`,
-    "refusedReason was renamed to requestUnavailableReason; use only requestUnavailableReason");
   for (const field of ["requestUnavailableReason", "decisionReason"] as const) {
     if (value[field] !== undefined) {
       into.filled(value[field], `break.${field}`, `${path}.${field}`, `${field} must not be empty when present`);
@@ -1760,10 +1728,6 @@ function validateBreakState(value: unknown, path: string, into: Collector): void
   if (value.requestUnavailableReason !== undefined) {
     into.require(value.canRequestBreak !== true, "break.requestUnavailableReason.canRequestBreak", `${path}.requestUnavailableReason`,
       "requestUnavailableReason is shown when canRequestBreak is false; omit it while the agent may ask");
-  }
-  for (const old of ["retryAfterMs", "retryRequestAfterMs"]) {
-    into.require(!Object.hasOwn(value, old), "break.retryRequestInSeconds.renamed", `${path}.${old}`,
-      `${old} is now retryRequestInSeconds on BreakState: whole seconds, as every countdown on this wire`);
   }
   if (value.retryRequestInSeconds !== undefined) {
     into.require(isDurationSeconds(value.retryRequestInSeconds), "break.retryRequestInSeconds", `${path}.retryRequestInSeconds`,
@@ -2276,8 +2240,6 @@ export function validateEventEnvelope(envelope: unknown, manifest: unknown, path
   const at = `${path}.event`;
   // A snapshot event is read by validateSnapshot, which asks the clock question of it there.
   if (event.type !== "snapshot") requireClockInto(event, manifest, at, into);
-  into.require(!Object.hasOwn(event, "tpromptId"), "event.assignmentId.renamed", `${at}.tpromptId`,
-    "an event names a task by its assignment alone; the former field is not accepted");
 
   switch (event.type) {
     case "snapshot":
@@ -2776,7 +2738,6 @@ export function validateHistoryReport(report: unknown, path = "historyReport", m
     into.add("historyReport.shape", path, "a history report must be an object");
     return into.violations;
   }
-  into.require(!Object.hasOwn(report, "tpromptId"), "historyReport.assignmentId.renamed", `${path}.tpromptId`, "a report names the assignment alone; the former field is not accepted");
   into.require(isAssignmentId(report.assignmentId), "historyReport.assignmentId", `${path}.assignmentId`, "a report names the task's assignment, so a late one never lands on the next life of the id");
   into.oneOf(report.step, HISTORY_STEPS, "historyReport.step", `${path}.step`);
   into.timestamp(report.at, "historyReport.at", `${path}.at`);
@@ -2895,7 +2856,6 @@ export function validateTaskCommandRequest(request: unknown, task: unknown, path
     into.add("command.request.shape", path, "a request and the current published task are required");
     return into.violations;
   }
-  into.require(!Object.hasOwn(request, "tpromptId"), "command.request.assignmentId.renamed", `${path}.tpromptId`, "a command names the assignment alone; the former field is not accepted");
   into.filled(request.assignmentId, "command.request.assignmentId", `${path}.assignmentId`, "name the assignment");
   into.require(request.assignmentId === task.assignmentId, "command.request.assignmentId.mismatch", `${path}.assignmentId`, "the command must target this exact assignment");
   for (const key of Object.keys(request)) into.require(["assignmentId", "command"].includes(key),
@@ -3616,7 +3576,7 @@ export function validateRecordings(value: unknown, path = "recordings"): Protoco
 }
 export function validateRecordingPolicy(value: unknown, path = "capabilities.recording"): ProtocolViolation[] {
   const { violations, check, keys } = collector();
-  if (!object(value)) { check(false, "policy.shape", path, "expected per-task provider/host action policy; true is no longer supported"); return violations; }
+  if (!object(value)) { check(false, "policy.shape", path, "expected per-task provider/host action policy"); return violations; }
   keys(value, ["provider", "host"], path);
   check(value.provider !== undefined || value.host !== undefined, "policy.empty", path, "declare at least one recording path");
   for (const source of ["provider", "host"] as const) {

@@ -649,7 +649,7 @@ export async function testAdapter<C extends Channel>(
         ? first.audio.input.localAudio as MediaStream : undefined;
       violations.push(...await testOneCall({
         connection: live, manifest: adapter.manifest, channel: adapter.manifest.channel, softphone, snapshot, events, waiters, stream, localAudio,
-        everHeldForTask: (tpromptId: string) => [...watched.everHeld].some(key => namesTask(key, tpromptId)), snapshotRead,
+        everHeldForTask: (assignment: string) => [...watched.everHeld].some(key => namesTask(key, assignment)), snapshotRead,
         timeoutMs: options.timeoutMs ?? 5000,
         context: connected, secrets: authenticationSecrets, reader, rebuild: options.rebuild, held: watched.held, handOver,
         streams: { stream, breaks, team },
@@ -960,8 +960,8 @@ function sessionEnded(state: AuthenticationState): boolean {
 }
 
 /** Whether a store key names the task: the id as a delimited token, never as a run of characters inside another id. */
-function namesTask(key: string, tpromptId: string): boolean {
-  return key.split(/[^A-Za-z0-9_-]+/).includes(tpromptId);
+function namesTask(key: string, assignment: string): boolean {
+  return key.split(/[^A-Za-z0-9_-]+/).includes(assignment);
 }
 
 /** Whether a task's party stands locked on its number or email, which is what obliges a run to state the locked values. */
@@ -1112,16 +1112,16 @@ export function assertDuplicateEventDelivery<C extends Channel>(
 export function assertReconnectWithMissedAssignments<C extends Channel>(
   before: Snapshot<C>,
   reconnect: ProviderEventEnvelope<C>,
-  missedTpromptIds: readonly string[],
+  missedAssignmentIds: readonly string[],
 ): void {
   if (reconnect.event.type !== "snapshot" || reconnect.event.reason !== "reconnected") {
     throw new Error("Reconnect scenario requires a reconnected snapshot event");
   }
   const beforeIds = new Set(before.tasks.map(task => task.assignmentId));
   const refreshedIds = new Set(reconnect.event.snapshot.tasks.map(task => task.assignmentId));
-  for (const tpromptId of missedTpromptIds) {
-    if (beforeIds.has(tpromptId)) throw new Error(`Task '${tpromptId}' was not missed before reconnect`);
-    if (!refreshedIds.has(tpromptId)) throw new Error(`Reconnect snapshot is missing task '${tpromptId}'`);
+  for (const assignment of missedAssignmentIds) {
+    if (beforeIds.has(assignment)) throw new Error(`Task '${assignment}' was not missed before reconnect`);
+    if (!refreshedIds.has(assignment)) throw new Error(`Reconnect snapshot is missing task '${assignment}'`);
   }
 }
 
@@ -1558,7 +1558,7 @@ interface CallTest<C extends Channel> {
   /** Every key the watched store currently holds. */
   held: ReadonlySet<string>;
   /** Whether the store ever held a key naming the task. */
-  everHeldForTask: (tpromptId: string) => boolean;
+  everHeldForTask: (assignment: string) => boolean;
   /** Takes the first client down and brings the second up, as a host reload does. */
   handOver: { isLive: () => boolean; down: () => Promise<boolean>; up: (session: Awaited<ReturnType<Adapter<C>["createAuthenticationSession"]>>, second: Connection<C>) => Promise<void> };
   /** Reads a snapshot the way the connect snapshot was read. */
@@ -1658,11 +1658,11 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
       found.push(...call.streams.breaks.seed(snapshot));
       call.streams.team.seed(snapshot);
       const carried = isRecord(snapshot) && Array.isArray(snapshot.tasks)
-        ? snapshot.tasks.find(task => isRecord(task) && task.assignmentId === tpromptId) as Record<string, unknown> | undefined : undefined;
+        ? snapshot.tasks.find(task => isRecord(task) && task.assignmentId === assignment) as Record<string, unknown> | undefined : undefined;
       ruleTested("test.reload.snapshot");
       if (carried === undefined) {
         refuse("test.reload.snapshot", "test.reload.snapshot",
-          `a second adapter built from the same session does not carry ${tpromptId} on its snapshot, and the task is still open`);
+          `a second adapter built from the same session does not carry ${assignment} on its snapshot, and the task is still open`);
         return;
       }
       ruleTested("test.reload.history");
@@ -1675,12 +1675,12 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
         .map(entry => `${String(entry.step)}@${String(entry.at)}`);
       if (lost.length > 0) {
         refuse("test.reload.history", "test.reload.history",
-          `a second adapter built from the same session carries ${tpromptId} without ${lost.join(", ")}, which the first had published: a record once read is not unread`);
+          `a second adapter built from the same session carries ${assignment} without ${lost.join(", ")}, which the first had published: a record once read is not unread`);
       }
       const leg = steps.find(entry => isRecord(entry) && entry.step === "muted" && entry.at === at) as Record<string, unknown> | undefined;
       if (leg === undefined) {
         refuse("test.reload.history", "test.reload.history",
-          `a second adapter built from the same session carries ${tpromptId} without the muted leg at ${at}: the record was composed in memory and died with the adapter; the session's store is where it lives`);
+          `a second adapter built from the same session carries ${assignment} without the muted leg at ${at}: the record was composed in memory and died with the adapter; the session's store is where it lives`);
       } else if (leg.mutedBy !== "host") {
         refuse("test.reload.history", "test.reload.history",
           `the reloaded record's muted leg at ${at} says mutedBy ${String(leg.mutedBy)}; the host reported host`);
@@ -1693,12 +1693,12 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
         }
         session = undefined;
         ruleTested("test.reload.openAudio");
-        const reopened = await second.openAudio?.({ assignmentId: tpromptId, localAudio: call.localAudio });
+        const reopened = await second.openAudio?.({ assignmentId: assignment, localAudio: call.localAudio });
         const malformed = validateResult(reopened, "openAudio", "test.reload.openAudio");
         found.push(...malformed);
         if (malformed.length === 0 && isRecord(reopened) && reopened.status === "opened") session = reopened.audio as unknown as Record<string, unknown>;
         else if (malformed.length === 0) refuse("test.reload.openAudio", "test.reload.openAudio",
-          `a second adapter built from the same session could not open the audio of ${tpromptId}, which its own snapshot carries with audio started`);
+          `a second adapter built from the same session could not open the audio of ${assignment}, which its own snapshot carries with audio started`);
       }
     } catch (error) {
       refuse("test.reload.rejected", "test.reload", `the second adapter rejected rather than answered: ${String(error)}`);
@@ -1710,22 +1710,22 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
   const storeReleased = async (): Promise<void> => {
     await Promise.resolve(); await Promise.resolve();
     // Evaluated only where the store was ever seen to hold a key naming the task.
-    const retained = [...call.held].filter(key => namesTask(key, tpromptId));
+    const retained = [...call.held].filter(key => namesTask(key, assignment));
     retainedAtEnd = new Set(retained);
-    if (call.everHeldForTask(tpromptId)) ruleTested("test.store.retained");
+    if (call.everHeldForTask(assignment)) ruleTested("test.store.retained");
     if (retained.length > 0) {
       refuse("test.store.retained", "test.store",
-        `${tpromptId} has ended and the session's store still holds ${retained.join(", ")}: a task's keys go with the task, or the next offer of the same id inherits them`);
+        `${assignment} has ended and the session's store still holds ${retained.join(", ")}: a task's keys go with the task, or the next offer of the same id inherits them`);
     }
   };
   // Checks for keys written about the task after its end.
   const nothingLate = (): void => {
     if (retainedAtEnd === undefined) return;
     ruleTested("test.store.late");
-    const late = [...call.held].filter(key => namesTask(key, tpromptId) && !retainedAtEnd!.has(key));
+    const late = [...call.held].filter(key => namesTask(key, assignment) && !retainedAtEnd!.has(key));
     if (late.length > 0) {
       refuse("test.store.late", "test.store",
-        `${tpromptId} had ended with its keys gone, and the session's store now holds ${late.join(", ")}: something wrote about the task after its end`);
+        `${assignment} had ended with its keys gone, and the session's store now holds ${late.join(", ")}: something wrote about the task after its end`);
     }
   };
 
@@ -1741,12 +1741,12 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
     if (offered === undefined) return found;
     task = offered.found; cursor = offered.at;
   }
-  let tpromptId = task.assignmentId as string;
+  let assignment = task.assignmentId as string;
   const latestTask = (): Record<string, unknown> => task!;
   const updated = (until: (task: Record<string, unknown>) => boolean, what: string, within?: { ms: number; onExpiry: () => void }) =>
     waitFor(what, envelope => {
       const event = envelope.event as Record<string, unknown>;
-      if ((event.type === "task-updated" || event.type === "task-offered") && isTask(event.task) && event.task.assignmentId === tpromptId) {
+      if ((event.type === "task-updated" || event.type === "task-offered") && isTask(event.task) && event.task.assignmentId === assignment) {
         task = event.task;
         return until(event.task) ? event.task : undefined;
       }
@@ -1754,7 +1754,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
     }, cursor, within).then(hit => { if (hit) cursor = hit.at; return hit; });
   const ended = (within?: { ms: number; onExpiry: () => void }) => waitFor("a task-ended for the tested task", envelope => {
     const event = envelope.event as Record<string, unknown>;
-    return event.type === "task-ended" && event.assignmentId === tpromptId ? event : undefined;
+    return event.type === "task-ended" && event.assignmentId === assignment ? event : undefined;
   }, cursor, within);
 
   // Every command the test sends is validated against the task as published, and its answer for its method.
@@ -1771,7 +1771,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
     ruleTested("test.command.rejected");
     let result: unknown;
     try {
-      result = await call.connection.execute({ assignmentId: tpromptId, command } as never);
+      result = await call.connection.execute({ assignmentId: assignment, command } as never);
     } catch (error) {
       refuse("test.command.rejected", `test.command.${String(command.type)}`, `execute rejected rather than answered: ${String(error)}`);
       return undefined;
@@ -1796,7 +1796,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
   const lapse = latestTask().phase === "pending" ? latestTask().expiresInSeconds : undefined;
   if (typeof lapse === "number" && lapse * 1000 <= call.timeoutMs) {
     ruleTested("test.offer.expired");
-    const lapsedId = tpromptId;
+    const lapsedId = assignment;
     let missed = false;
     const ending = await waitFor(`the expired ending of ${lapsedId}`, envelope => {
       const event = envelope.event as Record<string, unknown>;
@@ -1815,7 +1815,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
       return event.type === "task-offered" && isTask(event.task) && event.task.assignmentId !== lapsedId ? event.task : undefined;
     }, ending.at);
     if (next === undefined) return found;
-    task = next.found; cursor = next.at; tpromptId = task.assignmentId as string;
+    task = next.found; cursor = next.at; assignment = task.assignmentId as string;
   }
   // Audio may arrive any time after the accept, so it is looked for from here.
   const acceptedAt = call.events.length;
@@ -1838,7 +1838,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
         const dialled = await updated(ringing, "the provider dialling at the preview's deadline", { ms: left * 1000 + settleMs, onExpiry: () => { missed = true; } });
         if (dialled === undefined) {
           if (!missed) return found;
-          refuse("test.preview.deadline", "test.preview", `${tpromptId} is a preview under provider-dials with ${left}s left, and the provider did not dial when it ran out: the party rings on onCall, or the task leaves preview`);
+          refuse("test.preview.deadline", "test.preview", `${assignment} is a preview under provider-dials with ${left}s left, and the provider did not dial when it ran out: the party rings on onCall, or the task leaves preview`);
           return found;
         }
         pressCall = false;
@@ -1846,13 +1846,13 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
         // Under host-dials or waits, nothing may move the preview before its deadline.
         const moved = await updated(t => t.phase !== "preview", "nothing", { ms: left * 1000, onExpiry: () => undefined });
         if (moved !== undefined) {
-          refuse("test.preview.deadline", "test.preview", `${tpromptId} is a preview under ${atDeadline} with ${left}s left, and the provider moved it to ${String(moved.found.phase)} before the deadline: under ${atDeadline} the preview stands until the agent computer dials, or for as long as the agent needs`);
+          refuse("test.preview.deadline", "test.preview", `${assignment} is a preview under ${atDeadline} with ${left}s left, and the provider moved it to ${String(moved.found.phase)} before the deadline: under ${atDeadline} the preview stands until the agent computer dials, or for as long as the agent needs`);
           return found;
         }
       }
     }
     if (pressCall && latestTask().phase === "preview") {
-      const dialId = `test-${tpromptId}`;
+      const dialId = `test-${assignment}`;
       call.stream.dialled(dialId);
       if (await send({ type: "dial", dialId }, dialId) === undefined) return found;
       call.stream.placedByTest(dialId);
@@ -1865,7 +1865,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
     const phase = String(latestTask().phase);
     let answer: unknown;
     try {
-      answer = await call.connection.execute({ assignmentId: tpromptId, command: { type: "hold" } } as never);
+      answer = await call.connection.execute({ assignmentId: assignment, command: { type: "hold" } } as never);
     } catch (error) {
       refuse("test.command.rejected", "test.command.hold", `execute rejected rather than answered: ${String(error)}`);
     }
@@ -1883,12 +1883,12 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
     if (latestTask().audio !== "started") {
       const started = await waitFor("task-audio-started for the tested task", envelope => {
         const event = envelope.event as Record<string, unknown>;
-        return event.type === "task-audio-started" && event.assignmentId === tpromptId ? event : undefined;
+        return event.type === "task-audio-started" && event.assignmentId === assignment ? event : undefined;
       }, acceptedAt);
       if (started === undefined) return found;
       cursor = Math.max(cursor, started.at);
     }
-    const opened = await call.connection.openAudio?.({ assignmentId: tpromptId, localAudio: call.localAudio });
+    const opened = await call.connection.openAudio?.({ assignmentId: assignment, localAudio: call.localAudio });
     const malformed = validateResult(opened, "openAudio", "test.openAudio");
     found.push(...malformed);
     if (malformed.length === 0 && isRecord(opened) && opened.status === "opened") session = opened.audio as unknown as Record<string, unknown>;
@@ -1907,7 +1907,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
   const canRecordMute = session !== undefined && typeof session.setMuted === "function" && typeof call.connection.recordStep === "function";
   const report = async (body: Record<string, unknown>): Promise<void> => {
       ruleTested("test.recordStep.rejected", "test.recordStep.failed");
-      const leg = { assignmentId: tpromptId, step: "muted", mutedBy: "host", ...body };
+      const leg = { assignmentId: assignment, step: "muted", mutedBy: "host", ...body };
       const own = validateHistoryReport(leg, "test.recordStep.report", call.manifest, latestTask());
       found.push(...own);
       if (own.length > 0) return;
@@ -1956,7 +1956,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
   // A mute begun on hold must be refused by the adapter.
   const muteRefusedOnHold = async (): Promise<void> => {
     ruleTested("test.recordStep.rejected", "test.recordStep.held");
-    const leg = { assignmentId: tpromptId, step: "muted", mutedBy: "host", at: new Date().toISOString() };
+    const leg = { assignmentId: assignment, step: "muted", mutedBy: "host", at: new Date().toISOString() };
     let answer: unknown;
     try {
       answer = await call.connection.recordStep!(leg as never);
@@ -1977,7 +1977,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
     ruleTested("test.command.rejected", "test.command.held");
     let answer: unknown;
     try {
-      answer = await call.connection.execute({ assignmentId: tpromptId, command: { type: "end-call" } } as never);
+      answer = await call.connection.execute({ assignmentId: assignment, command: { type: "end-call" } } as never);
     } catch (error) {
       refuse("test.command.rejected", "test.command.end-call", `execute rejected rather than answered: ${String(error)}`);
       return;
@@ -2009,7 +2009,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
   if (latestTask().phase === "in-progress" && offers("schedule")) {
     const publishedAt = call.events.slice(0, cursor).reverse().find(envelope => {
       const event = envelope.event as Record<string, unknown>;
-      return (event.type === "task-offered" || event.type === "task-updated") && isTask(event.task) && event.task.assignmentId === tpromptId;
+      return (event.type === "task-offered" || event.type === "task-updated") && isTask(event.task) && event.task.assignmentId === assignment;
     })?.occurredAt;
     const at = new Date(Date.parse(String(publishedAt ?? "2026-01-01T00:00:00Z")) + 24 * 60 * 60 * 1000).toISOString();
     if (await send({ type: "schedule", at, note: "Follow-up promised on the call" }) !== undefined) {
@@ -2044,8 +2044,8 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
       // Stops on audio end, or on completing, which the stream already refuses while audio is up.
       const audioEnded = await waitFor("task-audio-ended after end-call", envelope => {
         const event = envelope.event as Record<string, unknown>;
-        if (event.type === "task-audio-ended" && event.assignmentId === tpromptId) return "ended" as const;
-        if (event.type === "task-updated" && isTask(event.task) && event.task.assignmentId === tpromptId && event.task.phase === "completing") return "completing" as const;
+        if (event.type === "task-audio-ended" && event.assignmentId === assignment) return "ended" as const;
+        if (event.type === "task-updated" && isTask(event.task) && event.task.assignmentId === assignment && event.task.phase === "completing") return "completing" as const;
         return undefined;
       }, cursor);
       if (audioEnded?.found === "ended") cursor = audioEnded.at;
@@ -2083,11 +2083,11 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
       else if (unsettled) {
         let resync: unknown;
         try { resync = await call.connection.snapshot(); } catch (error) { refuse("test.command.rejected", "test.completion", `snapshot() after an unsettled completion rejected: ${String(error)}`); }
-        const still = isRecord(resync) && Array.isArray(resync.tasks) && resync.tasks.some(t => isRecord(t) && t.assignmentId === tpromptId);
+        const still = isRecord(resync) && Array.isArray(resync.tasks) && resync.tasks.some(t => isRecord(t) && t.assignmentId === assignment);
         refuse("test.completion.unsettled", "test.completion",
           still
-            ? `complete was applied and ${settle}ms later the task-ended has not come and a snapshot still carries ${tpromptId}: applied says the provider completed the task, and it has not`
-            : `complete was applied and ${settle}ms later the task-ended has not come; a snapshot no longer carries ${tpromptId}, so the ending was owed and never sent`);
+            ? `complete was applied and ${settle}ms later the task-ended has not come and a snapshot still carries ${assignment}: applied says the provider completed the task, and it has not`
+            : `complete was applied and ${settle}ms later the task-ended has not come; a snapshot no longer carries ${assignment}, so the ending was owed and never sent`);
       }
     }
   } else if (latestTask().phase === "completing") {
@@ -2097,7 +2097,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
   const lastPublished = (): Record<string, unknown> => {
     for (let index = call.events.length - 1; index >= 0; index -= 1) {
       const event = call.events[index]!.event as Record<string, unknown>;
-      if ((event.type === "task-updated" || event.type === "task-offered") && isTask(event.task) && event.task.assignmentId === tpromptId) return event.task;
+      if ((event.type === "task-updated" || event.type === "task-offered") && isTask(event.task) && event.task.assignmentId === assignment) return event.task;
     }
     return latestTask();
   };

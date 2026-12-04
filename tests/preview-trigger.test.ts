@@ -22,7 +22,6 @@ describe("preview trigger ownership", () => {
     }
   });
   it("waits after the target without expiring the preview or disabling Call", () => {
-    // Zero seconds left is a countdown that has run out, and under waits the preview stands.
     const waiting = { ...preview, atDeadline: "waits", previewEndsInSeconds: 0 };
     expect(validateTask(waiting, { ...voice, levels: LEVELS })).toEqual([]);
     expect(validateTaskCommand({ type: "dial", dialId: "manual-after-target" }, waiting, "voice", { levels: LEVELS })).toEqual([]);

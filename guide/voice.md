@@ -7,8 +7,9 @@ What is true of a call and of nothing else: preview, connecting back, ending a c
 An outbound campaign that lets the agent see who they are about to call is a **preview**: the
 record arrives as a task and sits in `preview` with the party on it before a call goes
 out. The agent prepares; manual or declared automatic initiation may then begin dialing. It
-remains preview while ringing until an evidenced answer or non-answer outcome. The agent may press Call. That is the whole phase, and it exists on voice alone --
-chat and email have no call to place, and their reading is ordinary work in `in-progress`.
+remains preview while ringing until an evidenced answer or non-answer outcome. The agent may
+press Call. The phase exists on voice alone: on chat and email, reading is ordinary work in
+`in-progress`.
 
 ```ts
 const previewed = {
@@ -25,15 +26,13 @@ const pressed: TaskCommand<"voice"> = { type: "dial", dialId: "dial-7f2" };
 ```
 
 **Call is a dial.** It carries the agent application's `dialId`, is answered `dialling`, and ends in exactly one
-`dial-outcome`; the phase is its gate and there is no capability, since a record put in front of an
-agent is there to be called. Its audio starts on `dialling`, as every agent application-placed dial's does --
-ring-back is audio the agent hears -- so `task-audio-started` arrives on the `preview` task with
-its party ringing. On `answered` the task is `in-progress`; on any other outcome the audio ends,
-`task-audio-ended` starts the wrap clock as on every voice task, and the task goes to
-`completing`, so the agent records the
-no-answer as the outcome it is -- in a campaign that is the commonest outcome there is, and it
-is work, not a cancellation. A `preview` task therefore needs a manifest that says how a dial ends
-(`task.preview.dialOutcomes.required`).
+`dial-outcome`; the phase is its gate and there is no capability. Its audio starts on `dialling`,
+as every agent application-placed dial's does -- ring-back is audio the agent hears -- so
+`task-audio-started` arrives on the `preview` task with its party ringing. On `answered` the task
+is `in-progress`. On any other outcome the audio ends, `task-audio-ended` starts the wrap clock as
+on every voice task, and the task goes to `completing`, so the agent records the no-answer as an
+outcome. It is work, not a cancellation. A `preview` task therefore needs a manifest that says how
+a dial ends (`task.preview.dialOutcomes.required`).
 
 **Preparation and trigger ownership are per task.** Unlimited preparation omits both
 `previewEndsInSeconds` and `atDeadline`: only an agent pressing Call starts dialing. Fixed
@@ -79,19 +78,17 @@ Audio is still introduced/ended by the corresponding events and must not imply c
 Submission acceptance is never an answered outcome or permission to publish `in-progress` early.
 Unsupported source correlation/outcome/audio evidence remains an integration blocker.
 
-**Drop both fields when the phase moves.** A provider that builds the `in-progress` task by
-spreading the `preview` one carries `previewEndsInSeconds` and `atDeadline` with it, and the agent application refuses
-the update (`task.preview.deadline.unexpected`): the agent computer keeps the task as it last stood, and the
-provider is told through `refused` exactly which rule, so the state that looked right on its side
-is named on its side. The task past preview has no deadline to wait for, so it carries neither
-field.
+**Drop both fields when the phase moves.** A task past preview carries neither
+`previewEndsInSeconds` nor `atDeadline`. The agent application refuses an update that does
+(`task.preview.deadline.unexpected`): the agent computer keeps the task as it last stood, and the
+provider is told through `refused` which rule.
 
 **Provider execution and agent application controls are distinct.** Answer, hold/resume, add to call,
 lead assist and interaction completion are executed by the provider
 through the adapter. The task's applicable capability, phase, completion mode and command-specific
 prerequisites decide which controls are offered. Caller disconnect also executes at the provider. Microphone mute is agent application-owned, never a provider
-TaskCommand or task capability. The separately declared agent application recording facility keeps its existing
-recording contract; this distinction does not remove it or move provider call operations to the agent application.
+TaskCommand or task capability. The separately declared agent application recording facility keeps
+its own recording contract, and provider call operations stay with the provider.
 
 A caller journey may revisit the same agent while an earlier interaction still wraps. Each is its
 own assignment, and two open at once carry two assignment ids. Restore them unchanged on
@@ -122,10 +119,9 @@ bridge, or hold a line. How the phone rings, whether it rings at all, and where 
 are the adapter's and the platform's, transient, and decide neither when a task exists nor what
 phase it is in.
 
-The line runs between the provider's word and Omni's own senses. `task-audio-ended` is the
-provider's report that primary interaction ended — a fact about the work, which is why the completion
-allowance starts on it and the Reconnect control appears on it — and Omni follows that report as it
-follows any other. What Omni never does is derive a task's state from its own audio session: a
+`task-audio-ended` is the provider's report that primary interaction ended. The completion
+allowance starts on it and the Reconnect control appears on it. Omni never derives a task's
+state from its own audio session: a
 stream that drops, a track that ends, a transport that disconnects, a microphone that fails, an
 endpoint re-registering change nothing about the task until the provider says so. Structurally:
 `task-audio-started` and `task-audio-ended` alternate on a task whose work has begun, audio ends
@@ -137,8 +133,7 @@ and `assertAudioFollowsTheTask` holds any sequence.
 
 A task that declares `connectBack` lets the agent connect back to the party while the task is
 `completing` -- to finish what the call left unfinished, on the same task rather than a new one,
-whoever placed the call in the first place. Most such calls came in, so this is not a redial: the
-agent rings a party who rang them. Omni issues `{ type: "connect-back", dialId }`; it is issuable
+whoever placed the call in the first place. Omni issues `{ type: "connect-back", dialId }`; it is issuable
 only in `completing`, and only where the capability is declared. The provider knows who the party
 is; the command carries no destination, and it is a dial like any other, so it carries the agent application's
 `dialId`, is answered `dialling`, and ends in one `dial-outcome`.
@@ -167,8 +162,8 @@ tell a task coming back from one going backwards (`stream.taskUpdated.phase`).
 stays `completing` until the agent completes it, so the window is open for as long as they need.
 Under `provider-automatic` the window is the allowance -- and with `wrapAllowance: 0` there
 is none: the provider completes the task at provider end, and Omni does not offer Reconnect,
-whatever the task declares. A capability names a control that can be used; on a task with no `completing`
-window it cannot, and declaring it there changes nothing.
+whatever the task declares. On a task with no `completing` window, declaring the capability
+changes nothing.
 
 ```ts
 const connectBackCapable = {
@@ -267,17 +262,15 @@ provider. Two of them end the agent's part; they differ in what happens to the c
 added colleague, a lead who joined -- end, and the caller continues on the path the
 provider decides: another IVR, a queue, a survey, or the end of the call. Gated by `endCall`.
 
-**Never from hold.** An `end-call` while the task is `paused` would leave the caller in the hold
-with nobody coming back to them, and the provider's path for a caller who continues never begins.
-So the caller is taken off hold first: the agent computer holds the command back while the task is `paused`
-(`command.endCall.held`) and shows End call disabled on hold, and a provider that receives it
-anyway answers `failed` with `omni.on-hold`, so the agent application can say resume first. Resume, then end. `terminate-call` needs no such gate: it ends the
-caller's channel with the rest, held or not, and nobody is left waiting.
+**Never from hold.** The caller is taken off hold first: the agent computer holds the command back
+while the task is `paused` (`command.endCall.held`) and shows End call disabled on hold. A provider
+that receives it anyway answers `failed` with `omni.on-hold`, so the agent application can say
+resume first. Resume, then end. `terminate-call` needs no such gate: it ends the caller's channel
+with the rest, held or not.
 
 **`terminate-call` ends the whole call.** Every channel on it ends at the provider: the agent's,
-the caller's, any colleague the agent added, and anyone else on the call. Nobody is left on the
-line. Gated by `terminateCall`, a separate permission, since ending a customer's call is a
-different thing from putting my own side down.
+the caller's, any colleague the agent added, and anyone else on the call. Gated by
+`terminateCall`, a separate permission.
 
 Both are commands to the provider through `execute`, and nothing happens on the agent computer until the
 provider reports it: the agent's audio ends on `task-audio-ended`, the task moves to `completing`,
@@ -291,7 +284,7 @@ when it acts.
 
 `addToCall` `remove` takes one person off, named as the room names them, and the call goes on
 for the rest; it is gated by `addToCall`, since it only means something with a third person on
-the line. Removing the party leaves the agent with the colleague, a warm hand-over in reverse. A
+the line. Removing the party leaves the agent with the colleague. A
 remove that would leave the agent alone is not a remove but an `end-call`, and a provider answers
 it `failed`.
 
@@ -385,8 +378,8 @@ const step: TaskHistoryStep = { step: "unanswered", at: "2026-08-21T09:15:30Z", 
 The identity is a correlation handle between agent application and provider and **is never shown to the
 agent**. An agent application holding several tasks places an outcome by the `dialId` it minted; one it did not
 mint -- a dial made by the previous agent before a take-over -- it finds on the task's `onCall` or in
-its `history`, which is why the steps that dial carry it. The `dialId` is not a retry key:
-Omni never repeats a dial, and a command still carries no key for that purpose.
+its `history`, where the steps that dial carry it. The `dialId` is not a retry key: Omni never
+repeats a dial.
 
 **`dialling` is the answer to a dial, and `applied` is not.** A command that dials answers
 `{ status: "dialling", dialId }`, restating the agent application's identity (`result.dialId`,
@@ -397,44 +390,36 @@ nothing, is refused (`result.status`). `validateResult(result, method, path, dia
 **The outcome is stated, once, either way.** A `dial-outcome` names the `dialId`, the task where
 there was one, the contact it went to where there was one, and how the dial ended -- from a closed
 set: `answered`, `busy`, `no-answer`, `unreachable`, `rejected`, `cancelled`, `unexplained`.
-`answered` is stated rather than read off somebody appearing on the call, because an agent application that infers
-success cannot tell "reached" from "still ringing". `cancelled` is the dialler calling the dial off
-before anyone answered -- the agent hanging up while an added colleague still rings -- which is not a
-`no-answer` the destination never gave. `unexplained` is the switch dropping the call with no cause among
-those named here: a statement about the switch, sent instead of the nearest cause it did not give.
-`reason` is the switch's own words, optional, and shown to the agent attributed to the switch rather
-than to Omni. The two are different things and may travel together: a switch can say "could not
-create dialog" in words and still name no cause a code would carry, so `unexplained` with a
-`reason` is a dial the switch described but did not classify, and an agent computer renders the words without
-inventing the class.
+`answered` is stated, never read off somebody appearing on the call. `cancelled` is the dialler
+calling the dial off before anyone answered -- the agent hanging up while an added colleague still
+rings -- and is not a `no-answer`. `unexplained` is the switch dropping the call with no cause
+among those named here, sent instead of the nearest cause it did not give. `reason` is the
+switch's own words, optional, and shown to the agent attributed to the switch rather than to Omni.
+The two may travel together: `unexplained` with a `reason` is a dial the switch described but did
+not classify, and an agent computer renders the words without inventing the class.
 
 **`assignmentId` is the task the dial was placed on**, resolved from the dial's own identity and never from
 whatever task the agent is looking at when the outcome arrives. That task may already have ended,
 and the harness places the outcome all the same (`TaskStream`, `stream.dialOutcome.unknown`,
-`stream.dialOutcome.duplicate`); an agent who moved on still learns nobody was reached, against the
-call it belonged to and never against the next one.
+`stream.dialOutcome.duplicate`), against the call it belonged to and never against the next one.
 
 The stream knows a dial from three places: `TaskStream.dialled(dialId)`, which an agent application calls when it
 places one; an entry on a task's `onCall`; and a step in its `history`. Since a dialled entry
 is listed from placement, `dialled()` is load-bearing only for a dial that never has an entry -- an
-idle dialpad call, which has no task yet -- or whose entry has already left the room; an
+idle dialpad call, which has no task yet -- or whose entry has already left the room. An
 outcome for a dial nobody placed and no task mentions is what `stream.dialOutcome.unknown` refuses.
 
-**`answered` says what happened to the dial; `onCall` says who is in the room.** They are two
-claims, and both are true at once when a leg answers and never joins. An agent computer shows `answered` as the
-dial's conclusion and says "on the call" only when the person appears on the task's `onCall`; the obvious
-reading of `answered` -- that they are on the line -- is the one it does not make.
+**`answered` says what happened to the dial; `onCall` says who is in the room.** Both are true at
+once when a leg answers and never joins. An agent computer shows `answered` as the dial's
+conclusion and says "on the call" only when the person appears on the task's `onCall`.
 
-**A provider says which outcomes it can tell apart.** No switch distinguishes them all, and a
-provider that cannot tell busy from unreachable must not pick one. The manifest declares
-`dialOutcomes`, and a `dial-outcome` carries only a declared member
-(`event.dialOutcome.undeclared`). The list includes `answered`, or the provider could never state a
-success (`manifest.dialOutcomes.answered`), and at least one other member, or it could never state
-a failure (`manifest.dialOutcomes.failure`). `unexplained` is declarable only beside a cause the
-provider does report -- `busy`, `no-answer`, `unreachable`, `rejected` or `cancelled`
-(`manifest.dialOutcomes.unexplained.alone`): a provider that reports causes may honestly say the
-switch gave none, while one that reports none would be sending the generic failure this set exists
-to refuse. A provider that dials at all declares it: an idle
+**A provider says which outcomes it can tell apart.** A provider that cannot tell busy from
+unreachable must not pick one. The manifest declares `dialOutcomes`, and a `dial-outcome` carries
+only a declared member (`event.dialOutcome.undeclared`). The list includes `answered`
+(`manifest.dialOutcomes.answered`) and at least one other member
+(`manifest.dialOutcomes.failure`). `unexplained` is declarable only beside a cause the provider
+does report -- `busy`, `no-answer`, `unreachable`, `rejected` or `cancelled`
+(`manifest.dialOutcomes.unexplained.alone`). A provider that dials at all declares it: an idle
 dialpad requires it (`manifest.dialOutcomes.required`), and a task that declares `connectBack`
 or `addToCall` under a manifest without it is refused
 (`task.capability.dialOutcomes.required`). Off voice nothing dials, and the field is a compile
@@ -468,21 +453,13 @@ agents' channels ended. A published room receives a final empty view for this in
 task may remain open for wrap. Completion is a separate task action, not the caller's disconnect.
 
 **A field that describes the present is cleared by the transition that ends it.** `onCall`,
-`previewEndsInSeconds` and `atDeadline` are three instances of one shape, and there will be more: each
-describes a state that is true now, and each is carried past the moment it stops being true by the
-most natural implementation there is, building the next task by spreading the last one. The
-provider's own state looks right, the claim on the wire is stale, and only the agent application sees it. An
-adapter that builds each transition from what is true after it, rather than from what was true
-before, needs none of these rules named. Two agents were
-once shown on calls for the better part of an hour while callers queued, because the last message
-describing the room live was never followed by one saying it had emptied, and every consumer that
-derived anything from it was wrong in a way that looked like its own bug.
+`previewEndsInSeconds` and `atDeadline` each describe a state that is true now. An adapter builds
+each transition from what is true after it, never by spreading the last task.
 
 **A dialled entry is listed from the moment the dial is placed, not from the answer.** The entry is
-what `addToCall` `remove` names, and a destination the agent cannot call off while it rings is a
-customer kept waiting with no way back -- which is the very case `cancelled` exists for. The
-`added` entry appears with its `dialId` when the dial is placed, and a `addToCall` `remove`
-naming a still-ringing `contactId` calls that dial off, with `cancelled` as its outcome.
+what `addToCall` `remove` names. The `added` entry appears with its `dialId` when the dial is
+placed, and an `addToCall` `remove` naming a still-ringing `contactId` calls that dial off, with
+`cancelled` as its outcome.
 
 **The entry says where it stands.** A dialled entry carries `stage`: `ringing` until its dial is
 answered, `joined` after. The `dial-outcome` is the transition and the stage is the state, the same
@@ -491,17 +468,13 @@ entry `joined` say one thing twice, and any other outcome removes the entry. The
 first: a `task-updated` that itself moves an entry from `ringing` to `joined` before an `answered`
 outcome for its dial is refused (`stream.taskUpdated.stage`), as an update that moves `audio` is.
 The rule keys on the entry's `dialId`, so an entry the platform added itself, with none, is one
-whose move the stream cannot hold to an outcome: a clean stream proves nothing about ordering there. It is stated rather
-than left to whoever placed the dial because that knowledge lives in one process: after a reload,
-on a second session, or on a lead's screen the snapshot is the only source, and a room that
-cannot tell ringing from joined says it contains someone who may never arrive. Nobody ringing is
-held (`task.onCall.held.ringing`). A colleague who never answers is a dial that ended: the
-provider restates the room without the entry, and the agent is back with the customer.
+whose move the stream cannot hold to an outcome: a clean stream proves nothing about ordering there.
+Nobody ringing is held (`task.onCall.held.ringing`). A colleague who never answers is a dial that
+ended: the provider restates the room without the entry.
 
 The agent computer shows a dial as placed on `dialling`, never as reached; shows the person in the room when
 they appear on `onCall`; and shows the outcome, with the switch's reason, against the call it
-belonged to -- with no retry, since a wrong number is not worth redialling and the decision is the
-agent's.
+belonged to, with no retry.
 
 ## Independent task recording
 
@@ -521,23 +494,18 @@ application's recordings, and a command to one recorder has no effect on the oth
 ```
 
 **A recording follows one side of the call.** `follows` says whose channel it captures: the
-`party`'s, or the `agent`'s own. The two are separate captures on most platforms, and the agent
-computer needs to know which: a recording that follows the party keeps capturing hold music
-while the agent talks to a colleague, and only one that follows the agent says whether the
-agent's own voice is on it. Each side has at most one recording that is, or may be, capturing at
-once -- `starting`, `recording`, `paused` or `unknown` (`recording.follows.live`) -- and any number
-that have finished.
+`party`'s, or the `agent`'s own. Each side has at most one recording that is, or may be,
+capturing at once -- `starting`, `recording`, `paused` or `unknown` (`recording.follows.live`) --
+and any number that have finished.
 
 **Nothing expires.** A recording stands as its recorder last stated it until the recorder says
-otherwise. There is no observation time, no validity window and no clock to compare: everything
-the agent computer shows comes from the wire, and a recording mark that went dark when a recorder
-check ran late, then came back, was a fault reported from the floor. The recorder publishes on
-change and restates the whole list on connect and resume.
+otherwise. There is no observation time, no validity window and no clock to compare. The recorder
+publishes on change and restates the whole list on connect and resume.
 
 | Status | Meaning |
 | --- | --- |
 | `starting` | Asked for and not yet confirmed by the recorder. |
-| `recording` | Capturing. A pause or a stop still in flight stays `recording` until the recorder confirms it: telling the agent they are not recorded when they may be is the one thing this must never say. |
+| `recording` | Capturing. A pause or a stop still in flight stays `recording` until the recorder confirms it. |
 | `paused` | Open but not capturing, with a `reason`: `requested`, someone asked for it, or `sensitive-details`, the platform paused it while card or account details are taken. |
 | `not-recording` | Finished, or never started on that side; captured audio is kept or discarded as its stop or cancel said. |
 | `unknown` | The recorder cannot say, with a `reason`: `recorder-unreachable`, or `unsettled`, a command whose effect it could not establish either way. Never shown as stopped. |

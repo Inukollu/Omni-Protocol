@@ -74,7 +74,6 @@ describe("Omni protocol", () => {
       const shown = channel === "voice" ? phases : phases.filter(phase => phase !== "preview");
       expect(Object.keys(DEFAULT_TASK_PHASE_LABELS[channel]).sort()).toEqual([...shown].sort());
       for (const label of Object.values(DEFAULT_TASK_PHASE_LABELS[channel])) expect(label.trim()).not.toBe("");
-      // A reference is shown only when both the value and its label exist, so every default names one.
       expect(DEFAULT_TASK_TYPE_PRESENTATION[channel].referenceLabel).toMatch(/ID$/);
       expect(DEFAULT_TASK_TYPE_PRESENTATION[channel].singular).not.toBe(DEFAULT_TASK_TYPE_PRESENTATION[channel].plural);
     }
@@ -99,7 +98,7 @@ describe("localizedText", () => {
     expect(localizedText(label, ["en-IN"])).toBe("Call came in");
     expect(localizedText(label, ["hi-IN"])).toBe("कॉल आई");
     expect(localizedText(label, ["EN-gb"])).toBe("Entered");
-    // The agent's languages in their order: the first one the provider wrote wins.
+    // The first of the agent's languages that the provider wrote wins.
     expect(localizedText(label, ["ta", "hi", "en"])).toBe("कॉल आई");
   });
 
@@ -114,7 +113,7 @@ describe("localizedText", () => {
     expect(localizedText(label, ["ta"])).toBeUndefined();
     expect(localizedText(label, [])).toBeUndefined();
     expect(localizedText(undefined, ["en"])).toBeUndefined();
-    // A tag sharing letters is not the same language: "e" is no prefix of "en".
+    // "e" is no prefix of "en".
     expect(localizedText({ e: "x" } as never, ["en"])).toBeUndefined();
   });
 
@@ -161,11 +160,8 @@ describe("localizedText", () => {
   it("reserves the omni failure-code namespace", () => {
     for (const code of OMNI_FAILURE_CODES) expect(code.startsWith("omni.")).toBe(true);
     expect(new Set(OMNI_FAILURE_CODES).size).toBe(OMNI_FAILURE_CODES.length);
-    // A recording the provider could not settle either way has a code of its own; a request identity it never had.
     expect(OMNI_FAILURE_CODES).toContain("omni.recording-unsettled");
     expect(OMNI_FAILURE_CODES).toContain("omni.banned");
-    expect(OMNI_FAILURE_CODES).not.toContain("omni.break-forced");
-    expect(OMNI_FAILURE_CODES).not.toContain("omni.recording-unknown-request");
   });
 
   it("models rich announcements with accessible fallback and optional expiry", () => {
@@ -200,9 +196,7 @@ describe("localizedText", () => {
   });
 
   it("exercises the smallest conforming adapter", async () => {
-    // Channels are a closed set, so the smallest adapter is on a real channel with nothing
-    // optional declared: no idle capabilities, no breaks, no team member list, no tasks -- and so no
-    // optional method is required of it.
+    // Nothing optional is declared, so no optional method is required.
     const disconnect = vi.fn(async () => undefined);
     const adapter = defineAdapter({
       manifest: {
@@ -252,13 +246,10 @@ describe("sameCapabilities", () => {
   it("compares field by field, whatever the key order", () => {
     expect(sameCapabilities({ breaks: true, lead: { listen: true, coach: true } }, { lead: { coach: true, listen: true }, breaks: true })).toBe(true);
     expect(sameCapabilities({}, {})).toBe(true);
-    // Each field on its own moves the answer: the lead flag is one of them, so a demotion is a change.
     expect(sameCapabilities({ lead: { listen: true } }, {})).toBe(false);
-    // A lead capability withdrawn is a change, though the session still leads.
     expect(sameCapabilities({ lead: { listen: true, takeOverCall: true } }, { lead: { listen: true } })).toBe(false);
     expect(sameCapabilities({ breaks: true }, {})).toBe(false);
     expect(sameCapabilities({ lead: { listen: true } }, { lead: { listen: true } })).toBe(true);
-    // Every field: the preferences the session declares, by id, label, enabled and who set or locked them.
     const hold = { id: "hold" as const, label: "Hold", enabled: true, setBy: "team" as const };
     expect(sameCapabilities({ preferences: [hold] }, { preferences: [hold] })).toBe(true);
     expect(sameCapabilities({ preferences: [hold] }, {})).toBe(false);
@@ -287,23 +278,19 @@ describe("browserProfileKey", () => {
 
   it("fails closed: a browser that does not reuse, or reuses under no declared scheme, shares nothing", () => {
     expect(browserProfileKey(input({ ...base, sharedProfile: false }))).toBeUndefined();
-    // The type forbids these, but an adapter compiled against another version can still send
-    // them, and the safe reading is "do not share", never "share with everyone named the same".
+    // The type forbids these, but an adapter built against another version can still send them.
     expect(browserProfileKey(input(reusing(undefined)))).toBeUndefined();
     expect(browserProfileKey(input(reusing("ProviderName.Whatever" as TaskBrowser["isolationScheme"])))).toBeUndefined();
-    // The control that makes the three above meaningful: a declared scheme does share.
+    // The control: a declared scheme does share.
     expect(browserProfileKey(input(reusing(BROWSER_ISOLATION_SCHEMES.TAB_NAME)))).toBe("CRM");
   });
 
   it("does not let a value containing the separator forge another key", () => {
-    // `encodeURIComponent` leaves `.` unescaped, so a raw join once made provider "Acme.Voice"
-    // with type "Support" collide with "Acme" and "Voice.Support".
     const scheme = BROWSER_ISOLATION_SCHEMES.PROVIDER_NAME__TASK_TYPE_NAME;
     const left = browserProfileKey({ providerId: "Acme.Voice", assignmentId: "t1-a", taskType: "Support", browser: reusing(scheme) });
     const right = browserProfileKey({ providerId: "Acme", assignmentId: "t1-a", taskType: "Voice.Support", browser: reusing(scheme) });
     expect(left).not.toBe(right);
-    // And the same two inputs do collide when they genuinely are the same, or the test above
-    // would pass for a function that returned something different every time.
+    // The control: equal inputs give equal keys.
     expect(browserProfileKey({ providerId: "Acme", assignmentId: "t1-a", taskType: "Support", browser: reusing(scheme) }))
       .toBe(browserProfileKey({ providerId: "Acme", assignmentId: "t2-a", taskType: "Support", browser: reusing(scheme) }));
   });
@@ -327,7 +314,7 @@ describe("historySpans", () => {
       ["arrived", [2]], ["self-service", [3, 27]], ["queued", [30]],
       ["answered", [undefined]], ["held", [20, undefined]],
     ]);
-    // A span states no total of its own: the screen shows the provider's seconds, entry by entry.
+    // A span states no total of its own.
     expect(spans.every(span => !("seconds" in span))).toBe(true);
     expect(spans.map(span => span.at)).toEqual(["2026-08-21T08:58:40Z", "2026-08-21T08:58:42Z", "2026-08-21T08:59:12Z", "2026-08-21T08:59:42Z", "2026-08-21T09:00:00Z"]);
     // The same step apart is two spans: grouping is only of neighbours.
@@ -338,11 +325,10 @@ describe("historySpans", () => {
 
 describe("historyStepExpectsAPerson", () => {
   it("says which steps have a person, so an absent agent can be read correctly", () => {
-    // Nobody takes part in arrived, self-service or queued: an absent agent there is not a gap.
+    // Nobody takes part in arrived, self-service or queued.
     const nobody: HistoryStep[] = ["arrived", "self-service", "queued"];
     for (const step of nobody) expect(historyStepExpectsAPerson(step)).toBe(false);
-    // The control that matters: every other step does expect one, so an absent agent on any
-    // of them means "handled, could not attribute" rather than "nobody involved".
+    // The control: every other step does expect one.
     const everyStep: HistoryStep[] = ["arrived", "self-service", "queued", "offered", "answered", "held", "muted", "transferred", "added", "unanswered", "connected-back"];
     for (const step of everyStep.filter(step => !nobody.includes(step))) {
       expect(historyStepExpectsAPerson(step)).toBe(true);
