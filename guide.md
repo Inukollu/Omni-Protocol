@@ -594,16 +594,13 @@ type DialResult =
   | { status: "dialling"; dialId: DialId }
   | { status: "failed"; failure: ProtocolFailure };
 
-type PastCallOutcome = "answered" | "no-answer" | "busy" | "unreachable" | "caller-left" | "withdrawn";
-
 type PastCall = {
   id: string;
-  direction?: "inbound" | "outbound" | "internal";
+  direction?: "inbound" | "outbound";
   party: Contact;
   startedAt: IsoTimestamp;
-  outcome: PastCallOutcome;
-  agentSeconds?: number;
-  recorded?: true;
+  answered: boolean;
+  talkSeconds?: number;
 };
 
 type CallHistoryRequest = {

@@ -123,7 +123,7 @@ What a provider adds to the screen when no task is selected.
 | Feature | Where | Also called |
 | --- | --- | --- |
 | Dialpad and outbound calls | `IdleCapabilities.dial`, `DialCapability`, `DialDestinations`, `dial()`, `DialRequest` (src/index.ts; guide/voice.md **Idle actions**) | manual dial, click to dial, outbound call, agent-initiated call |
-| Call history and missed calls | `IdleCapabilities.callHistory`, `getCallHistory()`, `PastCall`, `PastCallOutcome`, `isMissedCall()` (src/index.ts; guide/voice.md **The agent's call history**) | recent calls, call log, CDR, missed calls |
+| Call history and missed calls | `IdleCapabilities.callHistory`, `getCallHistory()`, `PastCall`, `isMissedCall()` (src/index.ts; guide/voice.md **The agent's call history**) | recent calls, call log, CDR, missed calls |
 | Contacts | `IdleCapabilities.contacts`, `ContactEntry`, `contacts-updated` (src/index.ts; guide.md **Contacts**) | phonebook, directory, speed dials, address book |
 | Calendar | `IdleCapabilities.calendar`, `ScheduledActivity`, `calendar-updated` (src/index.ts; guide.md **Calendar**) | scheduled callbacks, appointments, follow-ups |
 | A browser for the agent, under an access policy | `IdleCapabilities.personalBrowser`, `PersonalBrowserCapability`, `BrowserAccess` (src/index.ts; guide.md **Personal Browser**) | embedded browser, allow-list / block-list, URL filtering |

@@ -1384,40 +1384,25 @@ export type DialResult =
 // Call history.
 // ---------------------------------------------------------------------------
 
-/**
- * How a past call ended for this agent. `answered` is the agent taking it. `no-answer`: it rang out.
- * `busy` and `unreachable`: an outbound call that never reached the party. `caller-left`: the caller
- * hung up before the agent answered. `withdrawn`: the platform stopped offering it to this agent.
- */
-export type PastCallOutcome = "answered" | "no-answer" | "busy" | "unreachable" | "caller-left" | "withdrawn";
-
-export const PAST_CALL_OUTCOMES = ["answered", "no-answer", "busy", "unreachable", "caller-left", "withdrawn"] as const satisfies readonly PastCallOutcome[];
-
-export const DEFAULT_PAST_CALL_OUTCOME_LABELS = {
-  answered: "Answered", "no-answer": "Not answered", busy: "Busy", unreachable: "Couldn't connect",
-  "caller-left": "Caller hung up", withdrawn: "Stopped ringing",
-} as const satisfies Readonly<Record<PastCallOutcome, string>>;
-
 /** One call from the agent's own history, newest first in a page. */
 export interface PastCall {
   /** The provider's id for the call, unique within the history. */
   id: string;
-  /** `internal` is a call between colleagues. Absent where the platform did not record a direction. */
-  direction?: "inbound" | "outbound" | "internal";
+  /** Absent where the platform did not record one. */
+  direction?: "inbound" | "outbound";
   /** The other side: their number, or `{ lockedBy }` where the agent may not see it. */
   party: Contact;
   /** When the call was offered to the agent, or placed by them, with an explicit offset. */
   startedAt: IsoTimestamp;
-  outcome: PastCallOutcome;
-  /** The agent's own time on the call, in whole seconds. Only on an answered call. */
-  agentSeconds?: number;
-  /** Present only when the call was recorded. There is no playback. */
-  recorded?: true;
+  /** Whether the agent and the other side were connected. */
+  answered: boolean;
+  /** The agent's time on the call, in whole seconds. Only on an answered call. */
+  talkSeconds?: number;
 }
 
-/** A missed call is an inbound one the agent did not answer. A colleague's call, or one of unknown direction, is not. */
-export const isMissedCall = (call: Pick<PastCall, "direction" | "outcome">): boolean =>
-  call.direction === "inbound" && call.outcome !== "answered";
+/** A missed call is an inbound one the agent did not answer. */
+export const isMissedCall = (call: Pick<PastCall, "direction" | "answered">): boolean =>
+  call.direction === "inbound" && !call.answered;
 
 export interface CallHistoryRequest {
   /** The oldest instant to include. Always stated: there is no default range. */

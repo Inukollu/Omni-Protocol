@@ -2066,7 +2066,7 @@ describe("testAdapter requires each method the declarations call for", () => {
     expect(await rules({ manifest: declaring })).toEqual(["connection.getCallHistory.required"]);
     expect(await rules({ connection: { getCallHistory: undefined } })).not.toContain("connection.getCallHistory.required");
     const recent = new Date(Date.now() - 3600 * 1000).toISOString();
-    const call = { id: "c-1", direction: "inbound", party: { number: "+14155550100" }, startedAt: recent, outcome: "no-answer" } as const;
+    const call = { id: "c-1", direction: "inbound", party: { number: "+14155550100" }, startedAt: recent, answered: false } as const;
     const asked: unknown[] = [];
     const paged = async (request: { before?: string }) => {
       asked.push(request.before);
@@ -2074,8 +2074,8 @@ describe("testAdapter requires each method the declarations call for", () => {
     };
     expect(await rules({ manifest: declaring, connection: { getCallHistory: paged } })).toEqual([]);
     expect(asked).toEqual([undefined, "older"]);
-    expect(await rules({ manifest: declaring, connection: { getCallHistory: async () => ({ status: "page", calls: [{ ...call, outcome: "missed" }] }) } }))
-      .toEqual(["callHistory.call.outcome"]);
+    expect(await rules({ manifest: declaring, connection: { getCallHistory: async () => ({ status: "page", calls: [{ ...call, answered: "no" }] }) } }))
+      .toEqual(["callHistory.call.answered"]);
     expect(await rules({ manifest: declaring, connection: { getCallHistory: async () => { throw new Error("history down"); } } }))
       .toEqual(["connection.getCallHistory.rejected"]);
   });

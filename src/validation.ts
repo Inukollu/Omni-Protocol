@@ -27,7 +27,6 @@ import {
   BROWSER_ISOLATION_SCHEMES,
   HISTORY_STEPS_THAT_DIAL,
   IDLE_CAPABILITIES,
-  PAST_CALL_OUTCOMES,
   OMNI_FAILURE_CODES,
   OMNI_SUPPORTED_PROTOCOL_VERSIONS,
   TASK_COMMAND_NAMES,
@@ -3559,9 +3558,9 @@ export function validateCallHistory(result: unknown, request: { since: string; l
       into.require(!ids.has(call.id as string), "callHistory.call.id.unique", `${at}.id`, `${call.id} appears twice`);
       ids.add(call.id as string);
     }
-    if (call.direction !== undefined) into.oneOf(call.direction, ["inbound", "outbound", "internal"], "callHistory.call.direction", `${at}.direction`);
+    if (call.direction !== undefined) into.oneOf(call.direction, ["inbound", "outbound"], "callHistory.call.direction", `${at}.direction`);
     validateContactInto(call.party, `${at}.party`, into, levels);
-    into.oneOf(call.outcome, PAST_CALL_OUTCOMES, "callHistory.call.outcome", `${at}.outcome`);
+    into.require(typeof call.answered === "boolean", "callHistory.call.answered", `${at}.answered`, "a past call says whether it was answered: true or false");
     if (into.timestamp(call.startedAt, "callHistory.call.startedAt", `${at}.startedAt`)) {
       const instant = Date.parse(call.startedAt as string);
       into.require(instant >= since, "callHistory.call.since", `${at}.startedAt`, `${call.startedAt} is before since, ${request.since}`);
@@ -3570,14 +3569,11 @@ export function validateCallHistory(result: unknown, request: { since: string; l
       }
       previous = instant;
     }
-    if (call.agentSeconds !== undefined) {
-      into.require(call.outcome === "answered", "callHistory.call.agentSeconds.answered", `${at}.agentSeconds`,
-        "only an answered call has the agent's time on it; leave agentSeconds out");
-      into.require(Number.isInteger(call.agentSeconds) && (call.agentSeconds as number) >= 0, "callHistory.call.agentSeconds", `${at}.agentSeconds`,
-        "agentSeconds is a whole number of seconds, 0 or more");
-    }
-    if (call.recorded !== undefined) {
-      into.require(call.recorded === true, "callHistory.call.recorded", `${at}.recorded`, "recorded is declared by presence: send true or omit it");
+    if (call.talkSeconds !== undefined) {
+      into.require(call.answered === true, "callHistory.call.talkSeconds.answered", `${at}.talkSeconds`,
+        "only an answered call has talk time; leave talkSeconds out");
+      into.require(Number.isInteger(call.talkSeconds) && (call.talkSeconds as number) >= 0, "callHistory.call.talkSeconds", `${at}.talkSeconds`,
+        "talkSeconds is a whole number of seconds, 0 or more");
     }
   });
   return into.violations;

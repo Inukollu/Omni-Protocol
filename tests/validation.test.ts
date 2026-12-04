@@ -3084,14 +3084,14 @@ describe("every screen counts a call from the provider's answer", () => {
 
 describe("validateCallHistory", () => {
   const request = { since: "2026-12-01T00:00:00Z", limit: 3 };
-  const answered = { id: "c-2", direction: "inbound", party: { number: "+14155550100" }, startedAt: "2026-12-03T10:00:00Z", outcome: "answered", agentSeconds: 95, recorded: true };
-  const missed = { id: "c-1", direction: "inbound", party: { number: "+14155550101" }, startedAt: "2026-12-02T09:00:00+05:30", outcome: "caller-left" };
+  const answered = { id: "c-2", direction: "inbound", party: { number: "+14155550100" }, startedAt: "2026-12-03T10:00:00Z", answered: true, talkSeconds: 95 };
+  const missed = { id: "c-1", direction: "inbound", party: { number: "+14155550101" }, startedAt: "2026-12-02T09:00:00+05:30", answered: false };
   const page = (calls: unknown[], extra: Record<string, unknown> = {}) => ({ status: "page", calls, ...extra });
   const of = (result: unknown) => rules(validateCallHistory(result, request, LEVELS));
 
   it("takes a whole page, a last page, an empty one and a failure", () => {
     expect(of(page([answered, missed], { next: "cursor-1" }))).toEqual([]);
-    expect(of(page([{ ...answered, direction: "internal" }, { ...missed, direction: undefined }]))).toEqual([]);
+    expect(of(page([{ ...answered, direction: "outbound" }, { ...missed, direction: undefined }]))).toEqual([]);
     expect(of(page([]))).toEqual([]);
     expect(of({ status: "failed", failure: { code: "omni.capability-not-enabled", message: "Call history is off", retryable: false } })).toEqual([]);
     expect(of({ status: "failed", failure: { code: "omni.no-such-code", message: "x", retryable: false } })).toEqual(["failure.code.unknown"]);
@@ -3108,23 +3108,22 @@ describe("validateCallHistory", () => {
       [page([answered, { ...missed, id: "c-2" }]), "callHistory.call.id.unique"],
       [page([{ ...answered, direction: "in" }]), "callHistory.call.direction"],
       [page([{ ...answered, party: "x" }]), "contact.shape"],
-      [page([{ ...missed, outcome: "abandoned" }]), "callHistory.call.outcome"],
+      [page([{ ...missed, answered: "no" }]), "callHistory.call.answered"],
+      [page([{ ...answered, direction: "internal" }]), "callHistory.call.direction"],
       [page([{ ...answered, startedAt: "2026-12-03T10:00:00" }]), "callHistory.call.startedAt"],
       [page([{ ...answered, startedAt: "2026-11-30T23:59:59Z" }]), "callHistory.call.since"],
       [page([missed, answered]), "callHistory.order"],
-      [page([{ ...missed, agentSeconds: 0 }]), "callHistory.call.agentSeconds.answered"],
-      [page([{ ...answered, agentSeconds: 1.5 }]), "callHistory.call.agentSeconds"],
-      [page([{ ...answered, recorded: false }]), "callHistory.call.recorded"],
+      [page([{ ...missed, talkSeconds: 0 }]), "callHistory.call.talkSeconds.answered"],
+      [page([{ ...answered, talkSeconds: 1.5 }]), "callHistory.call.talkSeconds"],
     ];
     for (const [broken, rule] of cases) expect(of(broken), rule).toEqual([rule]);
   });
 
   it("calls a call missed only when it came in and was not answered", () => {
-    expect(isMissedCall({ direction: "inbound", outcome: "withdrawn" })).toBe(true);
-    expect(isMissedCall({ direction: "inbound", outcome: "answered" })).toBe(false);
-    expect(isMissedCall({ direction: "outbound", outcome: "no-answer" })).toBe(false);
-    expect(isMissedCall({ direction: "internal", outcome: "no-answer" })).toBe(false);
-    expect(isMissedCall({ outcome: "no-answer" })).toBe(false);
+    expect(isMissedCall({ direction: "inbound", answered: false })).toBe(true);
+    expect(isMissedCall({ direction: "inbound", answered: true })).toBe(false);
+    expect(isMissedCall({ direction: "outbound", answered: false })).toBe(false);
+    expect(isMissedCall({ answered: false })).toBe(false);
   });
 
   it("is a voice capability, declared by presence", () => {
