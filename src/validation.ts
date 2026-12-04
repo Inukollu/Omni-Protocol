@@ -3560,7 +3560,7 @@ export function validateCallHistory(result: unknown, request: { since: string; l
     }
     if (call.direction !== undefined) into.oneOf(call.direction, ["inbound", "outbound"], "callHistory.call.direction", `${at}.direction`);
     validateContactInto(call.party, `${at}.party`, into, levels);
-    into.require(typeof call.answered === "boolean", "callHistory.call.answered", `${at}.answered`, "a past call says whether it was answered: true or false");
+    if (call.answered !== undefined) into.require(typeof call.answered === "boolean", "callHistory.call.answered", `${at}.answered`, "answered is true or false, or absent where the platform did not record it");
     if (into.timestamp(call.startedAt, "callHistory.call.startedAt", `${at}.startedAt`)) {
       const instant = Date.parse(call.startedAt as string);
       into.require(instant >= since, "callHistory.call.since", `${at}.startedAt`, `${call.startedAt} is before since, ${request.since}`);

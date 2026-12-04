@@ -347,10 +347,10 @@ Each call:
 | `direction` | `inbound` or `outbound`. Absent where the platform did not record one. |
 | `party` | Required. The other side, as a `Contact`; the number may be locked, as on a live task. Where the provider declares `dial`, its number is a destination for `dial()`. |
 | `startedAt` | Required. When the call was offered or placed. Never before `since` (`callHistory.call.since`), newest first (`callHistory.order`). |
-| `answered` | Required. Whether the agent and the other side were connected. |
+| `answered` | Whether the agent and the other side were connected. Absent where the platform did not record it. |
 | `talkSeconds` | The agent's time on the call, in whole seconds. Only on an answered call (`callHistory.call.talkSeconds.answered`). |
 
-A missed call is an inbound call that was not answered: `isMissedCall()`.
+A missed call is an inbound call with `answered: false`: `isMissedCall()`.
 
 The harness asks for the last week, up to two pages, and holds each page to the request
 (`validateCallHistory`).

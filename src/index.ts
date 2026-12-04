@@ -1394,15 +1394,15 @@ export interface PastCall {
   party: Contact;
   /** When the call was offered to the agent, or placed by them, with an explicit offset. */
   startedAt: IsoTimestamp;
-  /** Whether the agent and the other side were connected. */
-  answered: boolean;
+  /** Whether the agent and the other side were connected. Absent where the platform did not record it. */
+  answered?: boolean;
   /** The agent's time on the call, in whole seconds. Only on an answered call. */
   talkSeconds?: number;
 }
 
 /** A missed call is an inbound one the agent did not answer. */
 export const isMissedCall = (call: Pick<PastCall, "direction" | "answered">): boolean =>
-  call.direction === "inbound" && !call.answered;
+  call.direction === "inbound" && call.answered === false;
 
 export interface CallHistoryRequest {
   /** The oldest instant to include. Always stated: there is no default range. */

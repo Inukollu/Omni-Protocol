@@ -599,7 +599,7 @@ type PastCall = {
   direction?: "inbound" | "outbound";
   party: Contact;
   startedAt: IsoTimestamp;
-  answered: boolean;
+  answered?: boolean;
   talkSeconds?: number;
 };
 

@@ -3091,7 +3091,7 @@ describe("validateCallHistory", () => {
 
   it("takes a whole page, a last page, an empty one and a failure", () => {
     expect(of(page([answered, missed], { next: "cursor-1" }))).toEqual([]);
-    expect(of(page([{ ...answered, direction: "outbound" }, { ...missed, direction: undefined }]))).toEqual([]);
+    expect(of(page([{ ...answered, direction: "outbound" }, { ...missed, direction: undefined, answered: undefined }]))).toEqual([]);
     expect(of(page([]))).toEqual([]);
     expect(of({ status: "failed", failure: { code: "omni.capability-not-enabled", message: "Call history is off", retryable: false } })).toEqual([]);
     expect(of({ status: "failed", failure: { code: "omni.no-such-code", message: "x", retryable: false } })).toEqual(["failure.code.unknown"]);
@@ -3124,6 +3124,7 @@ describe("validateCallHistory", () => {
     expect(isMissedCall({ direction: "inbound", answered: true })).toBe(false);
     expect(isMissedCall({ direction: "outbound", answered: false })).toBe(false);
     expect(isMissedCall({ answered: false })).toBe(false);
+    expect(isMissedCall({ direction: "inbound" })).toBe(false);
   });
 
   it("is a voice capability, declared by presence", () => {
