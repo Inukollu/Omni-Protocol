@@ -33,6 +33,7 @@ import {
   validateHostGuarantees,
   validateHostReport,
   validateUserDetails,
+  validateCallHistory,
   observeRules,
   ruleTested,
   validateHostMute,
@@ -58,12 +59,7 @@ export { ProtocolConformanceError, assertNoViolations, type ProtocolViolation } 
 /** A state that knows who the agent is and what they may do. */
 type SignedIn = Extract<AuthenticationState, { status: "authenticated" }>;
 
-/**
- * A part of the contract a run may never reach: state nothing obliges an adapter to publish, so
- * a fixture without it exercises none of its rules and passes clean. One subject per family of
- * rules -- each optional part of a task, each optional part of the break state and team member list, each
- * declared contribution, and each event type.
- */
+/** Parts of the contract a run may never reach; one subject per family of rules. */
 const STATE_SUBJECTS = [
   "tasks",
   "task.browsers",
@@ -104,8 +100,7 @@ const STATE_SUBJECTS = [
   "calendar",
   "team.policies",
 ] as const;
-// Pinned to the event union the way validation pins its closed sets: a type added to
-// `ProviderEvent` without a row here, or a row it lacks, is a compile error.
+// A type added to `ProviderEvent` without a row here is a compile error.
 const EVENT_TYPES: Record<ProviderEvent["type"], true> = {
   snapshot: true, "transport-status": true, "break-state": true, "task-offered": true, "task-updated": true,
   "task-audio-started": true, "task-audio-ended": true, "task-ended": true, "dial-outcome": true, announcement: true, "queue-summary": true, diagnostic: true,
@@ -119,11 +114,10 @@ const CONTRACT_SUBJECTS: readonly ContractSubject[] = [
   ...(Object.keys(EVENT_TYPES) as ProviderEvent["type"][]).map(type => `event.${type}` as const),
 ];
 
-// What the run observed. The input is untrusted and has already been reported on, so nothing
-// here assumes its shape; a subject is reached only by something the element rules would see.
+// The input is untrusted and already reported on, so nothing here assumes its shape.
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 const some = (value: unknown): boolean => Array.isArray(value) && value.length > 0;
-// A manifest without a ladder has been reported on, and declares no level: every level is refused.
+// A manifest without a ladder declares no level.
 const declaredLevels = (manifest: unknown): readonly string[] =>
   isRecord(manifest) && Array.isArray(manifest.orgLevels)
     ? manifest.orgLevels.filter(isRecord).map(level => level.id).filter((id): id is string => typeof id === "string")
@@ -222,79 +216,36 @@ export interface AdapterContractResult {
   events: ProviderEventEnvelope[];
   /** The state the session was restored with at sign-in. */
   authenticationState: AuthenticationState;
-  /**
-   * The latest signed-in state the authentication session published during the run. Equal to `authenticationState` unless
-   * the adapter republished `authenticated` -- capabilities are current, not fixed.
-   */
+  /** The latest signed-in state the session published during the run. */
   signedIn: AuthenticationState;
   /** True only when every unsubscribe, `disconnect()`, and `close()` settled without throwing. */
   disconnectWasClean: boolean;
-  /**
-   * What the run never reached, and so what a clean `violations` says nothing about. Nothing here
-   * is a violation -- an adapter with no team has nothing to exercise -- but a fixture with no
-   * tasks exercises no task rule, and an adapter's own test asserts that the subjects it meant to
-   * reach are absent from this list.
-   */
+  /** Subjects the run never reached, about which a clean `violations` says nothing. */
   notTested: readonly ContractSubject[];
   /** Every violation observed. Non-empty only when `collectOnly` suppressed the throw. */
   violations: readonly ProtocolViolation[];
-  /**
-   * Every rule the run evaluated, pass or fail: the validators' as each was applied, the stream's
-   * and the test's as each case was considered. A rule absent here was never looked at, which a
-   * clean `violations` says nothing about; a test that needs a rule to have run asserts it here.
-   */
+  /** Every rule the run evaluated, pass or fail. */
   rulesTested: ReadonlySet<string>;
 }
 
 export interface TestAdapterOptions {
   /** Return violations in the result instead of throwing. Defaults to `false`. */
   collectOnly?: boolean;
-  /**
-   * Test one ordinary lifecycle on the first task the provider offers -- accept it, open its
-   * audio on a softphone, hold and resume where offered, end the call where offered, complete it
-   * where the agent completes -- so the rules about a live call are reached rather than listed
-   * under `notTested`. Off by default, since it issues commands against whatever platform the
-   * adapter is connected to: turn it on against a test backend.
-   */
+  /** Drive one ordinary lifecycle on the first task offered. It issues real commands, so use a test backend. */
   withCall?: boolean;
   /** How long the test waits for each thing the provider owes it. Defaults to 5000. */
   timeoutMs?: number;
-  /**
-   * Builds the adapter again, as a host reload does: a new object with no memory, for the same
-   * session. Given it, the test -- once the host's muted leg is recorded -- connects a second adapter
-   * with the same context and the same store and expects its snapshot to carry the task with that
-   * leg. A platform that holds the record hands it back; an adapter that composed the record in
-   * memory has nothing, and is named. Without it the store is required and never read.
-   */
+  /** Builds a fresh adapter for the same session, as a host reload does. */
   rebuild?: () => Adapter<Channel>;
-  /**
-   * Builds the adapter again after the agent signed out, for a backend that signs the same agent
-   * in again, as a sign-in screen would. Given it, a run whose agent is banned at the end signs out,
-   * signs in, and expects the new session's snapshot to carry the same ban, its time left having
-   * run on while the agent was away. Without it, or with no ban to carry, the run lists
-   * `ban.signIn` under `notTested`.
-   */
+  /** Builds the adapter again after sign-out, to check that a ban survives signing in again. */
   signInAgain?: () => Adapter<Channel>;
-  /**
-   * The values the queue locks on this session's tasks -- a party's number or email -- as the run's
-   * author knows them. A task whose party stands locked may carry none of them anywhere else
-   * (`task.locked.leak`). Required once any task locks a party field: a run that cannot ask the
-   * question is not a pass, and says so by throwing rather than passing.
-   */
+  /** The values the queue locks on this session's tasks. Required once any task locks a party field. */
   lockedValues?: readonly string[];
 }
 
 /**
- * Adapter conformance exercise: validates the manifest, opens an authenticated session,
- * connects, checks that every method the declarations require is implemented, subscribes,
- * validates the snapshot, every delivered event, and every authentication state the session
- * publishes during the run -- against the latest session, since capabilities are current, not
- * fixed -- states a capacity, then unsubscribes and disconnects.
- *
- * Violations are collected rather than thrown from inside the adapter's own
- * dispatch path. Throwing from a subscribe listener unwinds through the provider
- * for a synchronous emitter, and is swallowed as an unhandled rejection for an
- * asynchronous one — which would let a non-conforming async adapter pass.
+ * Adapter conformance exercise: validates the manifest, session, connection, snapshot and every event, then disconnects.
+ * Violations are collected rather than thrown inside the adapter's dispatch path, so an async adapter cannot swallow them.
  */
 export async function testAdapter<C extends Channel>(
   adapter: Adapter<C>,
@@ -322,7 +273,7 @@ export async function testAdapter<C extends Channel>(
   let authentication = await adapter.createAuthenticationSession({ ...context, secrets: authenticationSecrets });
 
   let connection: Connection<C> | undefined;
-  /** Whether the run holds a client at all: false between a reload's first client going down and its second standing, and after a reload that failed. */
+  /** False between a reload's first client going down and its second standing. */
   let clientLive = true;
   let unsubscribe: (() => void) | undefined;
   let unsubscribeAuthentication: (() => void) | undefined;
@@ -341,19 +292,13 @@ export async function testAdapter<C extends Channel>(
       );
     }
 
-    // The harness knows who is signed in and what their capabilities include, so it can hold the
-    // adapter to rules the structural validators cannot check alone: a team member list never carries the
-    // agent it is published to, a lead's snapshot always carries one, nobody else's ever does.
-    // Capabilities are current, not fixed, so the session is read when something is validated,
-    // never captured at sign-in: a provider that withdraws one republishes `authenticated`, and
-    // everything published after that is held to the new set. A published state that fails
-    // validation is reported and not adopted -- the harness keeps the last session it could trust.
+    // Capabilities can change, so the current session is read at each validation.
     signedIn = authenticationState;
     const current = (): SignedIn => {
       if (signedIn === undefined) throw new Error("unreachable: the exercise has an authenticated session");
       return signedIn;
     };
-    // Off until the application has said otherwise: the provider assumes nothing of the team feature.
+    // Off until the application switches the team feature on.
     let leadFeaturesOn = false;
     const reader = (): ReaderContext => ({
       self: current().identity.id,
@@ -365,9 +310,6 @@ export async function testAdapter<C extends Channel>(
       locked: options.lockedValues,
     });
 
-    // The optional methods are optional only until something declares a need for them. Each
-    // check pairs a method with the declaration that requires it, as the guide's Live-connection
-    // table does; a missing one is a control the agent would be shown and could never use.
     const reported = new Set<string>();
     const requireMethod = (on: Connection<C>, name: keyof Connection<C>, because: string) => {
       if (typeof on[name] === "function" || reported.has(name)) return;
@@ -380,15 +322,14 @@ export async function testAdapter<C extends Channel>(
     };
     const requireCapabilityMethods = (on: Connection<C>, capabilities: UserCapabilities) => {
       if (capabilities.breaks === true) {
-        // The five stand or fall together: `granted` is a promise to honour a later commit, and
-        // an adapter with requestBreak but no commitBreak leaves an agent a break that never starts.
+        // The five break methods stand or fall together.
         for (const method of ["requestBreak", "commitBreak", "cancelBreak", "endBreak", "answerPrompt"] as const) {
           requireMethod(on, method, "the user's capabilities include breaks");
         }
       }
       if (capabilities.lead !== undefined) requireMethod(on, "executeTeam", "the user's capabilities include lead");
       if (capabilities.nextCall === true) {
-        // The ask, its withdrawal and the release stand together: a lined-up call the agent could neither withdraw nor let go is a promise with no way out.
+        // The ask, its withdrawal and the release stand together.
         for (const method of ["requestNextCall", "cancelNextCall", "releaseLinedUp"] as const) {
           requireMethod(on, method, "the user's capabilities include nextCall");
         }
@@ -400,9 +341,7 @@ export async function testAdapter<C extends Channel>(
       const own = validateAuthenticationState(state, "authentication", { levels });
       violations.push(...own);
       if (own.length > 0) return;
-      // A session that has ended takes its secrets with it: the adapter deletes them before it
-      // publishes the ending, so a reload has nothing to restore. Only an expiry whose failure is
-      // retryable keeps them, for the retry.
+      // An ended session's secrets are deleted before the ending is published.
       if (sessionEnded(state)) {
         ruleTested("authentication.secrets.retained");
         if (storedSecrets.size > 0) {
@@ -415,23 +354,15 @@ export async function testAdapter<C extends Channel>(
         violations.push(...refreshingCarriesOver(current(), state, "authentication"));
       } else if (state.status === "authenticated") {
         signedIn = state;
-        // A capability granted later requires its methods just as one declared at sign-in does.
         if (connection !== undefined) requireCapabilityMethods(connection, state.capabilities);
       }
     };
     unsubscribeAuthentication = authentication.subscribe(onAuthenticationState);
 
-    // The host's report is Omni's output, and a test that hands the adapter a malformed one is
-    // testing a host that cannot exist. Its first report and every later one are validated, a
-    // voice connection's host reports its audio and no other does, and the host the adapter
-    // receives is wrapped so the harness can tell whether the adapter ever asked.
+    // The host's reports are validated, and the host is wrapped to see whether the adapter consults it.
     violations.push(...validateHostGuarantees(context.host.guarantees, "context.host.guarantees", adapter.manifest.channel === "voice" ? context.phone : undefined));
-    // The zone is the host's to state, so a context without one is a host that cannot exist.
     violations.push(...validateTimeZone(context.timeZone, "context.timeZone"));
-    // So are the languages: what the agent reads is stated, never assumed.
     violations.push(...validateLanguages(context.languages, "context.languages"));
-    // How the agent hears the call decides what the host owns: on a softphone the host has the
-    // audio and reports it; on a hardphone, or off voice, there is none for it to report.
     violations.push(...validatePhone(context.phone, adapter.manifest, "context.phone"));
     const softphone = adapter.manifest.channel === "voice" && context.phone === "softphone";
     violations.push(...validateHostRecording(context.host.recording, softphone));
@@ -445,18 +376,15 @@ export async function testAdapter<C extends Channel>(
       violations.push({ rule: "context.host.audio.unexpected", path: "context.host.audio",
         message: adapter.manifest.channel === "voice" ? "a hardphone session has no audio in the host to report" : `a ${adapter.manifest.channel} connection has no audio for the host to report` });
     }
-    // What the host's Mute does is stated where the host holds a microphone, and nowhere else.
     violations.push(...validateHostMute(context.host.mute, softphone, "context.host.mute"));
-    // The session's store is the host's to provide: an adapter that composes a record keeps in it what its platform cannot.
     const storeShape = validateSessionStore((context as { store?: unknown }).store, "context.store");
     violations.push(...storeShape);
-    // The harness watches the store it hands over, so what an adapter leaves behind is seen rather than asked for.
+    // The store is watched so what the adapter leaves behind is seen.
     const watched = storeShape.length === 0 ? watchStore(context.store) : { store: context.store, held: new Set<string>(), everHeld: new Set<string>() };
     unsubscribeHost = context.host.subscribe(report => {
       violations.push(...validateHostReport(report, "context.host"));
     });
     const consulted = { report: false, subscribe: false };
-    // The wrapped host carries the mute kind the test's host stated, so the arms of ConnectContext still hold.
     const host = {
       guarantees: context.host.guarantees,
       ...(context.host.recording === undefined ? {} : { recording: context.host.recording }),
@@ -465,9 +393,7 @@ export async function testAdapter<C extends Channel>(
       subscribe: listener => { consulted.subscribe = true; return context.host.subscribe(listener); },
     } as ConnectContext["host"];
 
-    // A cancelled sign-in fails with the cancellation's own reason. The probe hands connect() a
-    // signal already aborted, so the answer is exact and owes nothing to the machine's speed; it
-    // gets the host and store unwrapped, so what it consults is not counted for the real connect.
+    // The probe connects on an already-aborted signal, with the host and store unwrapped.
     violations.push(...await cancelledConnect(adapter, context));
     const connecting = connectingReports({ ...context, host, store: watched.store } as ConnectContext, violations);
     const connected = connecting.context;
@@ -476,21 +402,16 @@ export async function testAdapter<C extends Channel>(
     } finally {
       connecting.settled();
     }
-    // The standing client: the first connection, then the second after a hand-over. Everything the
-    // harness asks of a connection it asks of the one that stands.
+    // The standing client: the first connection, or the second after a reload.
     let live = connection;
     // What every connection owes on connect, the first and a reloaded second alike.
     const connectObligations = (on: Connection<C>): void => {
-      // A refusal is visible on both sides: what the host would not take, the adapter is told, with the rules.
       if (adapter.manifest.timeCheck === true) requireMethod(on, "checkTime", "the manifest declares timeCheck");
       requireMethod(on, "refused", "every connection is told what the host refused");
-      // Dial is declared by presence: the capability object carries a destination policy rather
-      // than an `enabled` flag, so its presence is the declaration.
+      // Dial is declared by the capability's presence.
       if (adapter.manifest.idleCapabilities?.dial !== undefined) requireMethod(on, "dial", "the manifest declares dial");
-      // On a softphone the call's audio lands in Omni, so the adapter has to open it; on a hardphone the host opens nothing.
+      if (adapter.manifest.idleCapabilities?.callHistory === true) requireMethod(on, "getCallHistory", "the manifest declares callHistory");
       if (softphone) requireMethod(on, "openAudio", "the session is on a softphone");
-      // The microphone is the host's, so on a softphone every call can be muted by it, and the
-      // record of that leg is the provider's to take; on a hardphone the host holds no microphone.
       if (softphone) requireMethod(on, "recordStep", "the session is on a softphone, whose microphone the host mutes");
     };
     connectObligations(live);
@@ -506,20 +427,14 @@ export async function testAdapter<C extends Channel>(
 
     const eventPayloads = new Map<string, string>();
     let capacityStated: number | undefined;
-    // The test waits on events: each waiter is offered every envelope as it lands.
+    // Each waiter is offered every envelope as it lands.
     const waiters = new Set<(envelope: ProviderEventEnvelope<C>) => void>();
     const onEnvelope = (envelope: ProviderEventEnvelope<C>): void => {
       observeEvent(envelope, seen);
       const broken = validateEventEnvelope(envelope as ProviderEventEnvelope, adapter.manifest, "event", reader());
       violations.push(...broken);
       if (broken.length > 0) tellRefused({ artefact: "event", envelopeId: typeof envelope?.id === "string" ? envelope.id : undefined, violations: broken });
-      // A diagnostic is informational to a host and a failure to a conformance run: the platform
-      // under test broke a rule the adapter relies on, and a green result must not paper over it.
-      // A reload in life has no first connection: the page is gone. The test keeps its first
-      // connection up while the second reads, so a platform that pushes the open task to the new
-      // client pushes it to the old one too, and an adapter that calls a re-offer of answered work a
-      // defect is right to. That diagnostic is the test's own artefact, and is not counted while the
-      // second adapter is up; every other moment it is.
+      // A diagnostic is a failure in a conformance run.
       if (isRecord(envelope?.event) && envelope.event.type === "diagnostic") {
         violations.push({ rule: "diagnostic.raised", path: "event.diagnostic",
           message: `the provider reported a diagnostic: expected ${String(envelope.event.expected)}; observed ${String(envelope.event.observed)}` });
@@ -527,9 +442,7 @@ export async function testAdapter<C extends Channel>(
       violations.push(...notYetReadTasks(eventTasks(envelope), "event"));
       lockedPartySeen ||= eventTasks(envelope).some(locksParty);
       if (eventNamesUsers(envelope)) requireMethod(live, "getUserDetails", "an event publishes a UserId");
-      // Work is pulled, never pushed: an offer before the host stated capacity is an assignment
-      // against nothing, and an offer beyond the count is one too many -- unless the task is the
-      // host's own dial arriving, which counts against nothing.
+      // An offer needs a stated capacity, except a dial the host placed.
       if (isRecord(envelope?.event) && envelope.event.type === "task-offered") {
         if (capacityStated === undefined) {
           violations.push({ rule: "stream.taskOffered.beforeCapacity", path: "event.task",
@@ -539,8 +452,7 @@ export async function testAdapter<C extends Channel>(
             message: `a task was offered with ${stream.openCount()} already open against a stated capacity of ${capacityStated}` });
         }
       }
-      // The agent's own queue lives within capacity: told count 0, the provider clears the ask and
-      // lets the lined-up call go, so an entry published after that is a promise it cannot keep.
+      // At count 0 the provider clears the ask and releases any lined-up call.
       if (capacityStated === 0 && isRecord(envelope?.event)) {
         if (envelope.event.type === "next-call" && envelope.event.nextCall !== undefined) {
           violations.push({ rule: "stream.nextCall.stopped", path: "event.nextCall", message: "an ask for the next call was published after the host stated count 0: the agent's capacity is elsewhere, and the ask is cleared with it" });
@@ -549,8 +461,7 @@ export async function testAdapter<C extends Channel>(
           violations.push({ rule: "stream.linedUp.stopped", path: "event.linedUp", message: "a call was lined up after the host stated count 0: the agent's capacity is elsewhere, and the call goes back to the queue for anyone" });
         }
       }
-      // A re-delivered envelope is harmless and applied once; the same id carrying a different
-      // payload is a reused id, which no dedupe can make harmless, and is named.
+      // A redelivered envelope is applied once; the same id with a different payload is named.
       if (typeof envelope?.id === "string") {
         const payload = JSON.stringify(envelope.event);
         const earlier = eventPayloads.get(envelope.id);
@@ -563,18 +474,14 @@ export async function testAdapter<C extends Channel>(
         }
         eventPayloads.set(envelope.id, payload);
       }
-      // Cross-event rules apply once the stream has a beginning: the connect snapshot. An event
-      // delivered while that snapshot is read is held until it lands, and read then against it.
+      // Events delivered while the connect snapshot is read are held until it lands.
       if (seeded) violations.push(...stream.apply(envelope), ...breaks.apply(envelope), ...team.apply(envelope));
       else duringRead.push(envelope);
       events.push(envelope);
       for (const waiter of waiters) waiter(envelope);
     };
     unsubscribe = connection.subscribe(onEnvelope);
-    // A host reload is the first client dying and a second coming up in its place. The test hands
-    // the run over: the first connection is unsubscribed, disconnected and its session closed before
-    // the second connects, and the run continues on the second -- so there is no first client for a
-    // platform to push the open task back to, and nothing to exempt.
+    // A host reload: the first client goes down fully before the second connects.
     const handOver = {
       isLive: (): boolean => clientLive,
       down: async (): Promise<boolean> => {
@@ -590,17 +497,14 @@ export async function testAdapter<C extends Channel>(
         authentication = session;
         connection = second;
         live = second;
-        // The second client is held to everything the first was on connect: its methods, its session's
-        // methods, the session it publishes from here, and a capacity stated to it, since the first's
-        // statement died with the first and nothing may be assigned against a count nobody stated to it.
+        // The second client owes everything the first did on connect, including a fresh capacity.
         connectObligations(second);
         requireCapabilityMethods(second, current().capabilities);
         try { unsubscribeAuthentication?.(); } catch { /* the closed first session's subscription */ }
         unsubscribeAuthentication = session.subscribe(onAuthenticationState);
         unsubscribe = second.subscribe(onEnvelope);
         clientLive = true;
-        // The second client has been told nothing: the switch is per connection, and the reader
-        // holds its connect snapshot to no team until it is sent again, after its capacity.
+        // The lead-features switch is per connection, so it is sent again.
         leadFeaturesOn = false;
         const restated = await second.setCapacity({ count: capacityStated ?? 1 });
         violations.push(...validateResult(restated, "setCapacity", "test.reload.setCapacity"));
@@ -608,9 +512,7 @@ export async function testAdapter<C extends Channel>(
       },
     };
 
-    // Every snapshot the run reads, the connect snapshot and a reloaded client's, is read the same
-    // way: observed, validated and refused back, its terms and locks noted, and every user it names
-    // looked up and the answer held to the shape.
+    // Every snapshot the run reads, first or reloaded, is read the same way.
     const snapshotRead = async (source: Connection<C>, read: unknown, path: string): Promise<void> => {
       observeSnapshot(read as Snapshot, seen);
       const broken = validateSnapshot(read, adapter.manifest, path, reader());
@@ -621,8 +523,7 @@ export async function testAdapter<C extends Channel>(
       lockedPartySeen ||= tasks.some(locksParty);
       if (publishesUserIds(read as Snapshot)) {
         requireMethod(source, "getUserDetails", "the snapshot publishes a UserId");
-        // Required by presence is not enough: the names the snapshot published are looked up, and what
-        // comes back is held to the shape -- an empty answer to a team member list of colleagues is named.
+        // The users the snapshot names are looked up, and the answer validated.
         const named = userIdsIn(read as Snapshot);
         if (typeof source.getUserDetails === "function" && named.length > 0) {
           let described: unknown;
@@ -641,14 +542,28 @@ export async function testAdapter<C extends Channel>(
     };
     const snapshot = await connection.snapshot() as Snapshot;
     await snapshotRead(live, snapshot, "snapshot");
+    // A declared history is read once, the last week a page at a time up to two pages, and each page held to the request.
+    if (adapter.manifest.idleCapabilities?.callHistory === true && typeof live.getCallHistory === "function") {
+      const since = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
+      let before: string | undefined;
+      for (let page = 0; page < 2; page += 1) {
+        let answered: unknown;
+        try {
+          answered = await live.getCallHistory({ since, limit: 20, ...(before === undefined ? {} : { before }) });
+        } catch (error) {
+          violations.push({ rule: "connection.getCallHistory.rejected", path: "connection.getCallHistory", message: `getCallHistory rejected rather than answered: ${String(error)}` });
+          break;
+        }
+        violations.push(...validateCallHistory(answered, { since, limit: 20 }, declaredLevels(adapter.manifest), `connection.getCallHistory[${page}]`));
+        before = isRecord(answered) && typeof answered.next === "string" ? answered.next : undefined;
+        if (before === undefined) break;
+      }
+    }
     stream.seed(snapshot);
     violations.push(...breaks.seed(snapshot));
     team.seed(snapshot);
     seeded = true;
-    // A snapshot supersedes what it restates and nothing else. Of the events held during the read,
-    // a state-replacing kind is dropped, since the snapshot carries that state and must account for
-    // it; the rest -- a dial's outcome, a diagnostic, an announcement, a queue summary -- report
-    // transactions no snapshot carries, and are applied after it, in order.
+    // Of the events held during the read, kinds a snapshot restates are dropped and the rest applied in order.
     const carried = new Set<string>();
     for (const task of Array.isArray(snapshot?.tasks) ? snapshot.tasks : []) {
       if (isRecord(task) && typeof task.assignmentId === "string") carried.add(task.assignmentId);
@@ -659,7 +574,7 @@ export async function testAdapter<C extends Channel>(
         violations.push(...stream.apply(held), ...breaks.apply(held), ...team.apply(held));
         continue;
       }
-      // Evaluated where a superseded event was held: with none, the question was never asked.
+      // Marked only when a superseded event was held.
       ruleTested("snapshot.accounts.task", "snapshot.accounts.ended");
       if ((event.type === "task-offered" || event.type === "task-updated") && isRecord(event.task) && typeof event.task.assignmentId === "string" && !carried.has(event.task.assignmentId)) {
         violations.push({ rule: "snapshot.accounts.task", path: "snapshot.tasks",
@@ -673,12 +588,7 @@ export async function testAdapter<C extends Channel>(
     duringRead.length = 0;
     requireCapabilityMethods(live, current().capabilities);
 
-    // Capacity is stated, not requested: nothing may be assigned until it is, so a connection
-    // that will not accept one is a connection nothing can be given to.
-    // The guide's obligation on a voice adapter: consult the host before declaring the agent
-    // ready, and on every change. An adapter that never asked cannot have.
-    // The obligation has two halves: read the report before declaring the agent ready, and hear of
-    // every change after. An adapter that did one and not the other consulted the host once, or never.
+    // A voice adapter must read the host's report and subscribe to it.
     ruleTested("connection.host.consulted", "connection.host.subscribed");
     if (adapter.manifest.channel === "voice" && !consulted.report) {
       violations.push({ rule: "connection.host.consulted", path: "connection.host",
@@ -692,11 +602,7 @@ export async function testAdapter<C extends Channel>(
     const capacity = await connection.setCapacity({ count: capacityStated });
     const malformed = validateResult(capacity, "setCapacity", "connection.setCapacity");
     violations.push(...malformed);
-    // The provider republishes the agent's day: once connected, the identity carries the zone the
-    // host sent. That proves the round trip, not the store -- an echo passes it -- and the name
-    // says only what it tests; storage is proved by a colleague's zone arriving from getUserDetails().
-    // A zone is judged by what it denotes: Asia/Kolkata and Asia/Calcutta are one zone, and a
-    // provider that keeps the canonical name has kept the zone.
+    // The identity must carry the zone the host sent; aliases of one zone count as equal.
     if (isTimeZone(context.timeZone) && !sameTimeZone(current().identity.timeZone, context.timeZone)) {
       violations.push({
         rule: "authentication.identity.timeZone.republished",
@@ -705,15 +611,12 @@ export async function testAdapter<C extends Channel>(
       });
     }
 
-    // The provider assumes nothing of the team feature: the application says on every connect,
-    // and once it has said on, the whole team is owed, once. Before that nothing of the team
-    // reaches the lead, which the reader held the connect snapshot to. A reloaded client is a
-    // connect too: it is told again, after its capacity, and held the same way.
+    // The team feature is off until switched on; once on, the whole team is owed once.
     const switchOnLeadFeatures = async (on: Connection<C>, at: string): Promise<void> => {
       if (current().capabilities.lead === undefined || typeof on.executeTeam !== "function") return;
       const from = events.length;
       let switched: unknown;
-      // On from the moment the application says so: the provider may answer with the team at once.
+      // On before the call, since the provider may answer with the team at once.
       leadFeaturesOn = true;
       try {
         switched = await on.executeTeam({ command: { type: "lead-features", enabled: true } });
@@ -751,8 +654,7 @@ export async function testAdapter<C extends Channel>(
         context: connected, secrets: authenticationSecrets, reader, rebuild: options.rebuild, held: watched.held, handOver,
         streams: { stream, breaks, team },
       }));
-      // Every offer is owed an ending. The test ends the call it drove; anything else the
-      // provider offered and left open is an assignment whose ending never came.
+      // Every offer is owed an ending.
       ruleTested("stream.taskOffered.unended");
       for (const id of stream.unended()) {
         violations.push({ rule: "stream.taskOffered.unended", path: "event.task-ended",
@@ -765,22 +667,14 @@ export async function testAdapter<C extends Channel>(
           message: `${id} was answered dialling and never got its dial-outcome: every dial ends in exactly one, however it ended` });
       }
     }
-    // Capacity supersedes rather than accumulates, so a decrease is as ordinary as an increase: the
-    // host raises it, lowers it, and takes it away, and the provider takes each as the ceiling it is.
-    // A provider whose ceiling can only rise passes a zero it special-cases and still cannot go from
-    // five to three, so the exercise moves the axis both ways. Zero is host-stopped: the agent's
-    // capacity is elsewhere, and the provider assigns nothing and refuses nothing for it. Any offer
-    // after a lower count is caught against it (stream.taskOffered.overCapacity).
-    // A capacity is taken, never refused: each restatement is answered applied and nothing else
-    // (validateResult), and any offer after a lower count is caught against it.
+    // Capacity is restated down to zero; any later offer is checked against the lower count.
     for (const count of clientLive ? [2, 1, 0] : []) {
       capacityStated = count;
       const restated = await connection.setCapacity({ count });
       violations.push(...validateResult(restated, "setCapacity", "connection.setCapacity"));
     }
 
-    // A ban outlives the session: the agent signs out and in again and finds it waiting, or
-    // signing out would undo any ban. Its time left runs on while the agent is away.
+    // A ban outlives the session, and its time left runs on while the agent is away.
     if (options.signInAgain !== undefined && clientLive) {
       const refuse = (rule: string, path: string, message: string) => violations.push({ rule, path, message });
       const fresh = await connection.snapshot() as unknown;
@@ -837,7 +731,7 @@ export async function testAdapter<C extends Channel>(
     try { unsubscribe?.(); } catch { clean = false; }
     try { unsubscribeAuthentication?.(); } catch { clean = false; }
     try { unsubscribeHost?.(); } catch { clean = false; }
-    // A run whose reload took the first client down and stood no second holds nothing to close.
+    // A failed reload leaves nothing to close.
     if (clientLive) {
       try { await connection?.disconnect(); } catch { clean = false; }
       try { await authentication.close(); } catch { clean = false; }
@@ -852,8 +746,6 @@ export async function testAdapter<C extends Channel>(
       message: "an unsubscribe, disconnect(), or close() threw during shutdown",
     });
   }
-  // A task locked a party field and the run was not told the value: task.locked.leak was never
-  // asked, and a result that cannot say is not returned as one that passed.
   if (lockedPartySeen && options.lockedValues === undefined) {
     stopObserving();
     throw new TypeError("a task locks its party's number or email and the run states no lockedValues: task.locked.leak cannot be evaluated; pass the values the queue locked in options.lockedValues");
@@ -872,11 +764,7 @@ export async function testAdapter<C extends Channel>(
   };
 }
 
-/**
- * Whether a snapshot carries any `UserId`, which is what obliges an adapter to describe users.
- * The snapshot is untrusted input that has already been reported on, so nothing here assumes
- * its shape.
- */
+/** Whether a snapshot carries any `UserId`, which obliges the adapter to describe users. */
 function publishesUserIds(snapshot: Snapshot | undefined): boolean {
   if (snapshot?.break?.pendingPrompt?.by !== undefined) return true;
   if (snapshot?.break?.ban?.by !== undefined && snapshot.break.ban.by !== "provider") return true;
@@ -984,7 +872,7 @@ async function cancelledConnect<C extends Channel>(adapter: Adapter<C>, context:
   const { transportStatus: _unused, ...rest } = context;
   try {
     const stray = await adapter.connect({ ...rest, signal: cancel.signal } as ConnectContext);
-    try { await stray.disconnect(); } catch { /* the connection that should not exist is ended as far as it can be */ }
+    try { await stray.disconnect(); } catch { /* best effort */ }
     return [{ rule: "connect.signal.aborted", path: "connect.signal",
       message: "connect() resolved on a signal already aborted; a cancelled sign-in fails with signal.reason" }];
   } catch (error) {
@@ -1060,7 +948,6 @@ export function assertAuthenticationRestoreAndExpiry(
   }
 }
 
-/** The tasks an envelope carries: the one a task event names, or a snapshot event's list. */
 /** The failure code of a failed answer, as the provider stated it. */
 function failureCode(answer: Record<string, unknown>): unknown {
   return isRecord(answer.failure) ? answer.failure.code : undefined;
@@ -1084,6 +971,7 @@ function locksParty(task: unknown): boolean {
   return locked(task.party.number) || locked(task.party.email);
 }
 
+/** The tasks an envelope carries: the one a task event names, or a snapshot event's list. */
 function eventTasks(envelope: unknown): unknown[] {
   if (!isRecord(envelope) || !isRecord(envelope.event)) return [];
   const event = envelope.event;
@@ -1092,11 +980,7 @@ function eventTasks(envelope: unknown): unknown[] {
   return [];
 }
 
-/**
- * A task published under `not-yet-read` terms is a fact to a host and a failure to a conformance
- * run, as a diagnostic is: the platform under test could not say what it permits, and a green
- * result must not paper over it.
- */
+/** A task published under `not-yet-read` terms fails a conformance run. */
 function notYetReadTasks(tasks: readonly unknown[], path: string): ProtocolViolation[] {
   return tasks.flatMap((task, index) => isRecord(task) && task.capabilitySource === "not-yet-read"
     ? [{ rule: "capabilitySource.notYetRead", path: `${path}[${index}].capabilitySource`,
@@ -1105,13 +989,8 @@ function notYetReadTasks(tasks: readonly unknown[], path: string): ProtocolViola
 }
 
 /**
- * Capabilities are current, not fixed. A provider that withdraws one republishes `authenticated`
- * with the new set, and the next snapshot agrees with it. `states` is what the authentication
- * session published, first to last: beginning and ending `authenticated` for the same identity,
- * passing only through usable states (`expired`, `terminated` or `signed-out` ends the session instead), with at
- * least one capability gone by the end. `snapshot` is the first snapshot published after the last
- * state, validated against that sign-in -- so a team member list still published to a session that no longer
- * leads, or requests to one that may no longer join, is the failure.
+ * Asserts a withdrawn capability: `states` begin and end `authenticated` for one identity with a capability gone,
+ * and `snapshot`, the first after the last state, agrees with the last.
  */
 export function assertCapabilityWithdrawal(
   states: readonly AuthenticationState[],
@@ -1146,12 +1025,7 @@ export function assertCapabilityWithdrawal(
   );
 }
 
-/**
- * A command that arrives after its capability was withdrawn is answered `failed` with
- * `omni.capability-not-enabled`: the provider names it, so Omni never has to infer from a
- * capability change it may not have rendered yet that "no longer a lead" is the message.
- * Takes any command result -- a team command, a break method -- after such a withdrawal.
- */
+/** A command after its capability was withdrawn fails with `omni.capability-not-enabled`. */
 export function assertCommandRefusedAfterWithdrawal(result: { status: string; failure?: { code: string } }): void {
   if (result.status !== "failed") {
     throw new Error(`A command after its capability was withdrawn must fail; received ${result.status}`);
@@ -1162,17 +1036,8 @@ export function assertCommandRefusedAfterWithdrawal(result: { status: string; fa
 }
 
 /**
- * A task's capabilities are current, not fixed. A provider whose platform withdraws a permission
- * mid-task republishes the task with the set as it now stands, and a command under the withdrawn
- * capability is refused from then on. `tasks` is what the provider published for one task, first
- * to last -- the offer, then each republish -- every one validated against the manifest, all the
- * same id, with at least one capability offered by the first absent from the last. A locked
- * control is present without permission, not withdrawn: it is still drawn, so it does not count.
- * `command` is the command a host issues under a withdrawn capability: it must be clean against
- * the first task and refused against the last for want of that capability and for nothing else.
- * That pairing is what proves the refusal comes from the withdrawal rather than from a command
- * that was never issuable. Pair it with `assertCommandRefusedAfterWithdrawal` on the provider's
- * answer to the same command.
+ * Asserts a task capability withdrawn mid-task: `tasks` is one task's offer and its republishes, and `command`
+ * must pass against the first and be refused against the last only for the withdrawn capability.
  */
 export function assertTaskCapabilityWithdrawal(
   tasks: readonly Task[],
@@ -1214,10 +1079,7 @@ export function assertTaskCapabilityWithdrawal(
   }
 }
 
-/**
- * Throws unless the run reached every subject named: the paired assertion beside a clean result,
- * so a fixture that never produced a team member list cannot pass a test that meant to check one.
- */
+/** Throws unless the run reached every subject named. */
 export function assertReached(result: AdapterContractResult, subjects: readonly ContractSubject[]): void {
   const missed = subjects.filter(subject => result.notTested.includes(subject));
   if (missed.length > 0) {
@@ -1263,17 +1125,7 @@ export function assertReconnectWithMissedAssignments<C extends Channel>(
   }
 }
 
-/**
- * Validates a refused break followed by a later request that is granted.
- *
- * There is no `denied` approval: a refusal returns the agent to `not-requested`, because a
- * pending request nobody is coming to decide is worse than none. So the scenario is a request
- * that goes back to not-requested, and a later one that is granted.
- *
- * A request shows as `awaiting-approval` where a person decides, and as `granted` at once where
- * the provider decides alone; either is the request being made, and the rule is the same for
- * both.
- */
+/** Validates a refused break, which returns to `not-requested`, followed by a later granted request. */
 export function assertDeniedAndRetriedBreak(approvals: readonly BreakStatus[]): void {
   const asked = approvals.findIndex(approval => approval === "awaiting-approval" || approval === "granted");
   if (asked < 0) throw new Error("Break retry scenario requires an initial request");
@@ -1289,20 +1141,15 @@ export function assertDeniedAndRetriedBreak(approvals: readonly BreakStatus[]): 
 }
 
 // ---------------------------------------------------------------------------
-// The task stream. Each event is validated on its own; what one event may say about a task
-// depends on what was said before, and only something that watched the whole stream can hold a
-// provider to it. A task is never its audio: audio arrives on the provider's word, ends only
-// where it arrived and on work that has begun, and what follows the audio ending is the work
-// completing or ending, never a phase the audio decided.
+// The task stream: rules that span events.
 // ---------------------------------------------------------------------------
 
 const WORK_BEGUN = new Set(["in-progress", "paused", "completing"]);
-/** Where audio can arrive: a task at work. A completing task's call is over; a connect-back returns it to in-progress before any audio. */
+/** Phases where audio can arrive. */
 const AT_WORK = new Set(["in-progress", "paused"]);
 
-/** What a stream has said about the tasks it carries, and the rules across events. */
 const TASK_PHASES_ORDERED = ["pending", "confirmed", "preview", "in-progress", "paused", "completing"] as const;
-/** Where a task may be next, by the guide's transition table, closed over the phases between two publications. */
+/** Where a task may be next, by the guide's transition table. */
 const REACHABLE_PHASES: Record<string, Set<string>> = {
   pending: new Set(["pending", "confirmed", "preview", "in-progress", "paused", "completing"]),
   confirmed: new Set(["confirmed", "preview", "in-progress", "paused", "completing"]),
@@ -1312,21 +1159,17 @@ const REACHABLE_PHASES: Record<string, Set<string>> = {
   completing: new Set(["completing"]),
 };
 
-/**
- * The event kinds a snapshot restates, and so supersedes when delivered while it is read. Every
- * other kind reports a transaction no snapshot carries, and a host applies it after the snapshot.
- */
+/** Event kinds a snapshot restates, and so supersedes when delivered while it is read. */
 export const SUPERSEDED_BY_A_SNAPSHOT: ReadonlySet<string> = new Set([
   "snapshot", "transport-status", "break-state", "task-offered", "task-updated", "task-ended",
   "task-audio-started", "task-audio-ended", "team-updated", "team-member-updated", "team-member-removed", "team-policies-updated",
   "contacts-updated", "calendar-updated", "shift-updated", "phone-updated", "next-call", "lined-up", "labels-updated",
 ]);
 
+/** What a stream has said about its tasks, and the rules across events. */
 export class TaskStream {
   private readonly tasks = new Map<string, ReturnType<typeof TaskStream.stated>>();
-  // Every assignment this stream has seen, and the ones whose task has ended: an assignment is
-  // introduced once, and an event naming one that ended is the late event it is, never applied to
-  // a task that is open.
+  // An assignment is introduced once; an event naming an ended one is late and not applied.
   private readonly assignments = new Set<string>();
   private readonly endedAssignments = new Set<string>();
   /** Every assignment a `task-offered` introduced, as against one a snapshot carried: each is owed its ending. */
@@ -1334,11 +1177,7 @@ export class TaskStream {
   /** The last seconds-left value the stream read per task and field, with the provider instant it was published at. */
   private readonly countdowns = new Map<string, Map<string, { value: number; atMs: number }>>();
 
-  /**
-   * A seconds-left value is the provider's arithmetic at the instant of the publication, never a
-   * value copied from an earlier one: between two publications the countdown loses at least the
-   * seconds the provider's own clock says passed, within a second of rounding.
-   */
+  /** A countdown must fall by at least the seconds that passed on the provider's clock, within a second. */
   private holdCountdowns(id: string, task: unknown, publishedAt: unknown, at: string, refuse: (rule: string, where: string, message: string) => void): void {
     const atMs = typeof publishedAt === "string" ? Date.parse(publishedAt) : Number.NaN;
     if (!isRecord(task) || Number.isNaN(atMs)) return;
@@ -1350,7 +1189,7 @@ export class TaskStream {
       if (before !== undefined) {
         ruleTested("stream.countdown.copied");
         const elapsed = Math.floor((atMs - before.atMs) / 1000);
-        // A countdown stops at nought: an agent-command wrap that runs over restates `0`, the true value.
+        // A countdown stops at zero.
         if (elapsed > 0 && value > Math.max(0, before.value - elapsed) + 1) {
           refuse("stream.countdown.copied", `${at}.${field}`,
             `${id} said ${field} ${before.value} at ${new Date(before.atMs).toISOString()} and ${value} at ${new Date(atMs).toISOString()}: ${elapsed}s passed on the provider's clock and the countdown lost fewer; seconds left are worked out at each publication, never copied from the one before`);
@@ -1358,7 +1197,7 @@ export class TaskStream {
       }
       known.set(field, { value, atMs });
     }
-    // How far over the expected wrap counts the other way: it gains at least the seconds that passed.
+    // An overrun grows by at least the seconds that passed.
     const over = task.wrapOverSeconds;
     if (typeof over !== "number") known.delete("wrapOverSeconds");
     else {
@@ -1375,9 +1214,7 @@ export class TaskStream {
     }
     this.countdowns.set(id, known);
   }
-  // Every dial the stream can place an outcome against: one the host said it placed, or one a
-  // task carried on `onCall` or in its record -- which is how a dial made before a take-over is known
-  // to whoever holds the task now. `answered` or `ended` once its outcome arrived, since it comes once.
+  // Every dial an outcome may name, and whether its outcome has arrived.
   private readonly dials = new Map<string, "placed" | "answered" | "ended">();
   private readonly placedHere = new Set<string>();
 
@@ -1406,10 +1243,7 @@ export class TaskStream {
     }
   }
 
-  /**
-   * Why an event names no open task: the assignment ended, so this is the late event that must not
-   * land on anything, or nobody has seen it. Either way it is not applied.
-   */
+  /** Names an event's assignment as ended or unknown; either way the event is not applied. */
   private notOpen(event: Record<string, unknown>, id: string, at: string, refuse: (rule: string, where: string, message: string) => void): void {
     if (this.endedAssignments.has(id)) {
       refuse("stream.assignment.ended", `${at}.assignmentId`,
@@ -1425,17 +1259,13 @@ export class TaskStream {
   /** The assignments an offer introduced that are still open: each was owed a `task-ended` that has not come. */
   unended(): string[] { return [...this.offered].filter(id => this.tasks.has(id)); }
 
-  /** Whether an offered task is a dial arriving -- the host's own call, a connect-back -- which counts against no capacity: an entry on its call carrying a dial. */
+  /** Whether an offered task is a dial arriving, which counts against no capacity. */
   static carriesDial(task: unknown): boolean {
     if (!isRecord(task) || !Array.isArray(task.onCall)) return false;
     return task.onCall.some(entry => isRecord(entry) && typeof entry.dialId === "string");
   }
 
-  /**
-   * Whether the update shows the party being dialled again -- a connect-back, a platform's callback --
-   * the one thing that brings a completing task back: the party ringing, or joined by a dial whose
-   * answered outcome this stream saw. A stale copy carrying `joined` from a dial long over is not that.
-   */
+  /** Whether the party is being dialled again, the one thing that brings a completing task back. */
   private partyDialled(task: unknown): boolean {
     if (!isRecord(task) || !Array.isArray(task.onCall)) return false;
     return task.onCall.some(entry => isRecord(entry) && entry.role === "party"
@@ -1457,8 +1287,7 @@ export class TaskStream {
 
   private static stated(task: unknown): { phase: string; audio: string; source: string; stages: Map<string, string>; record: Set<string> | undefined; assignment: string; channel: string; completionMode: string; wrapAllowance: number | undefined; partyRingingBeforeWork: boolean } {
     const audio = isRecord(task) && (task.audio === "started" || task.audio === "ended") ? task.audio : "none";
-    // The stage of every dialled entry the room names by its dial, so an update can be held to the
-    // outcome that moves it.
+    // The stage of each dialled entry, by dial.
     const stages = new Map<string, string>();
     if (isRecord(task) && Array.isArray(task.onCall)) {
       for (const entry of task.onCall) {
@@ -1472,14 +1301,7 @@ export class TaskStream {
       phase: String(isRecord(task) ? task.phase : undefined), audio, source: String(isRecord(task) ? task.capabilitySource : undefined), stages, record: TaskStream.record(task), assignment: String(isRecord(task) ? task.assignmentId : undefined) };
   }
 
-  /**
-   * Takes a resync snapshot -- a `snapshot` event, or the read a reloaded client makes -- as the
-   * state now, and first holds it to what the stream knew. A snapshot replaces state; it does not
-   * get to forget it. A task it carries that the stream already held may not go backwards, lose an
-   * entry of its record, return to not-yet-read terms, or be at work without the audio the stream
-   * held up: audio ends on task-audio-ended and the call moves on, so a task still in-progress or
-   * paused without its audio is a snapshot that lost state, not a call that ended.
-   */
+  /** Holds a resync snapshot to what the stream knew, then takes it as the state now. */
   resync(snapshot: unknown, at: string): ProtocolViolation[] {
     const found: ProtocolViolation[] = [];
     const refuse = (rule: string, where: string, message: string) => found.push({ rule, path: where, message });
@@ -1487,7 +1309,7 @@ export class TaskStream {
     if (isRecord(snapshot) && Array.isArray(snapshot.tasks)) {
       snapshot.tasks.forEach((task, index) => {
         if (!isRecord(task) || typeof task.assignmentId !== "string") return;
-        // A snapshot from a provider with a clock is a publication at providerTime; the countdowns it carries are held to it.
+        // Countdowns are held to the snapshot's providerTime.
         if (typeof snapshot.providerTime === "string") this.holdCountdowns(task.assignmentId, task, snapshot.providerTime, `${at}.tasks[${index}]`, refuse);
         else this.countdowns.delete(task.assignmentId);
         const was = this.tasks.get(task.assignmentId);
@@ -1496,7 +1318,7 @@ export class TaskStream {
           refuse("stream.snapshot.capabilitySource", `${at}.tasks[${index}].capabilitySource`,
             `${task.assignmentId} was published under ${was.source} terms and the snapshot says not-yet-read: terms once read stay read`);
         }
-        // A record once read is not unread: a resync restates it whole, or with more, never with less.
+        // A resync may not lose a record entry.
         const lost = TaskStream.lost(was.record, TaskStream.record(task));
         if (lost.length > 0) {
           refuse("stream.snapshot.history", `${at}.tasks[${index}].history`,
@@ -1550,8 +1372,6 @@ export class TaskStream {
       case "task-offered": {
         ruleTested("stream.taskOffered.duplicate");
         if (id === undefined) break;
-        // An assignment is introduced once: not while it is open, and never again once it has ended,
-        // whatever the platform did with its own handle.
         if (this.assignments.has(id)) {
           refuse("stream.taskOffered.duplicate", `${at}.task.assignmentId`,
             known !== undefined ? `${id} is already on the stream; an offer introduces an assignment once` : `${id} was already an assignment on this stream: an assignment is named once per offer and never reused, whatever the platform does with its own handle`);
@@ -1570,22 +1390,14 @@ export class TaskStream {
           refuse("stream.taskUpdated.unknown", `${at}.task.assignmentId`, `${id} was never offered or carried on a snapshot`);
           break;
         }
-        // The rules about a known task are evaluated only once there is one.
         this.holdCountdowns(id, event.task, isRecord(envelope) ? envelope.occurredAt : undefined, `${at}.task`, refuse);
         ruleTested("stream.taskUpdated.capabilitySource", "stream.taskUpdated.phase", "stream.taskUpdated.audioOpen",
           "stream.taskUpdated.history", "stream.taskAudioEnded.follow", "stream.taskUpdated.audio", "stream.taskUpdated.stage", "stream.taskUpdated.stage.lingering");
-        // Terms once read stay read. A re-read that fails is not a new fact about the task, so the
-        // last statement stands and the failure is a diagnostic; not-yet-read is a place a task
-        // starts from, never one it returns to.
         if ((known.source === "queue" || known.source === "nobody") && isRecord(event.task) && event.task.capabilitySource === "not-yet-read") {
           refuse("stream.taskUpdated.capabilitySource", `${at}.task.capabilitySource`,
             `${id} was published under ${known.source} terms and now says not-yet-read: terms once read stay read, and a re-read that fails is a diagnostic, not a republish`);
         }
-        // A task does not go backwards. The stream sees publications, not transitions, and a task may
-        // pass through a phase between two, so what is refused is a phase unreachable from the last
-        // one read by the guide's table: back to pending, back to confirmed once work began, out of
-        // completing except through a connect-back -- which the update itself shows, the party
-        // carrying the host's dial.
+        // The stream sees publications, not transitions, so only an unreachable phase is refused.
         {
           const from = known.phase;
           const to = isRecord(event.task) ? String(event.task.phase) : "";
@@ -1598,7 +1410,6 @@ export class TaskStream {
             }
           }
         }
-        // A record once read is not unread: an update restates it whole, or with more, never with less.
         {
           const lost = TaskStream.lost(known.record, TaskStream.record(event.task));
           if (lost.length > 0) {
@@ -1606,9 +1417,6 @@ export class TaskStream {
               `${id}'s record lost ${lost.join(", ")} on the update: an entry read by the host stays in the record until the task ends`);
           }
         }
-        // A task completes after its audio ends, never around it: an update that moves a task to
-        // completing while the stream holds its audio as started is a call whose audio never ended,
-        // whoever caused the ending -- the test's end-call, a take-over, the provider's own hand.
         {
           const to = isRecord(event.task) ? String(event.task.phase) : "";
           if (to === "completing" && known.audio === "started" && known.phase !== "completing") {
@@ -1616,7 +1424,7 @@ export class TaskStream {
               `${id} moves to completing with its audio still started: the audio ends first, on task-audio-ended, and a wrap-up with the call still up is audio that never ended`);
           }
         }
-        // The connect-back that brings a completing task back is the one exception here too.
+        // A connect-back is the one exception.
         if (known.audio === "ended") {
           const phase = isRecord(event.task) ? String(event.task.phase) : "";
           if (phase !== "completing" && !(known.phase === "completing" && this.partyDialled(event.task))) {
@@ -1624,25 +1432,20 @@ export class TaskStream {
               `after its audio ended, ${id} completes or ends; ${phase} is a phase the audio does not decide`);
           }
         }
-        // A task replaces the task, and an update re-states audio without moving it: the
-        // transitions belong to task-audio-started and task-audio-ended. Releasing ended is the
-        // one move an update may make, since wrapped audio has nothing left to end.
+        // Only task-audio events move audio; an update may release ended to none.
         {
           const next = TaskStream.stated(event.task);
           if (known.audio !== next.audio && !(known.audio === "ended" && next.audio === "none")) {
             refuse("stream.taskUpdated.audio", `${at}.task.audio`,
               `a task-updated re-states audio, it does not move it: ${id} held ${known.audio} and the update says ${next.audio}; audio arrives on task-audio-started and ends on task-audio-ended`);
           }
-          // The same pairing for a dialled entry: the dial-outcome is the transition, the stage is
-          // the state, and the outcome comes first. An update that joins an entry on its own is
-          // moving what only an answered outcome moves.
+          // Only an answered dial-outcome moves a dialled entry to joined.
           for (const [dialId, stage] of next.stages) {
             if (stage === "joined" && known.stages.get(dialId) === "ringing" && this.dials.get(dialId) !== "answered") {
               refuse("stream.taskUpdated.stage", `${at}.task.onCall`,
                 `a task-updated re-states a stage, it does not move it: ${dialId} was ringing and the update says joined before any answered dial-outcome for it`);
             }
-            // joined is transient: it appears on the publication that follows the answered outcome and
-            // on no later one, so a stale copy still carrying it cannot pass as a connect-back.
+            // joined is stated once, on the publication after the answered outcome.
             if (stage === "joined" && known.stages.get(dialId) === "joined") {
               refuse("stream.taskUpdated.stage.lingering", `${at}.task.onCall`,
                 `${dialId} was already published joined and the update says it again: joined is transient, stated once on the publication after the answered outcome, and a party with no stage is on the call`);
@@ -1659,8 +1462,7 @@ export class TaskStream {
           this.notOpen(event, id, at, refuse);
           break;
         }
-        // Ring-back is audio: a task whose party the host is dialling has audio from dialling on,
-        // whatever its phase; every other task not at work has none.
+        // Ring-back is audio, so a party being dialled may have audio before work begins.
         if (known.channel !== "voice") {
           refuse("stream.taskAudio.channel", `${at}.type`, "only a voice task has audio transitions");
           break;
@@ -1702,20 +1504,14 @@ export class TaskStream {
           this.notOpen(event, id, at, refuse);
           break;
         }
-        // A voice task ends after its audio ends, never around it, whatever the outcome: a take-over
-        // and a lead leaving included. An ending with the audio still up leaves the host holding an
-        // open audio session and an open leg on a task that no longer exists.
         ruleTested("stream.taskEnded.audioOpen");
         if (known.audio === "started") {
           refuse("stream.taskEnded.audioOpen", `${at}.assignmentId`,
             `${id} ended with its audio still started: the audio ends first, on task-audio-ended, whatever the outcome`);
         }
-        // Off voice there is no audio event, so the update that moves a task to completing is the
-        // provider's word that interaction ended and the moment the wrap allowance starts. A provider
-        // that completes the task itself with an allowance to run has to have started the clock:
-        // completed from in-progress, the allowance it stated was never given.
+        // Off voice, completing marks the end of interaction and starts the wrap allowance.
         ruleTested("stream.taskEnded.unwrapped");
-        // An agent's own complete cuts the wrap short from wherever the task stands, so that ending says by agent and is not this.
+        // An agent's own complete is exempt.
         if (known.channel !== "voice" && known.completionMode === "provider-automatic" && known.wrapAllowance !== undefined && known.wrapAllowance > 0
           && known.phase !== "completing" && isRecord(event.outcome) && event.outcome.type === "completed" && event.outcome.by === "provider") {
           refuse("stream.taskEnded.unwrapped", `${at}.outcome`,
@@ -1725,9 +1521,7 @@ export class TaskStream {
         this.tasks.delete(id);
         break;
       case "dial-outcome": {
-        // An outcome ends a dial somebody placed, once. The task it names may already have ended;
-        // a dial placed late routinely outlives its call, which is why the dial has its own identity,
-        // and why the outcome names the assignment: the host routes it to that life, ended or not.
+        // A dial can outlive its call, so its outcome may name an ended task.
         ruleTested("stream.assignment.unknown");
         if (typeof event.assignmentId === "string" && !this.assignments.has(event.assignmentId)) {
           refuse("stream.assignment.unknown", `${at}.assignmentId`, `${event.assignmentId} is not an assignment this stream has seen`);
@@ -1763,11 +1557,11 @@ interface CallTest<C extends Channel> {
   rebuild: (() => Adapter<Channel>) | undefined;
   /** Every key the watched store currently holds. */
   held: ReadonlySet<string>;
-  /** Whether the store was ever seen to hold a key naming the task, which is what makes call.store.retained evaluable. */
+  /** Whether the store ever held a key naming the task. */
   everHeldForTask: (tpromptId: string) => boolean;
-  /** Takes the first client down and brings the second up in its place: what a host reload is. Coming up holds the second to everything the first was on connect. */
+  /** Takes the first client down and brings the second up, as a host reload does. */
   handOver: { isLive: () => boolean; down: () => Promise<boolean>; up: (session: Awaited<ReturnType<Adapter<C>["createAuthenticationSession"]>>, second: Connection<C>) => Promise<void> };
-  /** Reads a snapshot as the connect snapshot was read: observed, validated, its users described, its locks and terms noted. */
+  /** Reads a snapshot the way the connect snapshot was read. */
   snapshotRead: (source: Connection<C>, snapshot: unknown, path: string) => Promise<void>;
   /** The streams the run holds its events to, re-seeded from the reloaded client's snapshot. */
   streams: { stream: TaskStream; breaks: BreakStream; team: TeamStream };
@@ -1781,13 +1575,7 @@ interface CallTest<C extends Channel> {
   timeoutMs: number;
 }
 
-/**
- * One ordinary lifecycle on the first task offered, each step held to the rules a host holds a
- * provider to: the command validated against the task as published, the result validated for the
- * method, and the event the provider owes in return awaited -- a step that never arrives is a
- * violation naming what was owed. The test stops where the task offers no way on (no `endCall`,
- * a provider that completes for itself) and says nothing about what it could not reach.
- */
+/** Drives one ordinary lifecycle on the first task offered and validates each step. It stops where the task offers no way on. */
 async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<ProtocolViolation[]> {
   const found: ProtocolViolation[] = [];
   const refuse = (rule: string, path: string, message: string) => found.push({ rule, path, message });
@@ -1819,7 +1607,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
   // The call's audio session, opened on the first client and opened again on a reloaded second.
   let session: Record<string, unknown> | undefined;
   const recordSurvivesReload = async (at: string): Promise<void> => {
-    // Each reload rule is marked where it is decided, never up front: a rebuild that throws has looked at nothing else.
+    // Each reload rule is marked where it is decided.
     ruleTested("test.reload.rejected");
     let again: Adapter<C>;
     try {
@@ -1828,22 +1616,21 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
       refuse("test.reload.rejected", "test.reload", `building the adapter again threw: ${String(error)}`);
       return;
     }
-    // The same provider, built again: a different manifest is a different adapter, and proves nothing about this one.
+    // A different manifest is a different adapter.
     ruleTested("test.reload.manifest");
     if (again.manifest.id !== call.manifest.id) {
       refuse("test.reload.manifest", "test.reload.manifest",
         `rebuild returned an adapter for ${String(again.manifest.id)}; the reload is of ${String(call.manifest.id)}`);
       return;
     }
-    // The first client dies first, as it does on a reload: from here the run has no connection until the second stands.
+    // The first client goes down before the second connects.
     ruleTested("test.reload.handover");
     if (!await call.handOver.down()) {
       refuse("test.reload.handover", "test.reload", "taking the first client down threw: an unsubscribe, disconnect() or close() failed");
     }
     try {
       const restoredSession = await again.createAuthenticationSession({ ...call.context, secrets: call.secrets });
-      // The reload is a restore before it is anything else: the second session stands authenticated
-      // as the same person, from the secrets alone, or nothing it reads afterwards is this session's.
+      // The second session must restore the same identity from the secrets alone.
       const restored = await (restoredSession as unknown as { state(): Promise<unknown> }).state();
       found.push(...validateAuthenticationState(restored, "test.reload.session", { levels: declaredLevels(call.manifest) }));
       ruleTested("test.reload.session");
@@ -1851,8 +1638,8 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
       if (!same) {
         refuse("test.reload.session", "test.reload.session",
           `a second adapter built from the same session and secrets did not restore it: the authentication session says ${String(isRecord(restored) ? restored.status : restored)}${isRecord(restored) && isRecord(restored.identity) ? ` as ${String(restored.identity.id)}` : ""}, and the session is ${String(call.reader().self)}`);
-        // A reload that cannot restore the session is a sign-in screen, not a connection: the run ends here.
-        try { await restoredSession.close(); } catch { /* the session that would not restore is closed as far as it can be */ }
+        // Without a restored session the run ends here.
+        try { await restoredSession.close(); } catch { /* best effort */ }
         return;
       }
       const reconnecting = connectingReports(call.context, found);
@@ -1862,14 +1649,10 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
       } finally {
         reconnecting.settled();
       }
-      // From here the second client is the run's connection, held to everything the first was on
-      // connect: what it publishes is validated as before.
       await call.handOver.up(restoredSession, second);
       call.connection = second;
       const snapshot = await second.snapshot() as unknown;
-      // The second adapter's snapshot is read as the connect snapshot was, and the streams take it
-      // as the state now the way they take any resync: held to what they knew, then replaced. A reload
-      // is a place the stream's rules keep working, not one where they all stop.
+      // The reloaded snapshot is read and resynced like any other.
       await call.snapshotRead(second, snapshot, "test.reload.snapshot");
       found.push(...call.streams.stream.resync(snapshot, "test.reload.snapshot"));
       found.push(...call.streams.breaks.seed(snapshot));
@@ -1885,7 +1668,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
       ruleTested("test.reload.history");
       const history = carried.history;
       const steps: unknown[] = isRecord(history) && Array.isArray(history.steps) ? history.steps : [];
-      // A record once read is not unread across a reload either: every entry the first adapter published is here.
+      // Every entry the first adapter published must survive the reload.
       const before = latestTask().history;
       const wasRead = isRecord(before) && Array.isArray(before.steps) ? before.steps.filter(isRecord) : [];
       const lost = wasRead.filter(entry => !steps.some(now => isRecord(now) && now.step === entry.step && now.at === entry.at))
@@ -1902,9 +1685,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
         refuse("test.reload.history", "test.reload.history",
           `the reloaded record's muted leg at ${at} says mutedBy ${String(leg.mutedBy)}; the host reported host`);
       }
-      // The test goes on with the task as the reloaded client holds it. The first client's audio
-      // session died with it: a host opens audio on a task arriving with audio started on a
-      // snapshot, so the test opens it again on the second and holds the answer as it held the first.
+      // The first audio session died with the first client, so the audio is opened again.
       task = carried;
       if (call.softphone && carried.audio === "started") {
         if (session !== undefined && typeof session.close === "function") {
@@ -1924,15 +1705,11 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
     }
   };
 
-  // A task's keys are gone with the task. A task-scoped key carries the task id, so the watched
-  // store says which keys were the task's; one still held after task-ended is a key about to be
-  // inherited by the next offer of the same id, since a platform retires an id minutes after closing it.
+  // A task's store keys must be gone when the task ends.
   let retainedAtEnd: Set<string> | undefined;
   const storeReleased = async (): Promise<void> => {
     await Promise.resolve(); await Promise.resolve();
-    // A task's key names the task delimited, not as a run of characters inside another id, and the
-    // rule is evaluated only where the store was ever seen to hold such a key: an adapter whose keys
-    // name nothing the harness can see leaves the rule unasked, which the result says.
+    // Evaluated only where the store was ever seen to hold a key naming the task.
     const retained = [...call.held].filter(key => namesTask(key, tpromptId));
     retainedAtEnd = new Set(retained);
     if (call.everHeldForTask(tpromptId)) ruleTested("test.store.retained");
@@ -1941,8 +1718,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
         `${tpromptId} has ended and the session's store still holds ${retained.join(", ")}: a task's keys go with the task, or the next offer of the same id inherits them`);
     }
   };
-  // A key written about the task after its end -- a persist hung off a timer, a late command -- is the
-  // same hazard arriving later, so the store is read once more when the test is done.
+  // Checks for keys written about the task after its end.
   const nothingLate = (): void => {
     if (retainedAtEnd === undefined) return;
     ruleTested("test.store.late");
@@ -2015,13 +1791,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
     return declared !== undefined && !(isRecord(declared) && declared.lockedBy !== undefined);
   };
 
-  // Audio may arrive any time after the accept, before or after the task's own update says
-  // in-progress: the event is the provider's word that the audio should attach, never a reply to
-  // openAudio, so the test looks for it from the accept rather than from the last update it read.
-  // 0. A deadline stated is a deadline kept. Where the first offer says how long it has, within
-  // what the test will wait, the test leaves it alone and expects the provider to end it expired
-  // when it runs out; the next offer is the one tested. Offers with no deadline, or a longer one,
-  // leave this rule unreached, and the result says so.
+  // 0. An offer whose deadline falls within the timeout must end expired; the next offer is the one tested.
   const settleMs = Number(call.manifest.settleMs);
   const lapse = latestTask().phase === "pending" ? latestTask().expiresInSeconds : undefined;
   if (typeof lapse === "number" && lapse * 1000 <= call.timeoutMs) {
@@ -2040,7 +1810,6 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
     if (!(outcome.type === "expired" && outcome.phase === "pending")) {
       refuse("test.offer.expired", "test.offer", `${lapsedId} lapsed unanswered and ended ${String(outcome.type)}: an offer nobody answered before its deadline ends expired naming pending`);
     }
-    // The next offer is the one tested; a provider with nothing more to offer ends the test here.
     const next = await waitFor("a task-offered after the lapsed one", envelope => {
       const event = envelope.event as Record<string, unknown>;
       return event.type === "task-offered" && isTask(event.task) && event.task.assignmentId !== lapsedId ? event.task : undefined;
@@ -2048,20 +1817,17 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
     if (next === undefined) return found;
     task = next.found; cursor = next.at; tpromptId = task.assignmentId as string;
   }
+  // Audio may arrive any time after the accept, so it is looked for from here.
   const acceptedAt = call.events.length;
   // 1. Accept the offer, if it is one.
   if (latestTask().phase === "pending") {
     if (await send({ type: call.channel === "voice" ? "answer" : "accept" }) === undefined) return found;
     if (await updated(t => t.phase !== "pending", "the task leaving pending after it was accepted") === undefined) return found;
   }
-  // 2. A preview: press Call, which is a dial. Where the preview says how long it has, within what
-  // the test will wait, the deadline is kept to its atDeadline first: under provider-dials the
-  // provider dials when it runs out and the test presses nothing; under host-dials and waits the
-  // preview stands until then, and the test presses Call at zero as the agent computer would.
+  // 2. A preview: its deadline is held to its atDeadline, then Call is pressed if still needed.
   if (latestTask().phase === "preview") {
     const left = latestTask().previewEndsInSeconds;
     const atDeadline = latestTask().atDeadline;
-    // Under provider-dials the provider places the call, and the agent computer presses nothing.
     let pressCall = true;
     if (typeof left === "number" && left * 1000 <= call.timeoutMs && typeof atDeadline === "string") {
       ruleTested("test.preview.deadline");
@@ -2077,8 +1843,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
         }
         pressCall = false;
       } else {
-        // Nothing may move the preview before its deadline under host-dials or waits: the test
-        // waits the seconds out and expects the task where it left it.
+        // Under host-dials or waits, nothing may move the preview before its deadline.
         const moved = await updated(t => t.phase !== "preview", "nothing", { ms: left * 1000, onExpiry: () => undefined });
         if (moved !== undefined) {
           refuse("test.preview.deadline", "test.preview", `${tpromptId} is a preview under ${atDeadline} with ${left}s left, and the provider moved it to ${String(moved.found.phase)} before the deadline: under ${atDeadline} the preview stands until the agent computer dials, or for as long as the agent needs`);
@@ -2094,9 +1859,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
     }
     if (latestTask().phase === "preview" && await updated(t => t.phase === "in-progress" || t.phase === "completing", pressCall ? "the task leaving preview after Call" : "the task leaving preview after the provider's dial") === undefined) return found;
   }
-  // The other direction of step 4, wherever the task stands outside the interaction phases with the
-  // control still declared: a host holds it back (command.phase.interaction), and an adapter that
-  // receives it anyway must refuse it -- so the test sends it past the validator and expects failed.
+  // A host never sends hold outside the interaction phases; an adapter that gets one must refuse it.
   const holdRefusedOutsideInteraction = async (): Promise<void> => {
     ruleTested("test.command.rejected", "test.command.interaction");
     const phase = String(latestTask().phase);
@@ -2131,9 +1894,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
     if (malformed.length === 0 && isRecord(opened) && opened.status === "opened") session = opened.audio as unknown as Record<string, unknown>;
     else if (malformed.length === 0 && isRecord(opened)) refuse("test.openAudio.unavailable", "test.openAudio", "a softphone session's adapter could not open the call's audio");
   }
-  // 3b. The microphone is the host's. With the audio open, the test mutes it for a moment and
-  // reports the leg the provider's record would otherwise miss -- begun, then ended -- and
-  // expects each report recorded. If the provider restates the task's record afterwards, the leg is in it.
+  // 3b. The test mutes the host's microphone briefly and reports the leg.
   const canonicalTimes = new Map<string, string>();
   const reportedLegs: { at: string | undefined; task: Record<string, unknown>; closedAs?: number }[] = [];
   /** The duration the provider's record states for the leg at `at`, as the task stands now. */
@@ -2146,7 +1907,6 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
   const canRecordMute = session !== undefined && typeof session.setMuted === "function" && typeof call.connection.recordStep === "function";
   const report = async (body: Record<string, unknown>): Promise<void> => {
       ruleTested("test.recordStep.rejected", "test.recordStep.failed");
-      // The test holds its own report to the contract before it crosses, as a host must.
       const leg = { assignmentId: tpromptId, step: "muted", mutedBy: "host", ...body };
       const own = validateHistoryReport(leg, "test.recordStep.report", call.manifest, latestTask());
       found.push(...own);
@@ -2171,7 +1931,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
       }
     };
   const setMuted = (muted: boolean) => {
-      // No session, nothing to mute: a reload whose second client could not open the audio has been named already.
+      // No session means nothing to mute.
       if (session === undefined) return;
       try { (session.setMuted as (muted: boolean) => void)(muted); }
       catch { refuse("test.openAudio.setMuted", "test.openAudio", `the audio session threw on setMuted(${String(muted)})`); }
@@ -2181,23 +1941,19 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
     const began = Date.now();
     setMuted(true);
     await report({ at });
-    // A leg's duration is whole seconds and a leg shorter than one cannot be stated, so the mute holds for one.
+    // A leg is stated in whole seconds, so the mute lasts one.
     await new Promise<void>(resolve => setTimeout(resolve, 1000));
     setMuted(false);
     await report({ at, seconds: Math.round((Date.now() - began) / 1000), ended: true });
     reportedLegs.push({ at: canonicalTimes.get(at), task: latestTask() });
-    // 3c. A host reload destroys the adapter object and keeps the session's store. Built again from
-    // the same session, a second adapter carries the task and the leg -- from its platform, or from
-    // the store -- or it composed the record in memory and the record died with it.
+    // 3c. A reload must keep the task and its muted leg.
     if (call.rebuild !== undefined && canonicalTimes.has(at)) {
       await recordSurvivesReload(canonicalTimes.get(at)!);
-      // A reload that stood no client ends the run: there is nothing left to call.
+      // A reload with no standing client ends the run.
       if (!call.handOver.isLive()) return found;
     }
   }
-  // The host's Mute is unavailable on hold, and the host promised as much at sign-in: a host holds the
-  // report back (historyReport.muted.held), and an adapter that receives one anyway must refuse it --
-  // so the test sends a mute begun on hold past the validator and expects failed.
+  // A mute begun on hold must be refused by the adapter.
   const muteRefusedOnHold = async (): Promise<void> => {
     ruleTested("test.recordStep.rejected", "test.recordStep.held");
     const leg = { assignmentId: tpromptId, step: "muted", mutedBy: "host", at: new Date().toISOString() };
@@ -2216,9 +1972,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
         `the provider refused the mute begun on hold as ${String(failureCode(answer))}: a refusal because the caller is on hold answers omni.on-hold, so the agent application can say resume first`);
     }
   };
-  // Ending my part from hold would leave the caller in the hold with nobody coming back to them: a
-  // host holds it back (command.endCall.held), and an adapter that receives it anyway must refuse
-  // it -- so the test sends it past the validator and expects failed.
+  // An end-call on hold must be refused by the adapter.
   const endCallRefusedOnHold = async (): Promise<void> => {
     ruleTested("test.command.rejected", "test.command.held");
     let answer: unknown;
@@ -2231,7 +1985,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
     if (isRecord(answer) && answer.status !== "failed") {
       refuse("test.command.held", "test.command.end-call",
         "the provider ended the agent's part with the caller on hold: end-call waits for resume, and the adapter is the second gate");
-      // Applied, the task leaves paused; the run reads where the adapter put it rather than resuming a call it ended.
+      // If applied, the task leaves paused.
       await updated(t => t.phase !== "paused", "the task after an end-call applied from hold");
     } else if (isRecord(answer) && failureCode(answer) !== "omni.on-hold") {
       refuse("test.command.held", "test.command.end-call",
@@ -2244,16 +1998,14 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
       if (await updated(t => t.phase === "paused", "the task pausing after hold") !== undefined) {
         if (canRecordMute) await muteRefusedOnHold();
         if (call.channel === "voice" && offers("endCall")) await endCallRefusedOnHold();
-        // An adapter that ended the agent's part from hold has nothing left to resume; the run goes on from where it put the task.
+        // An end-call applied from hold leaves nothing to resume.
         if (latestTask().phase === "paused" && await send({ type: "resume" }) !== undefined) {
           await updated(t => t.phase === "in-progress", "the task resuming after resume");
         }
       }
     }
   }
-  // 4a. Schedule a follow-up, where the task offers it: applied says it is on the calendar, and the
-  // calendar-updated that shows it is owed within the manifest's bound. The time is the provider's
-  // own: a day after the instant it published the offer, so no clock of the runner's is read.
+  // 4a. Schedule a follow-up a day after the offer, by the provider's clock, and expect it on the calendar.
   if (latestTask().phase === "in-progress" && offers("schedule")) {
     const publishedAt = call.events.slice(0, cursor).reverse().find(envelope => {
       const event = envelope.event as Record<string, unknown>;
@@ -2279,23 +2031,17 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
       }
     }
   }
-  // 5. End the call, where the agent may -- with the microphone muted, as agents do. The leg left
-  // open at audio end is the provider's to close, since the provider knows the instant the audio
-  // ended; the host's own closing report can only follow what it hears, is answered recorded, and
-  // changes nothing. So the test mutes, does not report the end before end-call, and reports it
-  // after the audio has ended.
+  // 5. End the call with the microphone muted; the provider closes the open leg at audio end.
   if (call.channel === "voice" && latestTask().phase === "in-progress" && offers("endCall")) {
     let openLeg: { at: string; began: number; task: Record<string, unknown> } | undefined;
     if (canRecordMute && session !== undefined) {
-      // The task as published before the call ends: the completing publication that follows is the restatement held to carrying this leg.
+      // The task as published before the call ends.
       openLeg = { at: new Date().toISOString(), began: Date.now(), task: latestTask() };
       setMuted(true);
       await report({ at: openLeg.at });
     }
     if (await send({ type: "end-call" }) !== undefined) {
-      // A task that completes with its audio still up is refused by the stream as it passes
-      // (stream.taskUpdated.audioOpen); the test does not also wait out the clock for an ending
-      // that is not coming, so the run reads by the rule and not by its timeout.
+      // Stops on audio end, or on completing, which the stream already refuses while audio is up.
       const audioEnded = await waitFor("task-audio-ended after end-call", envelope => {
         const event = envelope.event as Record<string, unknown>;
         if (event.type === "task-audio-ended" && event.assignmentId === tpromptId) return "ended" as const;
@@ -2306,9 +2052,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
       const completing = await updated(t => t.phase === "completing", "the task completing after its audio ended");
       if (openLeg !== undefined) {
         setMuted(false);
-        // The provider closed this leg at audio end, in the completing publication; the host's report,
-        // stated at the record's grain (a leg that rounds to nought is 1), changes nothing, and the
-        // record as it stands now is what every later restatement is held to.
+        // The host's closing report must not change the duration the provider stated.
         const before = closedAs(openLeg.at);
         await report({ at: openLeg.at, seconds: Math.max(1, Math.round((Date.now() - openLeg.began) / 1000)), ended: true });
         reportedLegs.push({ at: canonicalTimes.get(openLeg.at), task: openLeg.task, closedAs: before });
@@ -2321,10 +2065,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
   if (typeof (session as { close?: unknown } | undefined)?.close === "function") {
     try { (session as { close: () => void }).close(); } catch { refuse("test.openAudio.close", "test.openAudio", "the audio session threw on close"); }
   }
-  // 6. Complete, under either mode: the agent may finish early and the provider is free to end at
-  // once. Only a task with no wrap at all has nothing to complete, and there the test waits for the
-  // provider. A conversation has no audio to end and no completing phase to wait for: a chat or an
-  // email, and a voice task offering no end-call, is completed from where it stands.
+  // 6. Complete from where the task stands, unless it has no wrap and the provider ends it.
   const completable = latestTask().phase === "completing" || latestTask().phase === "in-progress" || latestTask().phase === "paused";
   if (!(latestTask().completionMode === "provider-automatic" && latestTask().wrapAllowance === 0) && completable) {
     const command: Record<string, unknown> = { type: "complete" };
@@ -2333,9 +2074,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
       command.outcome = (outcomes.codes[0] as Record<string, unknown>).id;
     }
     if (await send(command) !== undefined) {
-      // applied says the provider has completed the task, and its ending follows within the bound
-      // the manifest stated. Past it the host resyncs: a snapshot still carrying the task is a task
-      // held open by a provider that said it was done, and the agent computer shows it as unsettled.
+      // An applied complete owes a task-ended within settleMs.
       ruleTested("test.completion.unsettled");
       const settle = Number(call.manifest.settleMs);
       let unsettled = false;
@@ -2354,8 +2093,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
   } else if (latestTask().phase === "completing") {
     if (await ended() !== undefined) await storeReleased();
   }
-  // The record kept by the provider has every leg the host reported, wherever the provider restated it:
-  // the last publication of the task is read, whether or not the test was waiting on it.
+  // The last publication of the task must keep every leg the host reported.
   const lastPublished = (): Record<string, unknown> => {
     for (let index = call.events.length - 1; index >= 0; index -= 1) {
       const event = call.events[index]!.event as Record<string, unknown>;
@@ -2364,7 +2102,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
     return latestTask();
   };
   for (const reported of reportedLegs) {
-    if (reported.at === undefined) continue; // A refused/malformed report provides no accepted history identity.
+    if (reported.at === undefined) continue; // A refused report has no history instant.
     const published = lastPublished();
     if (published === reported.task) continue;
     const history = published.history;
@@ -2386,23 +2124,13 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
       }
     }
   }
-  // A timer fires after the microtasks: one turn of the loop is what a late persist needs to show itself.
+  // One timer turn lets a late write show itself.
   await new Promise<void>(resolve => setTimeout(resolve, 0));
   nothingLate();
   return found;
 }
 
-// A request goes not-requested -> awaiting-approval | granted; a commit goes granted ->
-// starting-after-task | on-break; work ending goes starting-after-task -> on-break; a denial,
-// a cancel or an explicit agent end goes back to not-requested; an accepted ask is a grant. The
-// platform's own break, on a providerOnly reason, arrives on-break unasked. Nothing else is a move
-// the guide describes.
-/** What a stream has said about the agent's break, and the moves it may not make. */
-/**
- * The team as the events left it: whole on `team-updated` and on any snapshot carrying one, then
- * one member at a time. A member event before the whole team, or a removal of a member the team
- * never carried, is a change to a team the lead was never given.
- */
+/** The team as the events left it. A member event before the whole team is refused. */
 export class TeamStream {
   private members: Set<string> | undefined;
 
@@ -2449,6 +2177,7 @@ export class TeamStream {
   }
 }
 
+/** What a stream has said about the agent's break, and the moves it may not make. */
 export class BreakStream {
   private state: unknown;
   private recovery = true;
@@ -2470,7 +2199,7 @@ export class BreakStream {
   /** True until a validated authoritative snapshot establishes a usable baseline. */
   get needsRecovery(): boolean { return this.recovery; }
 
-  /** Caller establishes snapshot freshness/session scope separately; malformed state never replaces the baseline. */
+  /** Malformed state never replaces the baseline. */
   seed(snapshot: unknown): ProtocolViolation[] {
     const state = isRecord(snapshot) ? snapshot.break : undefined;
     const found = validateBreakTransition(state, state, "snapshot.break");
@@ -2498,11 +2227,7 @@ export class BreakStream {
   }
 }
 
-/**
- * A break follows its requests. Given a provider's stream -- seeded with its initial snapshot,
- * either supplied separately or carried by a snapshot event -- every `break-state` moves the way the guide describes: a commit's states only
- * after a grant, never backwards, and only the platform's own break arriving in effect unasked.
- */
+/** Asserts every `break-state` moves the way the guide describes, given a stream and an optional first snapshot. */
 export function assertBreakFollowsItsRequests(envelopes: readonly ProviderEventEnvelope[], snapshot?: Snapshot): void {
   const stream = new BreakStream();
   const found: ProtocolViolation[] = snapshot === undefined ? [] : stream.seed(snapshot);
@@ -2510,12 +2235,7 @@ export function assertBreakFollowsItsRequests(envelopes: readonly ProviderEventE
   assertNoViolations(found, "A break follows its requests");
 }
 
-/**
- * The audio follows the task and never decides it. Given a provider's stream -- optionally seeded
- * with the snapshot it began from -- every task is introduced once, `task-audio-started` and
- * `task-audio-ended` alternate on work that has begun, audio ends only where it arrived, and what
- * follows the audio ending is `completing` or `task-ended`.
- */
+/** Asserts the audio follows the task and never decides it. */
 export function assertAudioFollowsTheTask(envelopes: readonly ProviderEventEnvelope[], snapshot?: Snapshot): void {
   const stream = new TaskStream();
   if (snapshot !== undefined) stream.seed(snapshot);
@@ -2589,14 +2309,7 @@ export function stillHost(report: HostReport = { online: true }, guarantees: Hos
   return { guarantees, ...(mute === undefined ? {} : { mute }), report: () => report, subscribe: () => () => undefined };
 }
 
-/**
- * One call's history as it reaches a second task: an earlier agent's task and a later one of the same
- * call -- a hand-over, a take-over, a callback. The later task restates every earlier step, in order,
- * as the earlier task had it: the same step, instant, person, dial and destination, and the same
- * duration wherever the earlier task had already stated one (a leg still open there may be closed
- * here). Throws on the first step that disagrees, and when either task carries no history, since
- * two absent records agree about nothing.
- */
+/** Asserts a later task of the same call restates every earlier history step unchanged. Throws if either has no history. */
 export function assertHistoryAgreesAcrossTasks(earlier: Task, later: Task): void {
   const steps = (task: Task, which: string): TaskHistoryStep[] => {
     const history = (task as { history?: { steps?: TaskHistoryStep[] } }).history;
@@ -2634,13 +2347,7 @@ export interface BreakCandidate {
 const usableSession = (status: AuthenticationState["status"]): boolean =>
   status === "authenticated" || status === "refreshing";
 
-/**
- * A break attempt asks every connected provider from which the agent can currently receive work.
- * A provider whose session is not usable -- `expired` above all -- is not asked, whatever else is
- * true of it: nothing can be asked of it, and a host that waits on it stalls the break for
- * everyone. A usable provider holding capacity is asked, and cannot be left out. `refreshing` is
- * usable: identity and capabilities remain available and work continues.
- */
+/** Asserts a break attempt asks exactly the providers with a usable session and capacity. */
 export function assertBreakAttemptProviders(candidates: readonly BreakCandidate[], asked: readonly string[]): void {
   const chosen = new Set(asked);
   for (const id of asked) {
@@ -2664,12 +2371,7 @@ export interface BreakOnTaskStep {
   outstanding: number;
 }
 
-/**
- * A break asked for on a task begins when the work ends. `steps` is the sequence the provider
- * published, first to last: the request is made while work is outstanding, the commit is reported
- * as `starting-after-task` while it remains, and `on-break` arrives only once nothing is
- * outstanding -- never beside a task, and never later than the step that has none.
- */
+/** Asserts a break asked for on a task begins only when no work is outstanding. */
 export function assertBreakBeginsAfterTask(steps: readonly BreakOnTaskStep[]): void {
   const asked = steps.findIndex(step => step.approval === "awaiting-approval" || step.approval === "granted");
   if (asked < 0) throw new Error("Break-on-task scenario requires a request");
@@ -2704,8 +2406,7 @@ export function assertBrowserProfileIsolation(
 ): void {
   const leftKey = profileKeyFor(left);
   const rightKey = profileKeyFor(right);
-  // A browser that does not share its session has no session key at all, so two of them never share one.
-  // Treating "no key" as a match would report sharing nobody asked for.
+  // A browser with no session key shares nothing.
   const actualReuse = leftKey !== undefined && leftKey === rightKey;
   if (actualReuse !== expectedReuse) {
     throw new Error(
@@ -2714,12 +2415,7 @@ export function assertBrowserProfileIsolation(
   }
 }
 
-/**
- * Asserts that no two distinct scenarios in `scenarios` derive the same session key.
- * Feed it adversarial names — a provider called `A.B` against a task type called
- * `B`, casing variants, separators — because a collision silently shares cookies,
- * storage, and permissions between two backends.
- */
+/** Asserts no two scenarios derive the same session key. A collision shares cookies between backends. */
 export function assertNoBrowserProfileKeyCollisions(scenarios: readonly BrowserIsolationScenario[]): void {
   const byKey = new Map<string, BrowserIsolationScenario>();
   for (const scenario of scenarios) {

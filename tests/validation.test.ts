@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { BREAK_KINDS, BROWSER_ISOLATION_SCHEMES, IDLE_CAPABILITIES } from "../src/index.js";
+import { BREAK_KINDS, BROWSER_ISOLATION_SCHEMES, IDLE_CAPABILITIES, isMissedCall } from "../src/index.js";
 import {
   assertNoViolations,
   ProtocolConformanceError,
   validateAuthenticationState,
   validateAuthenticationFailure,
   validateAuthenticationResult,
+  validateCallHistory,
   validateContact,
   validateEventEnvelope,
   validateHistoryReport,
@@ -1718,6 +1719,17 @@ describe("the other direction, everywhere", () => {
     expect(member({ availability: "on-break", break: "granted" })).toEqual(["team.member.break.availability"]);
   });
 
+  it("names the reason a member is on, only while they are on one", () => {
+    const member = (over: Record<string, unknown>) => rules(validateTeamMembers({ members: [{ id: "A-2", ...over }] }, "team", { levels: LEVELS }));
+    expect(member({ availability: "on-break", breakReasonId: "lunch" })).toEqual([]);
+    expect(member({ availability: "tools-not-ready", breakReasonId: "phone-setup" })).toEqual([]);
+    expect(member({ availability: "on-break" })).toEqual([]);
+    expect(member({ availability: "on-break", breakReasonId: "" })).toEqual(["team.member.breakReasonId"]);
+    for (const availability of ["ready", "on-task", "elsewhere", "banned", "signed-out"]) {
+      expect(member({ availability, breakReasonId: "lunch", ...(availability === "banned" ? { ban: { by: "provider" } } : {}) }), availability).toEqual(["team.member.breakReasonId.availability"]);
+    }
+  });
+
   it("holds a snapshot and an event to the session's session, once told it", () => {
     const signedIn = { sessionId: "session-1" };
     expect(rules(validateSnapshot(snapshot(), manifest(), "snapshot", signedIn))).toEqual([]);
@@ -2054,7 +2066,7 @@ describe("the validators accept exactly what the contract publishes", () => {
     expect(rules(validateSnapshot(withKind("nap"), manifest()))).toContain("break.reason.kind");
   });
 
-  it("every published idle capability on voice, and dial on nothing else", () => {
+  it("every published idle capability on voice, and dial and callHistory on nothing else", () => {
     const declaring = (name: string, channel: string) => {
       const value = name === "dial" ? { destinations: "any-number" }
         : name === "personalBrowser" ? { access: { mode: "allow-all" }, accessAppliesTo: "all-navigation" }
@@ -2065,7 +2077,7 @@ describe("the validators accept exactly what the contract publishes", () => {
     for (const name of IDLE_CAPABILITIES) {
       expect(rules(validateManifest(declaring(name, "voice")))).toEqual([]);
       const onChat = rules(validateManifest(declaring(name, "chat")));
-      if (name === "dial") expect(onChat).toContain("manifest.idleCapability.channel");
+      if (name === "dial" || name === "callHistory") expect(onChat).toContain("manifest.idleCapability.channel");
       else expect(onChat).toEqual([]);
     }
     expect(rules(validateManifest(manifest({ idleCapabilities: { audio: true } })))).toContain("manifest.idleCapability.channel");
@@ -3078,5 +3090,57 @@ describe("every screen counts a call from the provider's answer", () => {
     expect(onTeam({})).toEqual([]);
     expect(onTeam({ completionMode: "agent-command" })).toEqual(["task.completing.wrapOverSeconds.required"]);
     expect(onTeam({ wrapOverSeconds: 1.5 })).toEqual(["task.completing.wrapOverSeconds"]);
+  });
+});
+
+describe("validateCallHistory", () => {
+  const request = { since: "2026-12-01T00:00:00Z", limit: 3 };
+  const answered = { id: "c-2", direction: "inbound", party: { number: "+14155550100" }, startedAt: "2026-12-03T10:00:00Z", answered: true, talkSeconds: 95 };
+  const missed = { id: "c-1", direction: "inbound", party: { number: "+14155550101" }, startedAt: "2026-12-02T09:00:00+05:30", answered: false };
+  const page = (calls: unknown[], extra: Record<string, unknown> = {}) => ({ status: "page", calls, ...extra });
+  const of = (result: unknown) => rules(validateCallHistory(result, request, LEVELS));
+
+  it("takes a whole page, a last page, an empty one and a failure", () => {
+    expect(of(page([answered, missed], { next: "cursor-1" }))).toEqual([]);
+    expect(of(page([{ ...answered, direction: "outbound" }, { ...missed, direction: undefined, answered: undefined }]))).toEqual([]);
+    expect(of(page([]))).toEqual([]);
+    expect(of({ status: "failed", failure: { code: "omni.capability-not-enabled", message: "Call history is off", retryable: false } })).toEqual([]);
+    expect(of({ status: "failed", failure: { code: "omni.no-such-code", message: "x", retryable: false } })).toEqual(["failure.code.unknown"]);
+  });
+
+  it("names each broken part of a page", () => {
+    const cases: [unknown, string][] = [
+      ["x", "callHistory.shape"],
+      [{ status: "page" }, "callHistory.calls"],
+      [page([], { next: "" }), "callHistory.next"],
+      [page([answered, missed, { ...missed, id: "c-0" }, { ...missed, id: "c-00" }]), "callHistory.limit"],
+      [page(["x"]), "callHistory.call.shape"],
+      [page([{ ...answered, id: "" }]), "callHistory.call.id"],
+      [page([answered, { ...missed, id: "c-2" }]), "callHistory.call.id.unique"],
+      [page([{ ...answered, direction: "in" }]), "callHistory.call.direction"],
+      [page([{ ...answered, party: "x" }]), "contact.shape"],
+      [page([{ ...missed, answered: "no" }]), "callHistory.call.answered"],
+      [page([{ ...answered, direction: "internal" }]), "callHistory.call.direction"],
+      [page([{ ...answered, startedAt: "2026-12-03T10:00:00" }]), "callHistory.call.startedAt"],
+      [page([{ ...answered, startedAt: "2026-11-30T23:59:59Z" }]), "callHistory.call.since"],
+      [page([missed, answered]), "callHistory.order"],
+      [page([{ ...missed, talkSeconds: 0 }]), "callHistory.call.talkSeconds.answered"],
+      [page([{ ...answered, talkSeconds: 1.5 }]), "callHistory.call.talkSeconds"],
+    ];
+    for (const [broken, rule] of cases) expect(of(broken), rule).toEqual([rule]);
+  });
+
+  it("calls a call missed only when it came in and was not answered", () => {
+    expect(isMissedCall({ direction: "inbound", answered: false })).toBe(true);
+    expect(isMissedCall({ direction: "inbound", answered: true })).toBe(false);
+    expect(isMissedCall({ direction: "outbound", answered: false })).toBe(false);
+    expect(isMissedCall({ answered: false })).toBe(false);
+    expect(isMissedCall({ direction: "inbound" })).toBe(false);
+  });
+
+  it("is a voice capability, declared by presence", () => {
+    const voice = { ...manifest(), idleCapabilities: { callHistory: true } };
+    expect(rules(validateManifest(voice))).toEqual([]);
+    expect(rules(validateManifest({ ...voice, idleCapabilities: { callHistory: false } }))).toEqual(["manifest.idleCapability.value"]);
   });
 });

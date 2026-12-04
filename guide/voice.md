@@ -50,8 +50,7 @@ The agent may press Call early in either fixed-preparation dialing mode, or at a
 `waits` mode. With `waits`, the countdown is a preparation target, not an expiry: when it reaches
 zero the UI says "Waiting for agent" and keeps Call available. There is no automatic task-ended,
 completion, dialing or phase change. No repeating timer action occurs on later snapshots. This differs
-from unlimited preparation only by displaying a preparation target. The former `expires` deadline
-value is not supported; elapsed preparation must not withdraw the task. For `provider-dials` and `host-dials`, the deadline ends
+from unlimited preparation only by displaying a preparation target. Elapsed preparation must not withdraw the task. For `provider-dials` and `host-dials`, the deadline ends
 preparation and triggers initiation; it does not promise ringing, playable audio or customer
 answer at that exact instant. Scheduling/dispatch delay must remain visible, and a failed or
 prevented initiation must be reported rather than leaving a silently expired countdown.
@@ -254,7 +253,7 @@ everyone else.
 
 ## Ending a call, and removing one person from it
 
-A call has everyone on `Task.onCall`, and three commands take people off it, all performed by the
+A call has everyone on the task's `onCall`, and three commands take people off it, all performed by the
 provider. Two of them end the agent's part; they differ in what happens to the caller.
 
 ```ts
@@ -320,6 +319,40 @@ declares `dial`.
 The resulting call is offered through the normal `task-offered` event, and how the dial ended
 arrives on `dial-outcome` under the same `dialId`. A `dialling` result does not manufacture a task
 inside Omni.
+
+### The agent's call history
+
+The agent's own past calls, so they can see what they missed, find a number and call it back. A
+voice provider that keeps them declares it:
+
+```ts
+idleCapabilities: { callHistory: true }
+```
+
+The agent application reads one page at a time, newest first.
+
+- `since` is the oldest moment to include, always stated.
+- `limit` is the most calls to return, 1 or more.
+- `before` is the previous page's `next`, passed back untouched. The newest page has none.
+- A page is `{ status: "page", calls, next? }`. `next` is absent on the last page.
+- `failed` carries a `ProtocolFailure`: `omni.capability-not-enabled` where the platform has
+  history switched off, `omni.unavailable` where it cannot reach it now.
+
+Each call:
+
+| Field | Contract |
+| --- | --- |
+| `id` | Required. The provider's id for the call, unique on the page (`callHistory.call.id.unique`). |
+| `direction` | `inbound` or `outbound`. Absent where the platform did not record one. |
+| `party` | Required. The other side, as a `Contact`; the number may be locked, as on a live task. Where the provider declares `dial`, its number is a destination for `dial()`. |
+| `startedAt` | Required. When the call was offered or placed. Never before `since` (`callHistory.call.since`), newest first (`callHistory.order`). |
+| `answered` | Whether the agent and the other side were connected. Absent where the platform did not record it. |
+| `talkSeconds` | The agent's time on the call, in whole seconds. Only on an answered call (`callHistory.call.talkSeconds.answered`). |
+
+A missed call is an inbound call with `answered: false`: `isMissedCall()`.
+
+The harness asks for the last week, up to two pages, and holds each page to the request
+(`validateCallHistory`).
 
 ## Every dial has an outcome
 
@@ -389,7 +422,7 @@ outcome for a dial nobody placed and no task mentions is what `stream.dialOutcom
 
 **`answered` says what happened to the dial; `onCall` says who is in the room.** They are two
 claims, and both are true at once when a leg answers and never joins. An agent computer shows `answered` as the
-dial's conclusion and says "on the call" only when the person appears on `Task.onCall`; the obvious
+dial's conclusion and says "on the call" only when the person appears on the task's `onCall`; the obvious
 reading of `answered` -- that they are on the line -- is the one it does not make.
 
 **A provider says which outcomes it can tell apart.** No switch distinguishes them all, and a
@@ -407,7 +440,7 @@ or `addToCall` under a manifest without it is refused
 (`task.capability.dialOutcomes.required`). Off voice nothing dials, and the field is a compile
 error there.
 
-**Who is on the call is stated on the task.** `Task.onCall` lists everyone the task's audio joins
+**Who is on the call is stated on the task.** Its `onCall` lists everyone the task's audio joins
 right now, replaced whole with the task like every other field, and present when the provider
 knows the room:
 
@@ -583,10 +616,7 @@ redirect it.
 Recording dispatch receives the same known task-validation context as the published task: pass
 organisation levels and other known restrictions through the optional fourth argument of
 `validateTaskCommand`, and through `taskContext` in `validateRecordingRequest`, so a valid custom
-organisation lock is not rejected against the default ladder. Migration is explicit: the former
-`recording` state with its observation and validity window is refused on a task
-(`recording.task.renamed`), and a command carries no observation id. Protocol version 1 stays;
-there is no legacy-shape fallback.
+organisation lock is not rejected against the default ladder.
 
 ### Agent application recording announcements to the caller
 
