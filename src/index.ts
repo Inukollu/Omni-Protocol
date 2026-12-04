@@ -920,6 +920,8 @@ export type Task<C extends Channel = Channel> = {
   externalClosure?: ExternalClosure;
   /** The identifier an agent reads back to a customer, where the provider has one. */
   reference?: string;
+  /** On borrowed work only: the group that lent it to this agent. */
+  lentFrom?: LentFrom;
   attributes?: TaskAttribute[];
   history?: TaskHistory;
 } & TaskCompletion
@@ -927,6 +929,11 @@ export type Task<C extends Channel = Channel> = {
   & (C extends "voice"
     ? { recordings?: Recording[]; onCall?: OnCall[]; leadAssist?: TaskLeadAssist; takenOver?: TaskTakenOver; audio?: TaskAudioState }
     : { recordings?: never; onCall?: never; leadAssist?: never; takenOver?: never; audio?: never });
+
+/** The group a borrowed task came from, by the name agents know it by. */
+export interface LentFrom {
+  name: string;
+}
 
 /** What the provider wants of Omni's acceptance for one offer. `consent` requires the person's explicit acceptance. */
 export type AcceptanceMode =

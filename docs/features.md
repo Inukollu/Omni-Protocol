@@ -72,6 +72,7 @@ The unit of work on every channel: one assignment, from offer through wrap.
 | Codes and notes when finishing | `TaskCapabilities.outcomes`, `OutcomeRules`, `OutcomeCode`, `OutcomePayload` (src/index.ts; guide/agent.md **`outcomes`**) | disposition, wrap-up code, contact disposition, call result, notes |
 | How the work ended | `TaskOutcome`: `completed`, `cancelled`, `expired`, `failed`, `taken-over` (src/index.ts) | end reason, abandon, disconnect cause |
 | Who the work is with | `Task.party`, `Contact` (src/index.ts; guide/agent.md **`Task`**) | customer, caller, ANI / caller ID, contact, end user |
+| Work borrowed from another group | `Task.lentFrom`, `LentFrom` (src/index.ts; guide/agent.md) | overflow, borrowed agent, lent call, cross-site routing |
 | Facts about the work shown to the agent | `Task.attributes`, `TaskAttribute` of kind `text`, `contact` or `timestamp`, `Task.reference` (src/index.ts) | call-attached data, CAD, screen pop data, case number |
 | Where the work has been | `Task.history`, `TaskHistory`, `HistoryStep`, `recordStep`, `historySpans`, `Manifest.runningStepReports` (src/index.ts; guide/agent.md **History**) | call detail record (CDR), contact trace record, conversation segments, call journey, audit trail |
 | Web pages opened with the work | `Task.browsers`, `TaskBrowser`, `BROWSER_ISOLATION_SCHEMES` (src/index.ts; guide/agent.md **Browser capability**) | screen pop, CRM pop, embedded browser, agent desktop tabs |

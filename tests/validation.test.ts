@@ -2873,6 +2873,16 @@ describe("every screen counts a call from the provider's answer", () => {
     expect(check({ phase: "in-progress", externalClosure: {} })).toEqual(["task.externalClosure.phase"]);
   });
 
+  it("names the group a borrowed task was lent from, and nothing on work not borrowed", () => {
+    const lent = (lentFrom: unknown, channel = "voice") => rules(validateTask(task({ lentFrom, channel }), { levels: LEVELS, channel }));
+    expect(lent({ name: "North" })).toEqual([]);
+    expect(lent({ name: "North" }, "chat")).toEqual([]);
+    expect(lent({ name: "" })).toEqual(["task.lentFrom.name"]);
+    expect(lent({})).toEqual(["task.lentFrom.name"]);
+    expect(lent({ name: "North", id: "c-2" })).toEqual(["task.lentFrom.field"]);
+    expect(lent("North")).toEqual(["task.lentFrom.shape"]);
+  });
+
   it("says how far over the expected wrap a task is, once none is left", () => {
     const wrap = (over: Record<string, unknown>) =>
       check({ phase: "completing", audio: "ended", onCall: [], completionMode: "agent-command", wrapAllowance: 60, ...over });

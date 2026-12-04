@@ -821,6 +821,7 @@ type Task<C extends Channel = Channel> = {
   wrapOverSeconds?: DurationSeconds;
   externalClosure?: ExternalClosure;
   reference?: string;
+  lentFrom?: { name: string };
   attributes?: TaskAttribute[];
   history?: TaskHistory;
 } & TaskCompletion & (
