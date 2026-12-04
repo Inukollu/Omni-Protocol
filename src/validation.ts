@@ -1,14 +1,5 @@
-// Runtime validation for the approved protocol.
-//
-// An adapter is loaded from a separate package and may be compiled against a different protocol
-// version, so its output is untrusted input. Every validator here takes `unknown` and returns
-// every violation it found rather than throwing on the first, so a caller can report all of them
-// at once.
-//
-// The contract's closed sets are declared as types in index.ts and needed here as runtime lists.
-// Each list is pinned to its type both ways -- a member the type lacks, or a member the list
-// lacks, fails to compile -- so what the validators accept cannot drift from what the
-// declarations say.
+// Runtime validation for the protocol. Adapter output is untrusted, so every validator takes
+// `unknown` and returns every violation it finds rather than throwing on the first.
 
 import {
   RECORDING_ACTIONS,
@@ -99,13 +90,7 @@ export function assertNoViolations(violations: readonly ProtocolViolation[], sum
 // The contract's closed sets, as runtime lists pinned to their types.
 // ---------------------------------------------------------------------------
 
-/**
- * Every member of a contract union, as a list.
- *
- * `Record<U, true>` is what makes it complete: a key the union lacks is an excess property and a
- * union member the object lacks is a missing one, so either mistake is a compile error here
- * rather than a validator that quietly accepts or rejects the wrong thing.
- */
+/** Every member of a contract union, as a list. `Record<U, true>` makes a missing or extra member a compile error. */
 const membersOf = <U extends string>(members: Record<U, true>): readonly U[] =>
   Object.keys(members) as U[];
 
@@ -184,12 +169,12 @@ const TASK_CAPABILITIES: Readonly<Record<Channel, readonly string[]>> = {
   email: membersOf<keyof TaskCapabilities<"email">>({ browsers: true, outcomes: true, custom: true, decline: true, schedule: true }),
 };
 
-// The published list and the type's keys are the same set, or one of them is wrong.
+// The published list and the type's keys must be the same set.
 true satisfies [keyof IdleCapabilities<"voice">] extends [IdleCapability]
   ? ([IdleCapability] extends [keyof IdleCapabilities<"voice">] ? true : false)
   : false;
 
-/** Idle capabilities each channel may declare. Only voice may dial, and runtime has to say so too. */
+/** Idle capabilities each channel may declare. Only voice may dial. */
 const IDLE_CAPABILITIES_BY_CHANNEL: Readonly<Record<Channel, readonly string[]>> = {
   voice: IDLE_CAPABILITIES,
   chat: IDLE_CAPABILITIES.filter(name => name !== "dial"),
@@ -215,13 +200,7 @@ function describeValue(value: unknown): string {
   return String(value);
 }
 
-/**
- * An RFC-3339 timestamp carrying a zone.
- *
- * `Date.parse` accepts a timezone-less string and resolves it against whatever zone the machine
- * happens to be in, so two hosts would read the same wire value as two different instants. The
- * contract calls those invalid, and this is where that is enforced rather than assumed.
- */
+/** An RFC-3339 timestamp carrying a zone; a zoneless string is invalid. */
 const isIsoTimestamp = (value: unknown): boolean => {
   if (typeof value !== "string") return false;
   const match = /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})$/.exec(value);
@@ -229,8 +208,7 @@ const isIsoTimestamp = (value: unknown): boolean => {
   const year = Number(match[1]);
   const month = Number(match[2]);
   const day = Number(match[3]);
-  // RFC 3339 sections 5.6–5.7: days depend on the month/year and hours are 00–23.
-  // Date.parse alone normalizes February 30 and 24:00 into different instants.
+  // Date.parse normalizes February 30 and 24:00, so day and hour ranges are checked (RFC 3339 5.6-5.7).
   const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
   const daysInMonth = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
   return daysInMonth !== undefined && day >= 1 && day <= daysInMonth
@@ -247,11 +225,7 @@ const isAssignmentId = isFilled;
 
 const ruleListeners = new Set<(rule: string) => void>();
 
-/**
- * Hears every rule a validator evaluates, pass or fail, until the returned function is called. A
- * green run can then say which rules it looked at rather than only which subjects it reached: a
- * rule never evaluated is a visible gap, not a pass. The harness registers one for each exercise.
- */
+/** Hears every rule a validator evaluates, pass or fail, until the returned function is called. */
 export function observeRules(listener: (rule: string) => void): () => void {
   ruleListeners.add(listener);
   return () => { ruleListeners.delete(listener); };
@@ -393,8 +367,7 @@ function validateIdleCapabilities(value: unknown, channel: string, path: string,
   const allowed = isChannel(channel) ? IDLE_CAPABILITIES_BY_CHANNEL[channel] : IDLE_CAPABILITIES_BY_CHANNEL.voice;
   for (const [name, declared] of Object.entries(value)) {
     if (declared === undefined) continue;
-    // Only voice may dial, and the channel arms are what make that a compile error. Runtime
-    // has to say the same thing, or an adapter compiled against a looser version slips through.
+    // Only voice may dial, as the channel types already say at compile time.
     into.require(allowed.includes(name), "manifest.idleCapability.channel", `${path}.${name}`,
       `${channel} providers may not declare ${name}`);
   }
@@ -404,7 +377,6 @@ function validateIdleCapabilities(value: unknown, channel: string, path: string,
       into.add("manifest.personalBrowser.shape", `${path}.personalBrowser`, "personalBrowser must be an object when present");
     } else {
       validateBrowserAccess(browser.access, `${path}.personalBrowser.access`, into);
-      // Stated, never defaulted: an absent value read as all-navigation was a second spelling of one fact.
       into.oneOf(browser.accessAppliesTo, ACCESS_APPLIES_TO,
         "manifest.personalBrowser.accessAppliesTo", `${path}.personalBrowser.accessAppliesTo`);
     }
@@ -425,11 +397,7 @@ function validateIdleCapabilities(value: unknown, channel: string, path: string,
   }
 }
 
-/**
- * A provider that dials says how a dial can end, both ways: `answered`, or the agent computer cannot tell
- * reached from still ringing, and at least one way of not reaching, or it can never say failed.
- * Off voice nothing dials, and the idle dialpad is a dial, so declaring it is declaring this.
- */
+/** A provider that dials declares `answered` and at least one way a dial fails. */
 function validateDialOutcomes(manifest: Record<string, unknown>, path: string, into: Collector): void {
   const declared = manifest.dialOutcomes;
   const dials = isPlainObject(manifest.idleCapabilities) && manifest.idleCapabilities.dial !== undefined;
@@ -453,8 +421,6 @@ function validateDialOutcomes(manifest: Record<string, unknown>, path: string, i
     "a dial that reached its destination is stated, never inferred: dialOutcomes includes answered");
   into.require(declared.some((outcome: unknown) => outcome !== "answered"), "manifest.dialOutcomes.failure", path,
     "a provider that can only say answered can never say a destination was not reached: declare at least one other outcome");
-  // "The switch gave no cause" is honest only from a provider that reports the cause when there is
-  // one; declared alone it is the generic failure every unsure provider would send.
   if (declared.includes("unexplained")) {
     into.require(declared.some((outcome: unknown) => (EXPLAINED_FAILURES as readonly unknown[]).includes(outcome)),
       "manifest.dialOutcomes.unexplained.alone", path,
@@ -462,10 +428,7 @@ function validateDialOutcomes(manifest: Record<string, unknown>, path: string, i
   }
 }
 
-/**
- * A voice platform says which phones it can put an agent on -- a softphone in the host, an agent computer
- * phone it rings -- and nothing off voice does, since there is no call to hear.
- */
+/** A voice platform lists the phones it can put an agent on; nothing off voice does. */
 function validatePhones(manifest: Record<string, unknown>, path: string, into: Collector): void {
   const declared = manifest.phones;
   if (manifest.channel !== "voice") {
@@ -481,16 +444,12 @@ function validatePhones(manifest: Record<string, unknown>, path: string, into: C
       into.add("manifest.phone.unique", `${path}[${index}]`, `duplicate phone: ${describeValue(phone)}`);
     }
   });
-  // Seeing the phone itself is declared by presence, and only where there is a phone to see.
   if (manifest.phoneStatus !== undefined) {
     into.require(manifest.phoneStatus === true, "manifest.phoneStatus", `${path.replace(/phones$/, "phoneStatus")}`, "phoneStatus is declared by presence, as true; a platform that cannot see the phone omits it");
   }
 }
 
-/**
- * The host's choice of phone for a session, held to the manifest: one the platform listed, required
- * on voice, absent elsewhere.
- */
+/** The host's choice of phone for a session: one the platform listed, required on voice, absent elsewhere. */
 export function validatePhone(value: unknown, manifest: unknown, path = "context.phone"): ProtocolViolation[] {
   const into = new Collector();
   const channel = isPlainObject(manifest) ? manifest.channel : undefined;
@@ -591,8 +550,6 @@ export function validateManifest(manifest: unknown, path = "manifest"): Protocol
         "manifest.supportedProtocolVersions.value", `${path}.supportedProtocolVersions[${index}]`,
         "a protocol version must be a positive integer");
     });
-    // Interoperability: the adapter must speak a version this package does, or Omni must refuse
-    // to connect. Reported here so it is found with the manifest rather than at connect time.
     const declared = versions.filter((version): version is number => typeof version === "number");
     into.require(negotiateProtocolVersion(declared) !== undefined,
       "manifest.supportedProtocolVersions.interoperable", `${path}.supportedProtocolVersions`,
@@ -619,7 +576,6 @@ export function validateManifest(manifest: unknown, path = "manifest"): Protocol
   validateDialOutcomes(manifest, `${path}.dialOutcomes`, into);
   validatePhones(manifest, `${path}.phones`, into);
 
-  // Labels are the signed-in customer's, set by its own admin: a manifest is fixed when the adapter ships.
   for (const former of ["phaseLabels", "historyStepLabels", "taskTypePresentation"]) {
     into.require(!Object.hasOwn(manifest, former), "manifest.labels.moved", `${path}.${former}`,
       "labels are the signed-in customer's own words and travel as Snapshot.labels and labels-updated; the manifest carries none");
@@ -671,7 +627,7 @@ export function validateManifest(manifest: unknown, path = "manifest"): Protocol
   return into.violations;
 }
 
-/** A well-formed BCP 47 tag as ECMA-402 reads one, a Unicode locale identifier: judged by its spelling, never by what the machine has installed. */
+/** A well-formed BCP 47 tag, judged by its spelling rather than by installed locale data. */
 function isLanguageTag(value: unknown): value is string {
   if (typeof value !== "string" || value === "") return false;
   try {
@@ -681,7 +637,7 @@ function isLanguageTag(value: unknown): value is string {
   }
 }
 
-/** The agent's languages, as a host states them on both contexts: BCP 47 tags, most preferred first, at least one. */
+/** The agent's languages: BCP 47 tags, most preferred first, at least one. */
 export function validateLanguages(value: unknown, path = "context.languages"): ProtocolViolation[] {
   const into = new Collector();
   if (!Array.isArray(value) || value.length === 0) {
@@ -720,7 +676,7 @@ function validateLabelsInto(value: unknown, path: string, into: Collector): void
       continue;
     }
     for (const [key, label] of Object.entries(value[field])) {
-      // Renames only: a label never adds a phase or a step the protocol does not have.
+      // A label may only rename a phase or step the protocol has.
       into.oneOf(key, allowed, `labels.${field}.${rule}`, `${path}.${field}.${key}`);
       validateLocalizedText(label, `labels.${field}.label`, `${path}.${field}.${key}`, into);
     }
@@ -808,7 +764,6 @@ function validateOutcomes(value: unknown, path: string, into: Collector): void {
     into.require(typeof value.required === "boolean", "task.outcomes.required", `${path}.required`,
       "required must be a boolean when present");
   }
-  // A code must be collected before completion, so there must be one to collect.
   if (value.required === true && !(Array.isArray(value.codes) && value.codes.length > 0)) {
     into.add("task.outcomes.required.codes", `${path}.codes`, "a required outcome policy must publish at least one code");
   }
@@ -887,10 +842,8 @@ const PERSON_SETTABLE = /^(hold|skill:.+)$/;
 const isLocked = (value: unknown): value is Record<string, unknown> => isPlainObject(value) && value.lockedBy !== undefined;
 
 /**
- * What the queue locks is locked on the whole task. Given the locked values, every other field an
- * agent reads -- the title, the reference, an attribute, a custom control's label, a browser URL the
- * agent computer shows -- is held to carrying none of them. A number is compared by its digits, so no
- * formatting hides it; anything else by its text, case aside.
+ * Checks that no field an agent reads carries a value the queue locked. Numbers compare by digits,
+ * other values by text, case aside.
  */
 function validateNothingLeaksInto(task: Record<string, unknown>, locked: readonly string[], path: string, into: Collector): void {
   ruleTested("task.locked.leak");
@@ -965,7 +918,7 @@ function contextLevels(context: Record<string, unknown>, rule: string, path: str
 const inForce = (levels: readonly string[]): string =>
   levels.length === 0 ? "it declares no ladder" : `in force are ${levels.join(", ")}`;
 
-/** The level ids a manifest declares, for validators that receive one. A manifest without a ladder declares none, and every level is refused. */
+/** The level ids a manifest declares; none when it has no ladder. */
 function manifestLevels(manifest: unknown): readonly string[] {
   if (!isPlainObject(manifest) || !Array.isArray(manifest.orgLevels)) return [];
   return manifest.orgLevels
@@ -992,8 +945,7 @@ function validateBrowsers(value: unknown, path: string, into: Collector): void {
       if (seen.has(browser.id as string)) into.add("task.browser.unique", `${at}.id`, `duplicate browser id: ${browser.id}`);
       seen.add(browser.id as string);
     }
-    // The name is an input to a `TAB_NAME` isolation scheme: two tabs with one name would
-    // silently share a profile.
+    // Two tabs with one name would share a profile under `TAB_NAME` isolation.
     if (into.filled(browser.name, "task.browser.name", `${at}.name`, "a browser needs a name")) {
       if (names.has(browser.name as string)) into.add("task.browser.name.unique", `${at}.name`, `duplicate browser name: ${browser.name}`);
       names.add(browser.name as string);
@@ -1011,9 +963,6 @@ function validateBrowsers(value: unknown, path: string, into: Collector): void {
         `a browser url must use ${ALLOWED_BROWSER_URL_SCHEMES.join(" or ")}`);
     }
 
-    // Reuse and its scheme travel together. A reusing browser with no scheme would otherwise
-    // inherit whatever a host happened to default to, which is how two tasks end up sharing a
-    // session nobody intended. The guide names the rule for the missing case.
     if (browser.sharedProfile === true) {
       if (browser.isolationScheme === undefined) {
         into.add("task.browser.isolationScheme.required", `${at}.isolationScheme`,
@@ -1074,8 +1023,6 @@ function validateHistory(value: unknown, path: string, into: Collector, task: { 
     into.add("task.history.shape", path, "history must be an object with its steps when present");
     return;
   }
-  // What the record adds up to before this agent: each total present when the provider knows it
-  // and absent when it does not, never a plausible nought.
   into.require(!Object.hasOwn(value, "handleSeconds"), "task.history.interactionSeconds.renamed", `${path}.handleSeconds`,
     "use interactionSeconds; the former field is not accepted");
   for (const field of ["interactionSeconds", "holdSeconds", "queueSeconds"] as const) {
@@ -1100,14 +1047,11 @@ function validateHistory(value: unknown, path: string, into: Collector, task: { 
       return;
     }
     into.oneOf(entry.step, HISTORY_STEPS, "task.history.step", `${at}.step`);
-    // A call arrives once, before anything else happens to it.
     if (entry.step === "arrived") {
       into.require(index === 0, "task.history.arrived.first", `${at}.step`,
         "arrived is when the call reached the provider: the first step, and only once");
     }
     if (into.timestamp(entry.at, "task.history.at", `${at}.at`)) {
-      // The record is one entry per occurrence, oldest first: a second hold is a second entry
-      // after the first, never a revision of it or an entry filed out of its turn.
       const instant = Date.parse(entry.at as string);
       if (previous !== undefined && instant < previous) {
         into.add("task.history.order", `${at}.at`, "history steps are oldest first; this entry is earlier than the one before it");
@@ -1115,14 +1059,10 @@ function validateHistory(value: unknown, path: string, into: Collector, task: { 
       previous = instant;
     }
     if (entry.seconds !== undefined) {
-      // Omitted while a leg is still running. Nought is a claim that it took no time.
       into.require(isDurationSeconds(entry.seconds) && (entry.seconds as number) > 0,
         "task.history.seconds", `${at}.seconds`,
         "seconds must be a positive whole number; omit it while the step is still running");
     } else {
-      // An open leg is one still running, and the task says whether it can be: a hold runs only while
-      // the task is paused, and a mute only while its audio is up. An open entry after that is a leg
-      // nobody closed, which reads exactly like a leg running now.
       if (entry.step === "held") {
         into.require(task.phase === "paused", "task.history.held.open", `${at}.seconds`,
           `a held entry without seconds is a hold still running, and the task is ${describeValue(task.phase)}: the hold has ended, and its duration is stated`);
@@ -1132,9 +1072,6 @@ function validateHistory(value: unknown, path: string, into: Collector, task: { 
           "a muted entry without seconds is still running, but this interaction's audio has ended: the provider closes its open leg and states the duration; other channels may continue");
       }
     }
-    // A muted entry carries whose the silence was, as the host reported it; no other step has it.
-    // And it names the agent: the host has exactly one, the provider knows who, so an unattributed
-    // muted leg is a record that dropped a fact it held rather than one it could not establish.
     if (entry.step === "muted") {
       into.oneOf(entry.mutedBy, MUTED_BY, "task.history.mutedBy", `${at}.mutedBy`);
       into.require(entry.by !== undefined, "task.history.muted.by", `${at}.by`,
@@ -1146,11 +1083,9 @@ function validateHistory(value: unknown, path: string, into: Collector, task: { 
     if (entry.by !== undefined) {
       into.require(isUserId(entry.by), "task.history.by", `${at}.by`,
         "by must be a non-empty user id; omit it when the person cannot be identified");
-      // On `arrived`, `self-service` and `queued` nobody takes part, and a queue callback is the caller's own choice.
       into.require(entry.step !== "arrived" && entry.step !== "self-service" && entry.step !== "queued" && entry.step !== "callback-requested", "task.history.by.unexpected", `${at}.by`,
         `${describeValue(entry.step)} names nobody`);
     }
-    // A step that dialled says where to and, when a host placed it, which dial; no other step dialled.
     const dialled = typeof entry.step === "string" && (HISTORY_STEPS_THAT_DIAL as readonly string[]).includes(entry.step);
     for (const field of ["dialId", "contactId"] as const) {
       if (entry[field] === undefined) continue;
@@ -1177,21 +1112,13 @@ function validateTaskAudio(task: Record<string, unknown>, value: unknown, channe
   if (!into.require(channel === "voice", "task.audio.channel", path,
     `a ${channel} task carries no real-time audio state`)) return;
   if (into.oneOf(value, TASK_MEDIA_STATES, "task.audio", path)) {
-    // Nothing is acquired while pending, and a preview has placed no call: audio names a task whose
-    // work has begun, on a snapshot as on the event, or a host would open the microphone on an offer.
-    // Ring-back may precede answer for a host dial or an explicitly provider-triggered preview.
-    // A deadline alone is never evidence that audio started.
     into.require(!(WORK_NOT_BEGUN as readonly unknown[]).includes(phase) || partyRingingBeforeWork(task), "task.audio.beforeWork", path,
       `a ${describeValue(phase)} task has no audio: audio arrives once its work has begun, or once an evidenced host/provider preview dial is ringing its party`);
   }
 }
 const WORK_NOT_BEGUN = ["pending", "confirmed", "preview"] as const;
 
-/**
- * Who is on the call, as the provider states it. Voice only. Each entry is a role with what that
- * role needs and nothing another role would: a party or an agent dialled nowhere, so neither
- * carries a destination; somebody added came from one, so they do.
- */
+/** Who is on the call, as the provider states it. Voice only. */
 function validateOnCall(value: unknown, channel: string, path: string, into: Collector): void {
   if (value === undefined) return;
   if (!into.require(channel === "voice", "task.onCall.channel", path, `a ${channel} task has nobody on a call`)) return;
@@ -1224,7 +1151,6 @@ function validateOnCall(value: unknown, channel: string, path: string, into: Col
     }
     if (role === "added") {
       into.filled(entry.contactId, "task.onCall.contactId", `${at}.contactId`, `a ${role} entry names the contact that was dialled, by its id in the provider's contacts`);
-      // Stated, so a snapshot says who is present without anyone having seen the dial's outcome.
       if (into.oneOf(entry.stage, ON_CALL_STAGES, "task.onCall.stage", `${at}.stage`)) {
         into.require(!(entry.stage === "ringing" && entry.held === true), "task.onCall.held.ringing", `${at}.held`,
           "nobody ringing is held; held belongs to somebody who has joined");
@@ -1232,9 +1158,6 @@ function validateOnCall(value: unknown, channel: string, path: string, into: Col
       if (entry.dialId !== undefined) into.filled(entry.dialId, "task.onCall.dialId", `${at}.dialId`, "dialId must not be empty when present");
       if (entry.label !== undefined) into.filled(entry.label, "task.onCall.label", `${at}.label`, "a label must not be empty when present");
     } else if (role === "party" && (entry.dialId !== undefined || entry.stage !== undefined)) {
-      // The party is dialled again on the same task -- a connect-back the host placed, a callback the
-      // platform placed -- and then carries the stage the dial has reached; a dial with no stage is
-      // half a claim, and the host's dialId is present where a host placed it, as on any dialled entry.
       into.require(entry.stage !== undefined, "task.onCall.party.dial", at,
         "a party being dialled again carries the stage the dial has reached; the host's dialId beside it where a host placed the dial");
       if (entry.dialId !== undefined) into.filled(entry.dialId, "task.onCall.dialId", `${at}.dialId`, "dialId must not be empty when present");
@@ -1301,17 +1224,9 @@ export interface TaskValidationContext {
   dialOutcomesDeclared?: boolean;
   /** Whether the manifest declares the `calendar` idle capability. A task that may schedule needs it to; absent, the question is not asked. */
   calendarDeclared?: boolean;
-  /**
-   * The values the queue locked on this session's tasks -- a party's number or email -- as whoever
-   * runs the validator knows them. Where a task's party stands locked, no other field of it may
-   * carry one of these. Unknown to a host, which never sees the value, and then unchecked.
-   */
+  /** Values the queue locked on this session's tasks, which no other field of a locked party's task may carry. Absent, unchecked. */
   locked?: readonly string[];
-  /**
-   * A member's task on the team member list, trimmed by the provider: the workspace -- controls,
-   * their source, browsers, completion terms -- is the member's and may be absent; what is present
-   * is held to the same rules as on the member's own agent computer.
-   */
+  /** A member's task on the team member list: workspace fields may be absent, and what is present follows the usual rules. */
   member?: true;
 }
 
@@ -1332,8 +1247,6 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
     into.add("task.shape", path, "a task must be an object");
     return;
   }
-  // A task carries no lead state: the lead's view is the team member list, and a lead's own call
-  // is an ordinary assignment marked takenOver.
   for (const retired of ["assisting", "listening", "monitoring"] as const) {
     into.require(!Object.hasOwn(task, retired), "task.leadState.retired", `${path}.${retired}`,
       "a task carries no lead state; a call a lead took over says takenOver, and the lead's view is the team member list");
@@ -1351,20 +1264,16 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
   into.filled(task.title, "task.title", `${path}.title`, "a task needs a title");
   into.filled(task.taskType, "task.taskType", `${path}.taskType`, "a task needs a task type");
   if (into.oneOf(task.phase, TASK_PHASES, "task.phase", `${path}.phase`) && task.phase === "preview") {
-    // A preview is a record waiting for the agent to press Call: only voice has a call to place,
-    // and pressing Call is a dial, so the manifest has to have said how a dial ends.
     into.require(context.channel === "voice", "task.phase.channel", `${path}.phase`, `a ${context.channel} task has no call to preview`);
     into.require(context.dialOutcomesDeclared !== false, "task.preview.dialOutcomes.required", `${path}.phase`,
       "a preview ends in the agent pressing Call, which dials, and the manifest declares no dialOutcomes to say how a dial ends");
   }
-  // How long the offer has left travels on the pending task, so a reconnect snapshot restates it.
   if (task.expiresInSeconds !== undefined) {
     into.require(task.phase === "pending", "task.pending.expiresInSeconds.unexpected", `${path}.expiresInSeconds`,
       "expiresInSeconds is how long an offer has left, and belongs to a pending task; accepted, there is no offer to run out");
     into.require(isDurationSeconds(task.expiresInSeconds), "task.pending.expiresInSeconds", `${path}.expiresInSeconds`,
       "expiresInSeconds is how long the offer has left: a whole number of seconds, zero or more, counted from this publication");
   }
-  // The deadline and what happens at it travel together, and only while the record is being previewed.
   if (task.previewEndsInSeconds !== undefined || task.atDeadline !== undefined) {
     into.require(task.phase === "preview", "task.preview.deadline.unexpected", `${path}.previewEndsInSeconds`,
       "previewEndsInSeconds and atDeadline belong to a task in preview; past it there is nothing to wait for");
@@ -1381,12 +1290,6 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
       into.oneOf(task.atDeadline, PREVIEW_DEADLINES, "task.preview.atDeadline", `${path}.atDeadline`);
     }
   }
-  // Acceptance is the offer's word, carried on the pending task so a snapshot can say it: it
-  // travels exactly when Omni said tasks may be auto-accepted, and only while the task is pending.
-  // Work the agent originated -- a dial or connect-back, carrying the host's dialId on onCall; a
-  // lead's join, carrying assisting; a listen, carrying listening -- was accepted by the command
-  // that created it, and says so whatever the provisioning: the agent computer shows no Accept for a call
-  // the agent placed. The provisioning governs work the queue routes, and nothing else.
   const originated = task.phase === "pending" && originatedByTheAgent(task);
   ruleTested("task.acceptance.originated");
   if (task.acceptance !== undefined) {
@@ -1407,9 +1310,6 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
     into.add("task.acceptance.required", `${path}.acceptance`, "autoAcceptTasks is on, so a pending task states how it is accepted");
   }
   if (context.member !== true || task.completionMode !== undefined) into.oneOf(task.completionMode, COMPLETION_MODES, "task.completionMode", `${path}.completionMode`);
-  // The allowance is coupled to the mode: a provider that will complete the task itself is going
-  // to act on the allowance, so it must state one; a provider waiting for `complete` may omit it
-  // to say it imposes no deadline. Present, it is a duration either way.
   if (task.wrapAllowance === undefined) {
     if (context.member !== true) into.require(task.completionMode !== "provider-automatic", "task.wrapAllowance.required",
       `${path}.wrapAllowance`, "provider-automatic completion needs an allowance to act on");
@@ -1417,7 +1317,6 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
     into.require(isDurationSeconds(task.wrapAllowance), "task.wrapAllowance", `${path}.wrapAllowance`,
       "wrapAllowance must be a whole number of seconds, zero or more, or omitted under agent-command");
   }
-  // How much wrap is left travels with the completing task, restated, so every screen counts the same number.
   if (task.phase === "completing" && task.wrapAllowance !== undefined) {
     if (task.wrapEndsInSeconds === undefined) {
       into.add("task.completing.wrapEndsInSeconds.required", `${path}.wrapEndsInSeconds`,
@@ -1430,12 +1329,10 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
     into.add("task.completing.wrapEndsInSeconds.unexpected", `${path}.wrapEndsInSeconds`,
       task.phase === "completing" ? "no wrap allowance was stated, so there is nothing to count down" : "wrapEndsInSeconds belongs to a completing task; before the wrap there is nothing to count");
   }
-  // Past the expected wrap, how far over travels too: a screen that reloads mid-overrun reads 0 left
-  // and could not otherwise say by how much.
   const overrun = task.phase === "completing" && task.completionMode !== "provider-automatic" && task.wrapEndsInSeconds === 0;
   if (overrun) {
     if (task.wrapOverSeconds === undefined) {
-      // A lead's copy may leave the mode out; the member's own task states it, and is held to it.
+      // A lead's copy may leave the mode out.
       if (task.completionMode === "agent-command") {
         into.add("task.completing.wrapOverSeconds.required", `${path}.wrapOverSeconds`,
           "the expected wrap has run out, so the task says how far over it is: a reloaded agent computer and a lead's screen count on from the same number");
@@ -1448,7 +1345,6 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
     into.add("task.completing.wrapOverSeconds.unexpected", `${path}.wrapOverSeconds`,
       "wrapOverSeconds belongs to a completing agent-command task whose wrapEndsInSeconds is 0; before the wrap runs out there is nothing over");
   }
-  // Another system closing the task is a wrap-up matter: before it, there is nothing to close.
   if (task.externalClosure !== undefined) {
     const closure = task.externalClosure;
     into.require(task.phase === "completing", "task.externalClosure.phase", `${path}.externalClosure`,
@@ -1463,8 +1359,6 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
     }
   }
 
-  // The channel is fixed per provider by its manifest, so a task claiming another one is a
-  // task Omni would render with the wrong controls.
   into.require(task.channel === context.channel, "task.channel", `${path}.channel`,
     `a ${context.channel} provider may not publish a ${describeValue(task.channel)} task`);
 
@@ -1476,7 +1370,6 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
     validateNothingLeaksInto(task, context.locked, path, into);
   }
 
-  // The provider's own recordings, a list; the host's are on its report, never on a provider's task.
   into.require(task.recording === undefined, "recording.task.renamed", `${path}.recording`,
     "a task carries the provider's recordings as recordings, a list with the side each follows; the former recording state is not accepted");
   if (task.recordings !== undefined) {
@@ -1486,8 +1379,6 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
   if (context.member !== true) validateBrowsers(task.browsers, `${path}.browsers`, into);
   validateTaskAttributes(task.attributes, `${path}.attributes`, into, context.levels);
   validateHistory(task.history, `${path}.history`, into, { phase: task.phase, audio: task.audio });
-  // The call timer starts from the provider's answer, never from when a screen saw the call: a call
-  // under way says when it was answered, so every screen shows the same time on it.
   if (context.channel === "voice" && (task.phase === "in-progress" || task.phase === "paused")) {
     into.require(isPlainObject(task.history) && Array.isArray(task.history.steps)
       && task.history.steps.some((entry: unknown) => isPlainObject(entry) && entry.step === "answered"),
@@ -1495,9 +1386,6 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
     "a call under way carries its answered step: the call timer counts from the provider's answer on the provider's clock, and no screen times the call itself");
   }
   validateOnCall(task.onCall, context.channel, `${path}.onCall`, into);
-  // Audio and onCall describe this agent's interaction, not the continuing caller journey.
-  // Once the interaction's audio ends or it enters wrap, its live room is cleared. Other
-  // channels may remain connected under another interaction or in IVR/queue stages.
   if (task.phase === "completing" && task.audio === "started") {
     into.add("task.audio.completing", `${path}.audio`,
       "a completing task's interaction audio has ended or never started; it cannot still be started during wrap");
@@ -1510,10 +1398,7 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
   validateLeadAssist(task.leadAssist, context.channel, `${path}.leadAssist`, into);
   validateTakenOver(task.takenOver, context.channel, `${path}.takenOver`, into);
 
-  // Where the terms came from is stated with them: a host cannot tell "the platform permits
-  // nothing" from "the terms could not be read" from the set alone, and the provider knows which.
   if (context.member === true) {
-    // The lead's copy is the record, the room and the terms; the workspace stays on the member's computer.
     for (const field of ["capabilities", "capabilitySource", "browsers"] as const) {
       if (task[field] !== undefined) into.add("team.member.task.workspace", `${path}.${field}`, `${field} is the member's workspace, and never travels to a lead`);
     }
@@ -1526,17 +1411,12 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
     return;
   }
   const allowed = isChannel(context.channel) ? TASK_CAPABILITIES[context.channel] : TASK_CAPABILITIES.voice;
-  // A task that supplies browser definitions declares the capability that shows them, and one
-  // that declares it supplies at least one: the capability puts a panel in the workspace, and a
-  // panel with nothing in it is a control with nothing to offer.
   if (Array.isArray(task.browsers) && task.browsers.length > 0 && capabilities.browsers !== true) {
     into.add("task.browsers.capability", `${path}.browsers`, "a task that supplies browsers declares capabilities.browsers");
   }
   if (capabilities.browsers === true && Array.isArray(task.browsers) && task.browsers.length === 0) {
     into.add("task.browsers.required", `${path}.browsers`, "a task that declares capabilities.browsers supplies at least one; with none, omit the capability");
   }
-  // Under agent-command the allowance is the expected wrap, shown and never acted on: the agent
-  // completes whenever they are done, so there is always a wrap to collect the code in.
   if (capabilities.outcomes !== undefined) {
     into.require(!(task.completionMode === "provider-automatic" && task.wrapAllowance === 0), "task.outcomes.wrapAllowance", `${path}.capabilities.outcomes`,
       "outcomes are collected in wrap, and provider-automatic with wrapAllowance 0 gives none: publish a wrap or no outcomes");
@@ -1544,25 +1424,19 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
   for (const [name, declared] of Object.entries(capabilities)) {
     if (declared === undefined) continue;
     if (!allowed.includes(name)) {
-      // A name another channel owns is a channel error; one no channel owns is not a capability at
-      // all -- mute among them, since the microphone is the host's and no provider declares it.
       const known = (Object.values(TASK_CAPABILITIES) as readonly (readonly string[])[]).some(names => names.includes(name));
       into.add(known ? "task.capability.channel" : "task.capability.unknown", `${path}.capabilities.${name}`,
         known ? `a ${context.channel} task may not declare ${name}` : `${name} is not a capability a provider declares on any channel`);
       continue;
     }
-    // A control that dials needs the manifest to have said how a dial ends, or its outcome has no words.
     if ((DIALLING_CAPABILITIES as readonly string[]).includes(name) && context.dialOutcomesDeclared === false) {
       into.add("task.capability.dialOutcomes.required", `${path}.capabilities.${name}`,
         `${name} dials, and the manifest declares no dialOutcomes to say how a dial ends`);
     }
-    // A follow-up lands on the calendar, so the manifest has to have one for it to land on.
     if (name === "schedule" && context.calendarDeclared === false) {
       into.add("task.capability.calendar.required", `${path}.capabilities.schedule`,
         "schedule puts a follow-up on the calendar, and the manifest declares no calendar for it to land on");
     }
-    // A control the queue could allow may stand locked in its place, saying whose. What the
-    // queue provides -- browsers, outcomes, custom controls -- is content, not a control.
     if (isLocked(declared)) {
       if (into.require(name !== "browsers" && name !== "outcomes" && name !== "custom", "task.capability.locked.unexpected",
         `${path}.capabilities.${name}`, `${name} is what the queue provides, not a control anyone locks`)) {
@@ -1576,8 +1450,6 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
       case "custom": validateCustomCapabilities(declared, `${path}.capabilities.custom`, into); break;
       case "addToCall": validateAddToCallCapability(declared, `${path}.capabilities.${name}`, into); break;
       default:
-        // Presence is the permission: the flag capabilities carry no payload, so anything but
-        // true is a value a host would have to interpret.
         into.require(declared === true, "task.capability.value", `${path}.capabilities.${name}`,
           `${name} is declared by presence: send true or omit it`);
     }
@@ -1588,10 +1460,7 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
 // Breaks, team, snapshot.
 // ---------------------------------------------------------------------------
 
-/**
- * A lead's prompt, as the member's own break state or the lead's team list carries it: an id, the lead,
- * the reason it names -- published, and never the provider's own -- and since when.
- */
+/** A lead's prompt, as the member's break state or the lead's team list carries it. */
 function validatePendingPromptInto(value: unknown, path: string, into: Collector, reasons: unknown, member: boolean): void {
   if (!isPlainObject(value)) { into.add("break.pendingPrompt.shape", path, "a prompt must be an object; with no prompt, send none"); return; }
   into.filled(value.id, "break.pendingPrompt.id", `${path}.id`, "a prompt needs an id: the answer names it");
@@ -1640,12 +1509,6 @@ export function validateBreakStatus(state: unknown, tasks: unknown, path = "snap
   if (Array.isArray(tasks)) tasks.forEach((task: unknown, index: number) => {
     into.require(isPlainObject(task), "break.task.shape", `${path}.tasks[${index}]`, "each retained task must be an object");
   });
-  // A break in effect begins when the work ends, so it holds no task. A snapshot reporting both
-  // describes a state the agent cannot be in, whichever half is stale. The one exception is a
-  // call a lead took over: the provider assigns it whatever break the lead is on.
-  // The converse: a committed break with nothing outstanding has begun. starting-after-task beside
-  // no task is a break waiting on work that does not exist, and an empty list reading as "still
-  // finishing" is the plausible nought.
   ruleTested("break.starting-after-task.tasks");
   if (isPlainObject(state) && state.status === "starting-after-task"
     && Array.isArray(tasks) && tasks.length === 0) {
@@ -1665,10 +1528,8 @@ export function validateBreakStatus(state: unknown, tasks: unknown, path = "snap
 }
 
 /**
- * Checks a lead command before dispatch, against the current authentication, transport and team
- * member list (`team`) and, for prompt-break, the target's full `memberBreak`.
- * The authority is the lead capability the command needs, on the session's `lead`; the provider rechecks the target and the state
- * atomically, since a team member list is not authority to act after it has changed.
+ * Checks a lead command before dispatch against the current authentication, transport and team member
+ * list. The provider must still recheck the target and state atomically.
  */
 export function validateTeamCommand(request: unknown, context: unknown, path = "teamCommand"): ProtocolViolation[] {
   const into = new Collector();
@@ -1785,11 +1646,7 @@ export function validateTeamCommand(request: unknown, context: unknown, path = "
 /** The four agent break methods; this is a validation API, not a wire command. */
 export type BreakMethod = "requestBreak" | "commitBreak" | "cancelBreak" | "endBreak" | "answerPrompt";
 
-/**
- * Validate immediately before dispatch against current provider state. Context must contain
- * the current authentication and transport. This cannot fence a concurrent backend change;
- * the provider must recheck atomically. Result validation never replaces authoritative state.
- */
+/** Validate immediately before dispatch against current provider state; the provider must still recheck atomically. */
 export function validateBreakCommand(method: BreakMethod, request: unknown, state: unknown,
   context: unknown, path = "breakCommand"): ProtocolViolation[] {
   const into = new Collector();
@@ -1853,11 +1710,8 @@ export function validateBreakCommand(method: BreakMethod, request: unknown, stat
 }
 
 /**
- * Checks two complete break states within one provider/session's ordered event stream.
- * Call before replacing accepted state; report violations and reconcile on failure.
- * This is not a freshness check: validate a fresh authoritative snapshot separately and
- * use it as a new baseline, never as an event transition. Source ordering and connection
- * fencing remain required; neither timestamps nor approval rank identify a break attempt.
+ * Checks a transition between two complete break states in one provider session's ordered event stream.
+ * Not a freshness check: validate a fresh snapshot separately, as a new baseline.
  */
 export function validateBreakTransition(before: unknown, after: unknown, path = "break"): ProtocolViolation[] {
   const into = new Collector();
@@ -1867,8 +1721,6 @@ export function validateBreakTransition(before: unknown, after: unknown, path = 
   const from = before.status as BreakStatus;
   const to = after.status as BreakStatus;
   const committed = to === "starting-after-task" || to === "on-break";
-  // A break follows a grant, but for the one the platform places on its own reason. A ban and tools
-  // not ready arrive unasked, and a ban ends a break the agent was on.
   const reasons = Array.isArray(after.reasons) ? after.reasons : [];
   const placed = reasons.some((r: unknown) => isPlainObject(r) && r.id === after.activeReasonId && r.providerOnly === true);
   if (committed && after.type === "break" && before.type !== "break" && from !== "granted" && !placed) {
@@ -1905,7 +1757,6 @@ function validateBreakState(value: unknown, path: string, into: Collector): void
       into.filled(value[field], `break.${field}`, `${path}.${field}`, `${field} must not be empty when present`);
     }
   }
-  // The refusal is the reason the control is withdrawn; beside `canRequestBreak: true` it explains nothing.
   if (value.requestUnavailableReason !== undefined) {
     into.require(value.canRequestBreak !== true, "break.requestUnavailableReason.canRequestBreak", `${path}.requestUnavailableReason`,
       "requestUnavailableReason is shown when canRequestBreak is false; omit it while the agent may ask");
@@ -1921,8 +1772,6 @@ function validateBreakState(value: unknown, path: string, into: Collector): void
   if (value.activeReasonId !== undefined) {
     into.filled(value.activeReasonId, "break.activeReasonId", `${path}.activeReasonId`,
       "activeReasonId must not be empty when present");
-    // A break nobody is on has no reason. Reporting one beside `not-requested` describes a
-    // break that is not happening.
     into.require(value.status !== "not-requested", "break.activeReasonId.status", `${path}.activeReasonId`,
       "activeReasonId must be omitted when no break is requested or in effect");
   }
@@ -1952,7 +1801,6 @@ function validateBreakState(value: unknown, path: string, into: Collector): void
     into.add("break.reasons.shape", `${path}.reasons`, "break reasons must be an array when present");
     return;
   }
-  // A provider that defines no codes omits the field: an empty list is a second spelling of that.
   if (value.reasons.length === 0) {
     into.add("break.reasons.empty", `${path}.reasons`, "a provider that defines no reasons omits the field rather than publishing an empty list");
   }
@@ -1981,8 +1829,6 @@ function validateBreakState(value: unknown, path: string, into: Collector): void
         "a providerOnly reason is offered to nobody, so it cannot be alwaysAvailable");
     }
   });
-  // The active reason is one of the published ones, or it is a reason Omni cannot name. Tools not
-  // ready are always on the platform's own reason.
   if (typeof value.activeReasonId === "string" && value.activeReasonId.length > 0) {
     into.require(seen.has(value.activeReasonId), "break.activeReasonId.known", `${path}.activeReasonId`,
       `activeReasonId names a reason the provider did not publish: ${value.activeReasonId}`);
@@ -1992,9 +1838,6 @@ function validateBreakState(value: unknown, path: string, into: Collector): void
       "tools not ready is on one of the platform's own reasons, marked providerOnly");
     into.require(value.type !== "ban", "break.activeReasonId.ban", `${path}.activeReasonId`, "a ban says why in ban.reason, and names no break reason");
   }
-  // A break in effect, or about to be, on a provider that publishes reasons is on one of them: the
-  // platform's own included, and one a lead prompted, whose prompt named it. A break of no kind is a break whose
-  // rules -- who may listen through it, whether it counts -- nobody can apply.
   ruleTested("break.activeReasonId.required");
   if (seen.size > 0 && (value.status === "on-break" || value.status === "starting-after-task") && value.type !== "ban") {
     into.require(typeof value.activeReasonId === "string" && value.activeReasonId.length > 0, "break.activeReasonId.required", `${path}.activeReasonId`,
@@ -2002,43 +1845,23 @@ function validateBreakState(value: unknown, path: string, into: Collector): void
   }
 }
 
-/**
- * Who is reading what the adapter published, and what their capabilities include. The validators check
- * structure without it; given it, they also hold what the adapter publishes to the session.
- */
+/** Who is reading what the adapter published; given it, validators also check what the session may receive. */
 export interface ReaderContext {
-  /**
-   * The signed-in agent, `AuthenticationState.identity.id`. A lead does not report to themself:
-   * a team member list that lists them in `members`, or their own ask in `requests`, is a violation.
-   */
+  /** The signed-in agent, `AuthenticationState.identity.id`; a lead never appears in their own team list. */
   self?: UserId;
-  /**
-   * The user's `AuthenticationState.capabilities`, for the session. They are the permission: a lead's
-   * snapshot carries a team member list, and nobody else's does.
-   */
+  /** The user's `AuthenticationState.capabilities`; only a lead's snapshot carries a team member list. */
   capabilities?: UserCapabilities;
   /** The level ids the manifest declares. `validateSnapshot` and `validateEventEnvelope` take them from the manifest unless given. */
   levels?: readonly string[];
   /** The session's `sessionId`. A snapshot or event naming another belongs to a session that is gone. */
   sessionId?: string;
-  /**
-   * The phone the host chose for this session at connect, `ConnectContext.phone`. A phone state
-   * naming another is the wrong phone. Unknown to a caller without the context, and then unchecked.
-   */
+  /** The phone the host chose at connect, `ConnectContext.phone`. Absent, unchecked. */
   phone?: Phone;
-  /**
-   * Whether the lead has the team feature on, as the application last told the provider. The
-   * provider assumes nothing until told: on, a snapshot carries the team; off, nothing of the
-   * team is owed or expected. Unknown to a caller without it, and then unchecked either way.
-   */
+  /** Whether the lead has the team feature on, as last told to the provider. Absent, unchecked. */
   leadFeatures?: boolean;
   /** The provider's channel, for a member's task that states none. Filled from the manifest by `validateSnapshot` and `validateEventEnvelope`. */
   channel?: Channel;
-  /**
-   * The values the queue locked on this session's tasks, as whoever runs the validator knows them:
-   * a conformance run states them, a host never has them. Where a task's party stands locked, no
-   * other field of it may carry one (`task.locked.leak`). Absent, unchecked.
-   */
+  /** Values the queue locked on this session's tasks, which no other field of a locked party's task may carry (`task.locked.leak`). Absent, unchecked. */
   locked?: readonly string[];
   /** `ConnectContext.autoAcceptTasks` as sent: whether a pending task states its `acceptance`. Unknown to a caller without the context, and then unchecked. */
   autoAcceptTasks?: boolean;
@@ -2058,8 +1881,6 @@ function validateTeamMembersInto(teamMembers: unknown, path: string, context: Te
     into.add("team.shape", path, "a team member list must be an object");
     return;
   }
-  // The user's capabilities are the permission: a team member list reaches a user whose capabilities include `lead`
-  // and nobody else. Only a caller holding the session can check it.
   if (context.capabilities !== undefined && context.capabilities.lead === undefined) {
     into.add("team.unentitled", path,
       "a team member list published to a user whose capabilities do not include lead: the user's capabilities are the permission");
@@ -2110,8 +1931,7 @@ function validateTeamMemberInto(member: unknown, at: string, context: TeamValida
   into.oneOf(member.availability, TEAM_AVAILABILITIES, "team.member.availability", `${at}.availability`);
   if (member.since !== undefined) into.timestamp(member.since, "team.member.since", `${at}.since`);
   if (member.break !== undefined) {
-    // Only an outstanding request appears here: `not-requested` is absence, `on-break` is
-    // `availability: "on-break"`, and a denial never survives to be reported.
+    // Only an outstanding request appears here.
     if (into.oneOf(member.break, MEMBER_BREAKS, "team.member.break", `${at}.break`)) {
       into.require(member.availability !== "signed-out" && member.availability !== "on-break", "team.member.break.availability",
         `${at}.break`, "a member on a break or signed out has no request outstanding");
@@ -2156,8 +1976,7 @@ function validateTeamMemberInto(member: unknown, at: string, context: TeamValida
         }
         if (into.oneOf(entry.mode, LISTENING_MODES, "team.member.listening.mode", `${here}.mode`)
           && isPlainObject(task) && Array.isArray(task.onCall) && isUserId(entry.leadId)) {
-          // A lead who is heard is in the room the member sees -- marked coaching where the member alone
-          // hears them -- and a silent one is not.
+          // A heard lead is in the member's room, marked coaching when only the member hears them; a silent lead is not.
           const inRoom = task.onCall.find((who: unknown) => isPlainObject(who) && who.role === "agent" && who.userId === entry.leadId);
           const coaching = isPlainObject(inRoom) && inRoom.coaching === true;
           if (entry.mode === "join-call") {
@@ -2175,11 +1994,8 @@ function validateTeamMemberInto(member: unknown, at: string, context: TeamValida
       });
     }
   }
-  // The member's own history for the day: about the person, not any one call.
   if (member.shift !== undefined) validateShiftInto(member.shift, `${at}.shift`, into, "team.member.shift");
-  // The member's phone as the platform sees it, the same state the member's own agent computer holds.
   if (member.phone !== undefined) validatePhoneStateInto(member.phone, `${at}.phone`, {}, into);
-  // A banned member signed in holds a task in hand or nothing, and is shown as banned while they hold none.
   if (member.ban !== undefined) {
     validateBanInto(member.ban, `${at}.ban`, into);
     into.require(member.availability === "banned" || member.availability === "on-task" || member.availability === "signed-out",
@@ -2187,7 +2003,6 @@ function validateTeamMemberInto(member: unknown, at: string, context: TeamValida
   } else {
     into.require(member.availability !== "banned", "team.member.ban.required", `${at}.availability`, "a member shown as banned carries the ban");
   }
-  // A lead's ask: standing while the member is signed in with no break of their own, or declined.
   if (member.pendingPrompt !== undefined) {
     validatePendingPromptInto(member.pendingPrompt, `${at}.pendingPrompt`, into, undefined, true);
     if (isPlainObject(member.pendingPrompt) && member.pendingPrompt.declinedAt === undefined) {
@@ -2195,7 +2010,6 @@ function validateTeamMemberInto(member: unknown, at: string, context: TeamValida
         "team.member.pendingPrompt.standing", `${at}.pendingPrompt`, "a prompt stands only for a member signed in with no break of their own: a break or a sign-out ends it");
     }
   }
-  // The member's own queue, as their own snapshot carries it.
   if (member.nextCall !== undefined) validateNextCallInto(member.nextCall, `${at}.nextCall`, into);
   if (member.linedUp !== undefined) validateLinedUpInto(member.linedUp, `${at}.linedUp`, into, context.levels);
   // The member's standing ask for a lead, on one of the calls they hold.
@@ -2225,21 +2039,16 @@ export function validateSnapshot(snapshot: unknown, manifest: unknown, path = "s
   const levels = context.levels ?? manifestLevels(manifest);
 
   into.oneOf(snapshot.transport, TRANSPORT_STATUSES, "snapshot.transport", `${path}.transport`);
-  // The provider's own instant of the read: required where the provider has a clock to state, and
-  // a clock nobody declared is not one the agent computer may count from.
   if (isPlainObject(manifest) && manifest.timeCheck === true) {
     into.timestamp(snapshot.providerTime, "snapshot.providerTime", `${path}.providerTime`);
   } else if (snapshot.providerTime !== undefined) {
     into.add("snapshot.providerTime.unexpected", `${path}.providerTime`, "providerTime is the clock of a provider that declares timeCheck; declare it, or send none");
   }
   requireClockInto(snapshot, manifest, path, into);
-  // The agent's own day, as the provider counts it: the same numbers their lead sees.
   if (snapshot.shift !== undefined) validateShiftInto(snapshot.shift, `${path}.shift`, into, "shift");
   if (snapshot.labels !== undefined) validateLabelsInto(snapshot.labels, `${path}.labels`, into);
-  // The phone as the platform sees it: owed by a provider that declares it can, and by nobody else.
   const seesPhone = isPlainObject(manifest) && manifest.phoneStatus === true;
-  // The agent's own queue: the ask and the lined-up call need an assignment at work to be next
-  // after, and neither stands beside a break the agent asked for or was put on -- the break wins.
+  // The ask and the lined-up call need an assignment at work, and give way to any break.
   const atWork = Array.isArray(snapshot.tasks) && snapshot.tasks.some((task: unknown) => isPlainObject(task) && (task.phase === "in-progress" || task.phase === "paused" || task.phase === "completing"));
   const breakStatus = isPlainObject(snapshot.break) ? snapshot.break.status : undefined;
   const breakStands = typeof breakStatus === "string" && breakStatus !== "not-requested";
@@ -2279,7 +2088,6 @@ export function validateSnapshot(snapshot: unknown, manifest: unknown, path = "s
         into.require(agrees, "phone.channel.task", `${here}.state`,
           `the phone says ${String(channel.state)} and the task ${String(channel.assignmentId)} says ${String(task!.phase)}${task!.audio === undefined ? "" : ` with audio ${String(task!.audio)}`}: the two views of one call agree`);
       });
-      // And a task at work with audio has a channel: the phone carries every call the agent computer is on.
       tasks.forEach((task, index) => {
         if (task.audio === "started" && !(snapshot.phone as Record<string, unknown> & { channels: unknown[] }).channels.some(channel => isPlainObject(channel) && channel.assignmentId === task.assignmentId)) {
           into.add("phone.channel.missing", `${path}.tasks[${index}]`, `${String(task.assignmentId)} has its audio started and the phone carries no channel for it`);
@@ -2294,8 +2102,6 @@ export function validateSnapshot(snapshot: unknown, manifest: unknown, path = "s
   }
 
 
-  // The count is the provider's confirmation of how much work it answered with. Stated, never
-  // inferred: an unanswered or blank state lacks it, and cannot pass as a confirmed empty.
   if (into.require(typeof snapshot.taskCount === "number" && Number.isInteger(snapshot.taskCount) && snapshot.taskCount >= 0,
     "snapshot.taskCount", `${path}.taskCount`, "a snapshot states its task count: a whole number, zero or more")
     && Array.isArray(snapshot.tasks)) {
@@ -2317,12 +2123,7 @@ export function validateSnapshot(snapshot: unknown, manifest: unknown, path = "s
 
   into.violations.push(...validateBreakStatus(snapshot.break, snapshot.tasks, path));
 
-  // Presence is the permission, and it cuts both ways: data a provider never declared a
-  // capability for is data Omni would show against a control the agent does not have.
   const idle = isPlainObject(manifest) && isPlainObject(manifest.idleCapabilities) ? manifest.idleCapabilities : {};
-  // And it cuts the other way too: a declared contribution is required, `[]` included. A snapshot
-  // that omits one the manifest declares has not cleared it, it has said nothing, and Omni would
-  // go on showing whatever it held.
   if (snapshot.contacts === undefined && idle.contacts === true) {
     into.add("snapshot.contacts.required", `${path}.contacts`,
       "the manifest declares contacts, so every snapshot carries the contribution: [] when there are none");
@@ -2358,10 +2159,7 @@ export function validateSnapshot(snapshot: unknown, manifest: unknown, path = "s
       into.add("snapshot.calendar.shape", `${path}.calendar`, "calendar must be an array when present");
     }
   }
-  // The switch is the permission: once the application has said the team feature is on, a
-  // snapshot carries the team, `members: []` included. Before it has said, the provider assumes
-  // nothing and owes nothing. The other direction -- a team member list to a session that does not
-  // lead, or to a lead who turned the feature off -- is the team member list's own rule.
+  // Once the application turns the team feature on, a lead's snapshot carries the team, `[]` included.
   if (context.leadFeatures === true && snapshot.team === undefined) {
     into.add("team.required", `${path}.team`,
       "the team feature is on, so every snapshot carries a team member list: members: [] when nobody is in it");
@@ -2388,12 +2186,9 @@ function validateTaskOutcome(value: unknown, path: string, into: Collector): voi
       into.oneOf(value.by, COMPLETED_BY, "event.taskEnded.outcome.completed", `${path}.by`);
       break;
     case "taken-over":
-      // A lead is not a directory item: the ending names the lead, and the host resolves the name.
       into.require(isUserId(value.leadId), "event.taskEnded.outcome.takenOver", `${path}.leadId`, "a take-over names the lead who took the call, by user id");
       break;
     case "cancelled":
-      // One word covered the agent declining, the provider withdrawing and the party abandoning the
-      // ring; a record that cannot tell them apart is not a record. by says who, as completed does.
       into.oneOf(value.by, CANCELLED_BY, "event.taskEnded.outcome.cancelled.by", `${path}.by`);
       if (value.reason !== undefined) {
         into.filled(value.reason, "event.taskEnded.outcome.cancelled", `${path}.reason`,
@@ -2401,7 +2196,6 @@ function validateTaskOutcome(value: unknown, path: string, into: Collector): voi
       }
       break;
     case "expired":
-      // Only the phases in which a task is still waiting on somebody can expire.
       into.oneOf(value.phase, EXPIRABLE_PHASES, "event.taskEnded.outcome.expired", `${path}.phase`);
       break;
     case "failed":
@@ -2536,7 +2330,7 @@ export function validateEventEnvelope(envelope: unknown, manifest: unknown, path
       break;
     case "dial-outcome": {
       into.filled(event.dialId, "event.dialOutcome.dialId", `${at}.dialId`, "an outcome names the dial it ends, by the host's dialId");
-      // Only a distinction the manifest declared: an undeclared word is a guess dressed as a code.
+      // Only a distinction the manifest declared.
       const declared = isPlainObject(manifest) && Array.isArray(manifest.dialOutcomes) ? manifest.dialOutcomes : undefined;
       if (into.oneOf(event.outcome, DIAL_OUTCOMES, "event.dialOutcome.outcome", `${at}.outcome`)) {
         into.require(declared !== undefined && declared.includes(event.outcome), "event.dialOutcome.undeclared", `${at}.outcome`,
@@ -2627,8 +2421,7 @@ export function validateEventEnvelope(envelope: unknown, manifest: unknown, path
 }
 
 // ---------------------------------------------------------------------------
-// Results. A result crosses the same boundary a snapshot does, from an adapter that may be
-// compiled against another version, and Omni shows the agent what it says.
+// Results.
 // ---------------------------------------------------------------------------
 
 const PREFERENCE_ID = /^(hold|skill:.+)$/;
@@ -2677,11 +2470,7 @@ function carriesRunningInstant(value: unknown): boolean {
     || (Array.isArray(member.tasks) && member.tasks.some(taskCarriesRunningInstant))));
 }
 
-/**
- * A task a screen times from a provider instant: someone's `since` on the call, its answer while the
- * call is under way, or a hold or mute still running. An answer in the record of a task in wrap, or
- * one offered on, is an instant shown, not a timer.
- */
+/** A task a screen times from a provider instant: a `since` on the call, its answer while under way, or a running hold or mute. */
 function taskCarriesRunningInstant(task: unknown): boolean {
   if (!isPlainObject(task)) return false;
   if (Array.isArray(task.onCall) && task.onCall.some((who: unknown) => isPlainObject(who) && who.since !== undefined)) return true;
@@ -2751,8 +2540,7 @@ function validatePhoneStateInto(value: unknown, path: string, context: ReaderCon
       "a softphone's microphone is the host's and its mute is the host's report; the platform echoes nothing of it");
   }
   if (value.since !== undefined) into.timestamp(value.since, "phone.since", `${path}.since`);
-  // The phone's own calls: one active at most, any number held, and none on a phone that cannot carry one.
-  // Omitted, the provider cannot see the device's calls, and there is nothing to hold them to.
+  // One active call at most, any number held, none on a phone that cannot carry one; omitted when unseen.
   if (value.channels === undefined) {
     // The status still stands on its own.
   } else if (!Array.isArray(value.channels)) {
@@ -2808,7 +2596,6 @@ function validateShiftInto(value: unknown, path: string, into: Collector, rule: 
           "seconds must be a whole number of seconds, zero or more")) sum += entry.seconds as number;
         else whole = false;
       });
-      // Two figures the provider sends about one day cannot disagree on any screen.
       into.require(value.breakSeconds !== undefined, `${rule}.breaks.total`, `${path}.breakSeconds`,
         "breaks splits breakSeconds by reason, so breakSeconds is sent with it");
       if (whole && isDurationSeconds(value.breakSeconds)) into.require(sum === value.breakSeconds, `${rule}.breaks.total`, `${path}.breaks`,
@@ -2883,8 +2670,7 @@ function validateFailureInto(value: unknown, path: string, into: Collector): voi
     return;
   }
   if (into.filled(value.code, "failure.code", `${path}.code`, "a failure needs a code")) {
-    // A provider names its own codes freely; the `omni.` namespace is the contract's, and a code
-    // in it that the contract lacks is one Omni would show without knowing what it means.
+    // Codes in the `omni.` namespace must be ones the contract lists.
     if ((value.code as string).startsWith("omni.")) {
       into.require((OMNI_FAILURE_CODES as readonly string[]).includes(value.code as string), "failure.code.unknown",
         `${path}.code`, `not a contract failure code: ${value.code}`);
@@ -2911,20 +2697,12 @@ function validateUnavailable(value: Record<string, unknown>, rule: string, path:
   }
 }
 
-/**
- * Validates the host's report as Omni publishes it to an adapter. This is Omni's output, so the
- * check belongs to the host's own tests and to the harness, which validates whatever host a test
- * hands the adapter.
- */
+/** Validates the host's report as Omni publishes it to an adapter. */
 const HOST_GUARANTEES = membersOf<keyof HostGuarantees>({ browserUrlVisibility: true, personConsent: true, muteUnavailableOnHold: true });
 const MUTED_BY = membersOf<MutedBy>({ host: true, station: true });
 const HOST_MUTES = membersOf<HostMute>({ stream: true, station: true });
 
-/**
- * What pressing Mute does on this host, stated on a softphone session and nowhere else: on an agent computer
- * phone the microphone is the phone's, and off voice there is none. Neither the value nor its
- * absence is inferred from what kind of application the host is.
- */
+/** What pressing Mute does on this host, stated on a softphone session and nowhere else. */
 /** What the host states as capacity: a whole number, zero or more, zero being host-stopped. */
 export function validateCapacity(capacity: unknown, path = "capacity"): ProtocolViolation[] {
   const into = new Collector();
@@ -2960,18 +2738,13 @@ export function validateHostMute(mute: unknown, softphone: boolean, path = "host
   return into.violations;
 }
 
-/**
- * What a host promises. Presence is the guarantee, so a key declared `false` is refused: a
- * promise withheld is an absent key, never a false one, exactly as a capability is.
- */
+/** What a host promises. Presence is the promise, so a key declared `false` is refused. */
 export function validateHostGuarantees(guarantees: unknown, path = "host.guarantees", phone?: unknown): ProtocolViolation[] {
   const into = new Collector();
   if (!isPlainObject(guarantees)) {
     into.add("host.guarantees.shape", path, "a host declares its guarantees as an object, empty when it makes none");
     return into.violations;
   }
-  // The session's phone decides who holds the mute: a softphone host owns it and promises to keep it
-  // off the hold; a hardphone's is the handset's, and a host off voice has none.
   if (phone !== undefined) {
     if (phone === "softphone") {
       into.require(guarantees.muteUnavailableOnHold === true, "host.guarantee.muteUnavailableOnHold.required", `${path}.muteUnavailableOnHold`,
@@ -2991,11 +2764,7 @@ export function validateHostGuarantees(guarantees: unknown, path = "host.guarant
   return into.violations;
 }
 
-/**
- * What the host reports of a leg it performed, as an adapter may validate it before forwarding:
- * a task, a step, when it began, how long so far if the host says, and an explicit end that
- * carries the final duration.
- */
+/** A host's report of a leg it performed, as an adapter may validate it before forwarding. */
 export function validateHistoryReport(report: unknown, path = "historyReport", manifest?: unknown, task?: unknown): ProtocolViolation[] {
   const into = new Collector();
   if (!isPlainObject(report)) {
@@ -3009,9 +2778,6 @@ export function validateHistoryReport(report: unknown, path = "historyReport", m
   // A muted leg says whose the silence was; no other leg has anyone to name for it.
   if (report.step === "muted") {
     into.oneOf(report.mutedBy, MUTED_BY, "historyReport.mutedBy", `${path}.mutedBy`);
-    // The host's own Mute is unavailable while the caller is on hold: a leg of it beginning on a paused
-    // task is a control the host promised not to offer. A station mute it observed on hold is a fact and
-    // stands, and so do the running and closing reports of a leg begun before the hold.
     if (report.mutedBy === "host" && report.ended === undefined && report.seconds === undefined && isPlainObject(task)) {
       into.require(task.phase !== "paused", "historyReport.muted.held", `${path}.at`,
         "the caller is on hold: the host's Mute waits for resume, and a mute begun on hold is not recorded");
@@ -3029,8 +2795,7 @@ export function validateHistoryReport(report: unknown, path = "historyReport", m
         "an ended leg states its final duration");
     }
   } else if (report.seconds !== undefined && manifest !== undefined) {
-    // A running report crosses only to a provider that asked for one: begin and end are the whole
-    // of what the rest receive.
+    // Only a provider that asked for running reports receives them.
     into.require(isPlainObject(manifest) && manifest.runningStepReports === true, "historyReport.running.unexpected", `${path}.seconds`,
       "this provider takes begin and end only; a running report was never asked for");
   }
@@ -3135,11 +2900,8 @@ export function validateTaskCommandRequest(request: unknown, task: unknown, path
 }
 
 /**
- * What a command needs to be issuable, checked against the task it names: the capability the
- * guide's table gates it on, the phase it belongs to, and the state that has to stand -- a
- * lead requested, somebody else on the call. Without a task only the command's
- * own shape is checked. A host validates before sending, and an adapter before acting: a command
- * for a control the task never offered is the host's error, and this names it.
+ * Checks that a command is issuable against the task it names: capability, phase and required state.
+ * Without a task only the command's shape is checked.
  */
 export function validateTaskCommand(command: unknown): ProtocolViolation[];
 export function validateTaskCommand(command: unknown, task: unknown, path: string, taskContext: Omit<TaskValidationContext, "channel">): ProtocolViolation[];
@@ -3223,10 +2985,6 @@ export function validateTaskCommand(command: unknown, task?: unknown, path = "co
   }
   if (task === undefined) return into.violations;
   if (taskContext === undefined) throw new TypeError("validateTaskCommand: a task is validated against the manifest's levels; pass taskContext with it");
-  // The task the command is held to has to be one the wire published. A host's own mapping of it,
-  // handed in for want of the original, is not, and checking a command against it would be
-  // checking against a task nobody has -- so the task is validated first, and a command is held
-  // only to a task that stands.
   const published = new Collector();
   validateTaskInto(task, { ...taskContext, channel: channel ?? "voice" }, `${path}.task`, published);
   if (published.violations.length > 0 || !isPlainObject(task)) {
@@ -3236,7 +2994,7 @@ export function validateTaskCommand(command: unknown, task?: unknown, path = "co
   }
 
   if (type === "custom") {
-    // Held to the task: the control it presses is one the task published, and what the control asked for travels with it.
+    // A custom command presses a control the task published.
     const custom = isPlainObject(task) && isPlainObject(task.capabilities) ? task.capabilities.custom : undefined;
     const control = Array.isArray(custom) ? custom.filter(isPlainObject).find(entry => entry.id === command.name) : undefined;
     if (control === undefined) {
@@ -3273,9 +3031,6 @@ export function validateTaskCommand(command: unknown, task?: unknown, path = "co
   };
   const inPhase = (rule: string, ...phases: string[]) =>
     into.require(typeof task.phase === "string" && phases.includes(task.phase), rule, path, `${describeValue(type)} belongs to ${phases.join(" or ")}, and the task is ${describeValue(task.phase)}`);
-  // A control on the contact acts on a contact being handled. Before in-progress there is nothing
-  // to act on yet, and in completing this agent's interaction has ended. The caller and other
-  // channels may continue elsewhere; this task's phase no longer permits these controls.
   const interaction = () => inPhase("command.phase.interaction", "in-progress", "paused");
 
   const onCall = Array.isArray(task.onCall) ? task.onCall.filter(isPlainObject) : [];
@@ -3290,7 +3045,6 @@ export function validateTaskCommand(command: unknown, task?: unknown, path = "co
     case "hold": case "resume": case "pause": offered("hold"); interaction(); break;
     case "end-call":
       offered("endCall"); interaction();
-      // Ending my part with the caller on hold leaves them in the hold, with nobody coming back to them.
       into.require(task.phase !== "paused", "command.endCall.held", path, "the caller is on hold: resume before ending your part");
       break;
     case "terminate-call": offered("terminateCall"); interaction(); break;
@@ -3351,15 +3105,10 @@ export function validateTaskCommand(command: unknown, task?: unknown, path = "co
       break;
     }
     case "complete": {
-      // Another system is closing it: the agent is not offered Complete until the provider says otherwise.
       into.require(task.externalClosure === undefined, "command.complete.externalClosure", path,
         "another system is closing this task, so the agent is not offered Complete");
-      // The agent may finish early under either mode; the provider is free to end at once. With
-      // no wrap at all there is no window to cut short, and nothing for the command to do.
       into.require(!(task.completionMode === "provider-automatic" && task.wrapAllowance === 0), "command.complete.wrapAllowance", path,
         "the task has no wrap: under provider-automatic with wrapAllowance 0 the provider ends it itself, and there is nothing to complete");
-      // What travels with complete is what the outcomes capability published: a code from its
-      // list where it has one, a code at all where it requires one, notes as it said, nothing where it published nothing.
       const outcomes = capabilities.outcomes;
       if (outcomes === undefined) {
         into.require(command.outcome === undefined, "command.complete.outcome.unexpected", `${path}.outcome`,
@@ -3410,8 +3159,7 @@ export type ResultMethod =
   | "setPreference"
   | "recordStep";
 
-// Pinned to the result unions: each method's one success status, and the status that carries a
-// failure. A method added to `Connection` without a row here is a compile error at the call site.
+// Each method's success and failure status; a method missing here fails to compile.
 const RESULT_STATUSES: Record<ResultMethod, { success: string; failure: string | undefined }> = {
   execute: { success: "applied", failure: "failed" },
   dial: { success: "dialling", failure: "failed" },
@@ -3431,16 +3179,10 @@ const RESULT_STATUSES: Record<ResultMethod, { success: string; failure: string |
   recordStep: { success: "recorded", failure: "failed" },
 };
 
-/**
- * Validates what a connection method answered. A result is untrusted for the same reason a
- * snapshot is: it comes from an adapter that may be compiled against another version, and Omni
- * shows the agent what it says. A status the method does not answer, a failure status without a
- * failure, a success carrying one, or an `omni.` code the contract lacks are each refused.
- */
+/** Validates what a connection method answered. */
 export function validateResult(result: unknown, method: ResultMethod, path = "result", dialId?: string): ProtocolViolation[] {
   const into = new Collector();
-  // A command that dials -- `dial`, or `execute` with a command carrying a `dialId` -- answers
-  // `dialling` and restates the host's identity, so the host compares and confirms.
+  // A command that dials answers `dialling` and restates the host's dialId.
   const dials = method === "dial" || (method === "execute" && dialId !== undefined);
   const statuses = dials ? { success: "dialling", failure: RESULT_STATUSES[method].failure } : RESULT_STATUSES[method];
   if (!isPlainObject(result)) {
@@ -3455,8 +3197,7 @@ export function validateResult(result: unknown, method: ResultMethod, path = "re
       `${statuses.success} carries no failure`);
     if (method === "openAudio") {
       if (isPlainObject(result.audio)) {
-        // Streams may come from another realm, and Node conformance runs have no MediaStream
-        // constructor. Check the boundary shape without claiming to verify live audio.
+        // Streams may come from another realm or a runtime without MediaStream, so only the shape is checked.
         into.require(isPlainObject(result.audio.remoteAudio), "result.audio.remoteAudio", `${path}.audio.remoteAudio`, "an opened session carries its remote audio stream");
         for (const method of ["setMuted", "close"] as const) {
           into.require(typeof result.audio[method] === "function", `result.audio.${method}`, `${path}.audio.${method}`, `an audio session implements ${method}`);
@@ -3493,8 +3234,7 @@ export function validateResult(result: unknown, method: ResultMethod, path = "re
 
 /** An IANA zone name the runtime knows: `Asia/Kolkata` is one, an offset or a made-up name is not. */
 export function isTimeZone(value: unknown): value is string {
-  // The runtime accepts a bare offset such as +05:30 as a zone; this wire does not, since an
-  // offset cannot say what day it is on either side of a daylight-saving change.
+  // The runtime accepts a bare offset such as +05:30 as a zone; this wire does not.
   if (typeof value !== "string" || value.trim() === "" || /^[+-]/.test(value)) return false;
   try {
     new Intl.DateTimeFormat("en", { timeZone: value });
@@ -3519,11 +3259,7 @@ export function validateTimeZone(value: unknown, path = "context.timeZone"): Pro
   return into.violations;
 }
 
-/**
- * What `getUserDetails(ids)` answered: an array of users, each one asked for, each a valid identity.
- * The provider may answer fewer than asked, which is what "unknown to it" looks like; it never
- * answers somebody nobody asked about.
- */
+/** What `getUserDetails(ids)` answered: valid identities, each one asked for, possibly fewer. */
 export function validateUserDetails(users: unknown, asked: readonly string[], path = "getUserDetails"): ProtocolViolation[] {
   const into = new Collector();
   if (!Array.isArray(users)) {
@@ -3548,7 +3284,6 @@ function validateUser(value: unknown, rule: string, path: string, into: Collecto
   into.require(isUserId(value.id), `${rule}.id`, `${path}.id`, "an identity needs a provider-issued user id");
   into.filled(value.displayName, `${rule}.displayName`, `${path}.displayName`, "an identity needs a display name");
   if (signedIn) {
-    // Never absent: the host stated the zone at authentication, before this identity existed.
     into.require(isTimeZone(value.timeZone), `${rule}.timeZone`, `${path}.timeZone`,
       "the signed-in identity carries the session's time zone as an IANA name, such as Asia/Kolkata; the host stated it at authentication");
   } else if (value.timeZone !== undefined) {
@@ -3608,12 +3343,7 @@ export interface SessionValidationContext {
   levels: readonly string[];
 }
 
-/**
- * A failure an authentication reports: on a `rejected` start or completion, or on an `expired`
- * state. A provider names its own codes freely; an `omni.` code is the contract's and has to be one
- * it lists. `omni.phone-not-permitted` is never retryable: the agent's station is administrator
- * configuration, and trying again does not reconfigure it.
- */
+/** A failure an authentication reports. `omni.phone-not-permitted` is never retryable. */
 function validateAuthenticationFailureInto(value: unknown, path: string, into: Collector): void {
   if (!isPlainObject(value)) {
     into.add("authentication.failure.shape", path, "a failure must be an object");
@@ -3643,9 +3373,8 @@ export function validateAuthenticationFailure(failure: unknown, path = "failure"
 }
 
 /**
- * A redirect URI in one of RFC 8252's three forms. A private-use scheme is reverse-domain (§7.1),
- * a loopback is an IP literal rather than `localhost` (§8.3) and may vary only its port (§7.3),
- * and none carries a fragment, which the authorization response could not be appended beside.
+ * A redirect URI in one of RFC 8252's forms: a reverse-domain private scheme (§7.1) or an IP-literal
+ * loopback that may vary only its port (§7.3, §8.3), never with a fragment.
  */
 export function validateRedirectUri(value: unknown, path = "redirectUri"): ProtocolViolation[] {
   const into = new Collector();
@@ -3701,11 +3430,7 @@ function validateAuthenticationChallenge(value: unknown, path: string, into: Col
   }
 }
 
-/**
- * What `start()` or `complete()` answered: a challenge or a rejection from `start`, a session or a
- * rejection from `complete`. A rejection carries a failure the host can show, and a session is held
- * to the same rules as any `authenticated` state.
- */
+/** What `start()` or `complete()` answered: a challenge, a session or a rejection. */
 export function validateAuthenticationResult(result: unknown, method: "start" | "complete", path: string, context: SessionValidationContext): ProtocolViolation[] {
   const into = new Collector();
   if (!isPlainObject(result)) {
@@ -3739,8 +3464,7 @@ export function validateAuthenticationState(state: unknown, path: string, contex
     return into.violations;
   }
 
-  // Only `authenticated` may carry an expiry, and only the states that know who the agent is
-  // may carry an identity. Anything else is a state claiming knowledge it does not have.
+  // Only `authenticated` may carry an expiry, and only states that know the agent carry an identity.
   if (state.status === "authenticated" || state.status === "refreshing") {
     validateUser(state.identity, "authentication.identity", `${path}.identity`, into, true);
     validateUserCapabilitiesInto(state.capabilities, `${path}.capabilities`, into, context.levels);
@@ -3784,7 +3508,7 @@ export function validateAuthenticationState(state: unknown, path: string, contex
   return into.violations;
 }
 
-// Recordings: published on change, restated whole, never expiring; and dispatch validation.
+// Recordings.
 
 const object = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const filled = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
@@ -3802,11 +3526,7 @@ function collector() {
 }
 /** A recording that is, or may be, capturing: its side has no room for a second start. */
 const LIVE_RECORDING: readonly unknown[] = ["starting", "recording", "paused", "unknown"];
-/**
- * One recorder's recordings for one task, as published: each with its id, the side it follows,
- * its status, and a reason where it is paused or unknown; ids unique, and at most one recording
- * live on each side at once.
- */
+/** One recorder's recordings for one task: unique ids, at most one live recording per side. */
 export function validateRecordings(value: unknown, path = "recordings"): ProtocolViolation[] {
   const { violations, check, keys } = collector();
   if (!Array.isArray(value)) { check(false, "list.shape", path, "recordings are a list, empty when nothing has been recorded"); return violations; }
@@ -3918,9 +3638,8 @@ function recordingTransition(action: unknown) {
 const entries = (value: unknown): Record<string, unknown>[] => Array.isArray(value) ? value.filter(object) : [];
 
 /**
- * Whether the action is permitted on this recorder, and whether the recordings as last published
- * let it act: a start on a side with nothing capturing, every other action on the recording it
- * names, standing where the action needs it. Dispatch MUST also call validateRecordingRequest.
+ * Whether the action is permitted on this recorder and the last published recordings let it act.
+ * Dispatch MUST also call validateRecordingRequest.
  */
 export function validateRecordingCommandState(command: unknown, policy: unknown, recordings: unknown, path = "command"): ProtocolViolation[] {
   const { violations, check } = collector();
@@ -3981,11 +3700,7 @@ export function validateRecordingRequest(request: unknown, task: unknown, contex
   check(opening ? ["in-progress", "paused"].includes(task.phase as string) && task.audio === "started" : ["in-progress", "paused", "completing"].includes(task.phase as string), "request.phase", path, "capture needs live task audio; terminal controls may finish recordings during wrap-up");
   return violations;
 }
-/**
- * A recording command's answer against the recordings published before and after it: applied
- * means the recorder confirmed what was asked -- a new recording on the side for a start, the
- * same recording in its new status for anything else -- and failed means nothing changed there.
- */
+/** Checks a recording command's answer against the recordings published before and after it. */
 export function validateRecordingOutcome(command: unknown, before: unknown, after: unknown, result: unknown, path = "recordingOutcome"): ProtocolViolation[] {
   const { violations, check } = collector();
   violations.push(...validateRecordings(before, `${path}.before`), ...validateRecordings(after, `${path}.after`));

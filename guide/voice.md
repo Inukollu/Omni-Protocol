@@ -50,8 +50,7 @@ The agent may press Call early in either fixed-preparation dialing mode, or at a
 `waits` mode. With `waits`, the countdown is a preparation target, not an expiry: when it reaches
 zero the UI says "Waiting for agent" and keeps Call available. There is no automatic task-ended,
 completion, dialing or phase change. No repeating timer action occurs on later snapshots. This differs
-from unlimited preparation only by displaying a preparation target. The former `expires` deadline
-value is not supported; elapsed preparation must not withdraw the task. For `provider-dials` and `host-dials`, the deadline ends
+from unlimited preparation only by displaying a preparation target. Elapsed preparation must not withdraw the task. For `provider-dials` and `host-dials`, the deadline ends
 preparation and triggers initiation; it does not promise ringing, playable audio or customer
 answer at that exact instant. Scheduling/dispatch delay must remain visible, and a failed or
 prevented initiation must be reported rather than leaving a silently expired countdown.
@@ -254,7 +253,7 @@ everyone else.
 
 ## Ending a call, and removing one person from it
 
-A call has everyone on `Task.onCall`, and three commands take people off it, all performed by the
+A call has everyone on the task's `onCall`, and three commands take people off it, all performed by the
 provider. Two of them end the agent's part; they differ in what happens to the caller.
 
 ```ts
@@ -389,7 +388,7 @@ outcome for a dial nobody placed and no task mentions is what `stream.dialOutcom
 
 **`answered` says what happened to the dial; `onCall` says who is in the room.** They are two
 claims, and both are true at once when a leg answers and never joins. An agent computer shows `answered` as the
-dial's conclusion and says "on the call" only when the person appears on `Task.onCall`; the obvious
+dial's conclusion and says "on the call" only when the person appears on the task's `onCall`; the obvious
 reading of `answered` -- that they are on the line -- is the one it does not make.
 
 **A provider says which outcomes it can tell apart.** No switch distinguishes them all, and a
@@ -407,7 +406,7 @@ or `addToCall` under a manifest without it is refused
 (`task.capability.dialOutcomes.required`). Off voice nothing dials, and the field is a compile
 error there.
 
-**Who is on the call is stated on the task.** `Task.onCall` lists everyone the task's audio joins
+**Who is on the call is stated on the task.** Its `onCall` lists everyone the task's audio joins
 right now, replaced whole with the task like every other field, and present when the provider
 knows the room:
 
@@ -583,10 +582,7 @@ redirect it.
 Recording dispatch receives the same known task-validation context as the published task: pass
 organisation levels and other known restrictions through the optional fourth argument of
 `validateTaskCommand`, and through `taskContext` in `validateRecordingRequest`, so a valid custom
-organisation lock is not rejected against the default ladder. Migration is explicit: the former
-`recording` state with its observation and validity window is refused on a task
-(`recording.task.renamed`), and a command carries no observation id. Protocol version 1 stays;
-there is no legacy-shape fallback.
+organisation lock is not rejected against the default ladder.
 
 ### Agent application recording announcements to the caller
 
