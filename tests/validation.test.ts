@@ -1719,6 +1719,17 @@ describe("the other direction, everywhere", () => {
     expect(member({ availability: "on-break", break: "granted" })).toEqual(["team.member.break.availability"]);
   });
 
+  it("names the reason a member is on, only while they are on one", () => {
+    const member = (over: Record<string, unknown>) => rules(validateTeamMembers({ members: [{ id: "A-2", ...over }] }, "team", { levels: LEVELS }));
+    expect(member({ availability: "on-break", breakReasonId: "lunch" })).toEqual([]);
+    expect(member({ availability: "tools-not-ready", breakReasonId: "phone-setup" })).toEqual([]);
+    expect(member({ availability: "on-break" })).toEqual([]);
+    expect(member({ availability: "on-break", breakReasonId: "" })).toEqual(["team.member.breakReasonId"]);
+    for (const availability of ["ready", "on-task", "elsewhere", "banned", "signed-out"]) {
+      expect(member({ availability, breakReasonId: "lunch", ...(availability === "banned" ? { ban: { by: "provider" } } : {}) }), availability).toEqual(["team.member.breakReasonId.availability"]);
+    }
+  });
+
   it("holds a snapshot and an event to the session's session, once told it", () => {
     const signedIn = { sessionId: "session-1" };
     expect(rules(validateSnapshot(snapshot(), manifest(), "snapshot", signedIn))).toEqual([]);
