@@ -2109,6 +2109,11 @@ function validateTeamMemberInto(member: unknown, at: string, context: TeamValida
   }
   into.oneOf(member.availability, TEAM_AVAILABILITIES, "team.member.availability", `${at}.availability`);
   if (member.since !== undefined) into.timestamp(member.since, "team.member.since", `${at}.since`);
+  if (member.breakReasonId !== undefined) {
+    into.filled(member.breakReasonId, "team.member.breakReasonId", `${at}.breakReasonId`, "breakReasonId names a published break reason: non-empty when present");
+    into.require(member.availability === "on-break" || member.availability === "tools-not-ready", "team.member.breakReasonId.availability", `${at}.breakReasonId`,
+      "a member is on a reason only while on a break or with tools not ready");
+  }
   if (member.break !== undefined) {
     // Only an outstanding request appears here: `not-requested` is absence, `on-break` is
     // `availability: "on-break"`, and a denial never survives to be reported.

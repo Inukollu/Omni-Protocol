@@ -1605,6 +1605,8 @@ export interface TeamMember {
   availability: TeamMemberAvailability;
   /** Omitted rather than invented: Omni renders it as a duration. */
   since?: IsoTimestamp;
+  /** The reason the member is on, the `activeReasonId` their own break state carries: a published `BreakReason.id`, `providerOnly` ones included. Only while `on-break` or `tools-not-ready`; absent where the provider cannot say. */
+  breakReasonId?: string;
   /** A request in flight or a grant not yet in effect. `not-requested` is absence, and `on-break` is `availability: "on-break"`. */
   break?: Extract<BreakStatus, "awaiting-approval" | "granted" | "starting-after-task">;
   /** The member's open tasks, trimmed, kept current by the provider; `[]` when they hold none, omitted only where the provider cannot see them. */
