@@ -155,6 +155,7 @@ Time away from work, and how much work the agent takes at once.
 | The agent's tools are not ready | `type: "tools-not-ready"`, `omni.tools-not-ready` (src/index.ts; guide/breaks.md **Tools not ready**) | system not-ready, technical not-ready, setup hold, phone not registered, missed call on a softphone |
 | Keep an agent off this provider's work | `type: "ban"`, `Ban`, `ban` and `lift-ban` lead commands, `omni.banned` (src/index.ts; guide/breaks.md **Bans**) | lockout, suspension, block, disable agent |
 | A lead prompts a break, the agent accepts or declines | `prompt-break` and `withdraw-prompt` under `promptBreak`, `answerPrompt`, `PendingPrompt`, `MemberPendingPrompt`, `omni.prompt-gone` (src/index.ts; guide/breaks.md **A lead prompts a break**) | supervisor-requested break, send to training, scheduled activity, offline work |
+| How long the agent has been on break, and their own words for it | `BreakState.since`, `BreakState.reason` (src/index.ts; guide/breaks.md) | aux duration, time in state, not-ready timer, break note |
 | Break time today | `Shift.breakSeconds`, `ShiftBreak` (src/index.ts; guide/lead.md **The agent's day is on the wire**) | aux time, not-ready time |
 
 ## Team leads

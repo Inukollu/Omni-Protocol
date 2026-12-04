@@ -18,6 +18,8 @@ replaced whole by a single `break-state` event. These facts are not published se
 | `activeReasonId` | The `BreakReason.id` the current break is on. Omitted when there is no break. Required on a break `on-break` or `starting-after-task` where the provider publishes `reasons`, tools not ready included and a ban excepted (`break.activeReasonId.required`). |
 | `type` | Which kind of time away a break in effect is: `break`, `ban` or `tools-not-ready`. See **Three kinds of time away**. |
 | `ban` | A ban's terms, with `type: "ban"` alone. See **Bans**. |
+| `since` | When the break in effect began, on the provider's clock, so a screen counts its length from it and a reloaded screen counts the same. Present only with `on-break`, of any type (`break.since.status`); absent where the provider cannot say. A provider that sends it declares `timeCheck`. |
+| `reason` | The agent's own words from `BreakRequest.reason`, restated on each publication while that break is requested or in effect. Absent when the agent gave none, with `not-requested` (`break.reason.status`), and on a ban or tools not ready (`break.reason.type`). A ban's words are `ban.reason`. |
 | `pendingPrompt` | A lead's prompt that the agent take a break, while it stands. See **A lead prompts a break**. |
 
 A request can be waiting for two unrelated things, and they are separate values:
