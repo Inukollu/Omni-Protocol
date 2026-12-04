@@ -1753,6 +1753,18 @@ function validateBreakState(value: unknown, path: string, into: Collector): void
   } else {
     into.require(value.type !== "ban", "break.ban.required", `${path}.ban`, "a ban says who placed it: send its terms as ban");
   }
+  if (value.since !== undefined) {
+    into.timestamp(value.since, "break.since", `${path}.since`);
+    into.require(value.status === "on-break", "break.since.status", `${path}.since`,
+      `since is when the break in effect began: send it with on-break alone, not ${describeValue(value.status)}`);
+  }
+  if (value.reason !== undefined) {
+    into.filled(value.reason, "break.reason", `${path}.reason`, "the agent's words must not be empty when present");
+    into.require(value.status !== "not-requested", "break.reason.status", `${path}.reason`,
+      "reason restates the agent's words while their break is requested or in effect: with none, send none");
+    into.require(value.type !== "ban" && value.type !== "tools-not-ready", "break.reason.type", `${path}.reason`,
+      "reason is the agent's words for their own break; a ban's words are ban.reason, and tools not ready has none");
+  }
   // A lead's prompt stands only while the agent has no break of their own under way.
   if (value.pendingPrompt !== undefined) {
     validatePendingPromptInto(value.pendingPrompt, `${path}.pendingPrompt`, into, value.reasons, false);
@@ -2422,6 +2434,7 @@ function validatePreferencesInto(value: unknown, path: string, into: Collector, 
 function carriesRunningInstant(value: unknown): boolean {
   if (!isPlainObject(value)) return false;
   if (isPlainObject(value.shift) && value.shift.signedInAt !== undefined) return true;
+  if (isPlainObject(value.break) && value.break.since !== undefined) return true;
   const tasks = [
     ...(Array.isArray(value.tasks) ? value.tasks : []),
     ...(isPlainObject(value.task) ? [value.task] : []),

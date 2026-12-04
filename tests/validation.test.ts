@@ -577,6 +577,24 @@ describe("break state", () => {
     expect(check({ status: "on-break", type: "break", activeReasonId: "" })).toContain("break.activeReasonId");
   });
 
+  it("states when a break in effect began, and the agent's own words for it", () => {
+    const at = "2026-08-21T09:00:00Z";
+    const timedCheck = (over: Record<string, unknown>) =>
+      rules(validateSnapshot(snapshot({ providerTime: at, break: { status: "not-requested", canRequestBreak: true, ...over } }), timed()));
+    expect(timedCheck({ status: "on-break", type: "break", since: at })).toEqual([]);
+    expect(timedCheck({ status: "on-break", type: "ban", ban: { by: "provider" }, since: at })).toEqual([]);
+    expect(timedCheck({ status: "on-break", type: "break", since: "soon" })).toContain("break.since");
+    expect(timedCheck({ status: "starting-after-task", type: "break", since: at })).toContain("break.since.status");
+    expect(timedCheck({ status: "not-requested", since: at })).toEqual(["break.since.status"]);
+    for (const status of ["awaiting-approval", "granted"]) expect(check({ status, canRequestBreak: true, reason: "School pickup" })).toEqual([]);
+    expect(check({ status: "starting-after-task", type: "break", reason: "School pickup" }).filter(r => r.startsWith("break.reason"))).toEqual([]);
+    expect(check({ status: "on-break", type: "break", reason: "School pickup" })).toEqual([]);
+    expect(check({ status: "on-break", type: "break", reason: "" })).toContain("break.reason");
+    expect(check({ status: "not-requested", reason: "School pickup" })).toContain("break.reason.status");
+    expect(check({ status: "on-break", type: "ban", ban: { by: "provider" }, reason: "School pickup" })).toContain("break.reason.type");
+    expect(check({ status: "on-break", type: "tools-not-ready", reason: "School pickup" })).toContain("break.reason.type");
+  });
+
   it("validates break reasons and their kinds", () => {
     const reasons = (value: unknown) => check({ reasons: value });
     expect(reasons([{ id: "lunch", label: "Lunch", kind: "meal" }])).toEqual([]);
@@ -965,6 +983,11 @@ describe("validateTeamMembers", () => {
     expect(on({ type: "team-member-updated", member: { id: "A-2", availability: "on-task", listening: [{ leadId: "L-9", assignmentId: "alloc-7", mode: "listen", since: at }] } }, manifest())).toEqual(["manifest.timeCheck.required"]);
     expect(on({ type: "team-member-updated", member: { id: "A-2", availability: "on-task", listening: [{ leadId: "L-9", assignmentId: "alloc-7", mode: "listen", since: at }] } }, ticking)).toEqual([]);
     expect(on({ type: "shift-updated", shift: { signedInAt: at } }, manifest())).toEqual(["manifest.timeCheck.required"]);
+    const away = { status: "on-break", canRequestBreak: false, type: "break", since: at };
+    expect(rules(validateSnapshot(snapshot({ break: away }), manifest()))).toEqual(["manifest.timeCheck.required"]);
+    expect(rules(validateSnapshot(snapshot({ break: away, providerTime: at }), ticking))).toEqual([]);
+    expect(on({ type: "break-state", break: away }, manifest())).toEqual(["manifest.timeCheck.required"]);
+    expect(on({ type: "break-state", break: away }, ticking)).toEqual([]);
     expect(rules(validateEventEnvelope(envelope({ type: "snapshot", reason: "reconnected", snapshot: snapshot({ shift: { signedInAt: at } }) }), manifest()))).toEqual(["manifest.timeCheck.required"]);
   });
 

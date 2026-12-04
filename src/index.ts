@@ -1182,6 +1182,10 @@ export interface BreakState {
   activeReasonId?: string;
   /** Who banned the agent, why, and for how long: present with `type: "ban"`, and only then. */
   ban?: Ban;
+  /** When the break in effect began, on the provider's clock; with `on-break` alone. */
+  since?: IsoTimestamp;
+  /** The agent's own words from `BreakRequest.reason`, while their break is requested or in effect. */
+  reason?: string;
   /** A lead's prompt, while it stands; the agent answers it with `answerPrompt`. */
   pendingPrompt?: PendingPrompt;
 }
