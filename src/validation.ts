@@ -1343,6 +1343,16 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
   if (task.reference !== undefined) {
     into.filled(task.reference, "task.reference", `${path}.reference`, "a reference must not be empty when present");
   }
+  if (task.lentFrom !== undefined) {
+    if (!isPlainObject(task.lentFrom)) {
+      into.add("task.lentFrom.shape", `${path}.lentFrom`, "lentFrom is an object naming the group that lent the work; work not borrowed sends none");
+    } else {
+      into.filled(task.lentFrom.name, "task.lentFrom.name", `${path}.lentFrom.name`,
+        "lentFrom names the group as agents know it; work not borrowed sends no lentFrom");
+      for (const key of Object.keys(task.lentFrom)) into.require(key === "name", "task.lentFrom.field", `${path}.lentFrom.${key}`,
+        "unsupported field on lentFrom");
+    }
+  }
   if (task.party !== undefined) validateContactInto(task.party, `${path}.party`, into, context.levels);
   if (context.locked !== undefined && isPlainObject(task.party) && (isLocked(task.party.number) || isLocked(task.party.email))) {
     validateNothingLeaksInto(task, context.locked, path, into);

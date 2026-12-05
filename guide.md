@@ -711,6 +711,10 @@ type ExternalClosure = {
   system?: string;
 };
 
+type LentFrom = {
+  name: string;
+};
+
 type TaskAttributeBase = {
   key: string;
   label?: string;
@@ -821,6 +825,7 @@ type Task<C extends Channel = Channel> = {
   wrapOverSeconds?: DurationSeconds;
   externalClosure?: ExternalClosure;
   reference?: string;
+  lentFrom?: LentFrom;
   attributes?: TaskAttribute[];
   history?: TaskHistory;
 } & TaskCompletion & (
