@@ -190,7 +190,7 @@ describe("localizedText", () => {
     const event: ProviderEvent = {
       type: "snapshot",
       reason: "reconnected",
-      snapshot: { transport: "active", sessionId: "session-1", break: { status: "starting-after-task", canRequestBreak: true }, tasks: [], taskCount: 0 },
+      snapshot: { transport: "active", sessionId: "session-1", break: { status: "starting-after-task", canRequestBreak: true }, tasks: [] },
     };
     expect(event.snapshot.break.status).toBe("starting-after-task");
   });
@@ -222,7 +222,7 @@ describe("localizedText", () => {
       async connect(context) {
         context.signal?.throwIfAborted();
         return {
-          snapshot: () => ({ transport: "active" as const, sessionId: "session-1", break: { status: "not-requested" as const, canRequestBreak: true }, tasks: [], taskCount: 0 }),
+          snapshot: () => ({ transport: "active" as const, sessionId: "session-1", break: { status: "not-requested" as const, canRequestBreak: true }, tasks: [] }),
           subscribe: listener => {
             listener({ id: "event-1", sessionId: "session-1", occurredAt: "2026-08-21T01:00:00Z", event: { type: "transport-status", status: "active" } });
             return () => undefined;

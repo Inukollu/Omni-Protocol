@@ -40,7 +40,7 @@ const PROSE = new Set([
   // TypeScript utility types.
   "Pick",
   // Example values.
-  "Lead", "Prospect", "Dept", "Department", "Billing", "Returns", "WhatsApp",
+  "Lead", "Prospect", "Dept", "Department", "Billing", "Returns", "Sales",
   // Placeholders in the isolation-scheme explanation.
   "TASK_TYPE_NAME", "PROVIDER_NAME",
   // Host state the guide names but the package does not export.

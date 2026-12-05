@@ -53,7 +53,7 @@ for orientation only: each platform's own documentation is the authority on its 
 
 | Term | In plain words | What others call it |
 | --- | --- | --- |
-| **Answer** / **Accept** | Take an offered task: a call is answered, a chat or an email accepted. | *Accept*, *answer*, *pick up*. |
+| **Accept** | Take an offered task on any channel: a call is answered, a chat or an email accepted. | *Answer*, *pick up*. |
 | **Decline** | Turn an offered task down. | *Reject*, *decline*. |
 | **Hold** / **Resume** | Put the caller on hold, and take them off it. | The same everywhere. |
 | **Mute** | Silence the agent's microphone. The caller hears nothing from the agent. | The same everywhere. |

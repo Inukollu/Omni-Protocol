@@ -87,7 +87,7 @@ describe("assertCapabilityWithdrawal", () => {
   const ada = { id: "A-1", displayName: "Ada", timeZone: "Pacific/Chatham" };
   const lead = { status: "authenticated", identity: ada, capabilities: { breaks: true, lead: EVERY_LEAD_CAPABILITY } } satisfies AuthenticationState;
   const demoted = { status: "authenticated", identity: ada, capabilities: { breaks: true } } satisfies AuthenticationState;
-  const bare: Snapshot<"voice"> = { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [], taskCount: 0 };
+  const bare: Snapshot<"voice"> = { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [] };
   const withMembers: Snapshot<"voice"> = { ...bare, team: { members: [{ id: "A-2", availability: "ready" }] } };
 
   it("accepts a team member list gone with the lead flag that entitled it, and rejects one that stayed", () => {
@@ -206,11 +206,11 @@ describe("assertDuplicateEventDelivery", () => {
 });
 
 describe("assertReconnectWithMissedAssignments", () => {
-  const before: Snapshot<"voice"> = { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [], taskCount: 0 };
+  const before: Snapshot<"voice"> = { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [] };
   const reconnect = {
     id: "event-2", sessionId: "session-1",
     occurredAt: "2026-08-21T01:01:00Z",
-    event: { type: "snapshot", reason: "reconnected", snapshot: { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [voiceTask], taskCount: 1 } },
+    event: { type: "snapshot", reason: "reconnected", snapshot: { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [voiceTask] } },
   } as const satisfies ProviderEventEnvelope<"voice">;
 
   it("accepts a reconnect snapshot carrying the missed assignment", () => {
@@ -223,7 +223,7 @@ describe("assertReconnectWithMissedAssignments", () => {
   });
 
   it("rejects a task that was already present and therefore never missed", () => {
-    const populated: Snapshot<"voice"> = { ...before, tasks: [voiceTask], taskCount: 1 };
+    const populated: Snapshot<"voice"> = { ...before, tasks: [voiceTask] };
     expect(() => assertReconnectWithMissedAssignments(populated, reconnect, [voiceTask.assignmentId])).toThrow(/was not missed/);
   });
 
@@ -237,7 +237,7 @@ describe("assertBreakFollowsItsRequests", () => {
   const state = (status: BreakStatus, over: Record<string, unknown> = {}, id: string = status): ProviderEventEnvelope<"voice"> =>
     ({ id, sessionId: "session-1", occurredAt: at, event: { type: "break-state", break: { status, canRequestBreak: true, ...(status === "on-break" || status === "starting-after-task" ? { type: "break" } : {}), ...over } } }) as ProviderEventEnvelope<"voice">;
   const rulesOf = (run: () => void): string[] => { try { run(); return []; } catch (error) { return (error as { violations?: { rule: string }[] }).violations?.map(v => v.rule) ?? [String(error)]; } };
-  const idle: Snapshot<"voice"> = { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [], taskCount: 0 };
+  const idle: Snapshot<"voice"> = { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [] };
 
   it("accepts every move the guide describes", () => {
     // Asked, decided, committed while working, begun when the work ended, ended.
@@ -288,7 +288,7 @@ describe("assertAudioFollowsTheTask", () => {
   it("rejects audio events on non-voice tasks without changing their state", () => {
     for (const channel of ["chat", "email"] as const) {
       const work: Task = { ...voiceTask, channel, capabilities: {}, browsers: [], phase: "in-progress" };
-      const initial: Snapshot = { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [work], taskCount: 1 };
+      const initial: Snapshot = { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [work] };
       expect(rulesOf(() => assertAudioFollowsTheTask([audioReady(), audioEnded, ended], initial))).toEqual([
         "stream.taskAudio.channel", "stream.taskAudio.channel",
       ]);
@@ -298,7 +298,7 @@ describe("assertAudioFollowsTheTask", () => {
   it("accepts a call offered, started, made ready, whose audio ends, completing, then ending", () => {
     expect(rulesOf(() => assertAudioFollowsTheTask([offered(), updated("in-progress"), audioReady(), audioEnded, updated("completing", "e5"), ended]))).toEqual([]);
     // A snapshot may carry the task in with its audio ready; connecting back puts audio back and it ends again.
-    expect(rulesOf(() => assertAudioFollowsTheTask([audioEnded, updated("completing"), connectingBack("e5"), audioReady("e5b"), { ...audioEnded, id: "e6" }, updated("completing", "e7"), ended], { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [{ ...call("in-progress"), audio: "started" }], taskCount: 1 }))).toEqual([]);
+    expect(rulesOf(() => assertAudioFollowsTheTask([audioEnded, updated("completing"), connectingBack("e5"), audioReady("e5b"), { ...audioEnded, id: "e6" }, updated("completing", "e7"), ended], { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [{ ...call("in-progress"), audio: "started" }] }))).toEqual([]);
   });
 
   it("refuses a task that completes around its audio: completing while the audio the stream holds is still started", () => {
@@ -368,7 +368,7 @@ describe("assertAudioFollowsTheTask", () => {
 
   it("holds a resync snapshot to what the stream knew: no phase backwards, and no audio forgotten on a task still at work", () => {
     const resync = (task: Record<string, unknown>, id = "s1") => ({ id, sessionId: "session-1", occurredAt: at,
-      event: { type: "snapshot", reason: "reconnected", snapshot: { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [task], taskCount: 1 } } }) as unknown as ProviderEventEnvelope<"voice">;
+      event: { type: "snapshot", reason: "reconnected", snapshot: { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [task] } } }) as unknown as ProviderEventEnvelope<"voice">;
     // A snapshot that carries the task at work without its audio lost state.
     expect(rulesOf(() => assertAudioFollowsTheTask([offered(), updated("in-progress"), audioReady(), resync(call("in-progress"))]))).toEqual(["stream.snapshot.audio"]);
     expect(rulesOf(() => assertAudioFollowsTheTask([offered(), updated("in-progress"), audioReady(), resync({ ...call("paused") })]))).toEqual(["stream.snapshot.audio"]);
@@ -522,7 +522,7 @@ describe("TaskStream holds a record once read", () => {
   const update = (steps: unknown[] | undefined): ProviderEventEnvelope<"voice"> =>
     ({ id: "e1", sessionId: "session-1", occurredAt: at, event: { type: "task-updated", task: withRecord(steps) } });
   const resync = (steps: unknown[] | undefined): ProviderEventEnvelope<"voice"> =>
-    ({ id: "s1", sessionId: "session-1", occurredAt: at, event: { type: "snapshot", reason: "reconnected", snapshot: { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [withRecord(steps)], taskCount: 1 } } });
+    ({ id: "s1", sessionId: "session-1", occurredAt: at, event: { type: "snapshot", reason: "reconnected", snapshot: { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [withRecord(steps)] } } });
 
   it("lets a record grow or stand, and refuses its loss on an update", () => {
     expect(rulesOf(seeded([answered]).apply(update([answered, held])))).toEqual([]);
@@ -571,7 +571,7 @@ describe("TaskStream holds terms once read", () => {
 
   it("holds a snapshot to the same rule: a resync may not say a task lost the terms it had", () => {
     const resync = (capabilitySource: Task["capabilitySource"]): ProviderEventEnvelope<"voice"> =>
-      ({ id: "s1", sessionId: "session-1", occurredAt: at, event: { type: "snapshot", reason: "reconnected", snapshot: { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [{ ...voiceTask, capabilitySource }], taskCount: 1 } } });
+      ({ id: "s1", sessionId: "session-1", occurredAt: at, event: { type: "snapshot", reason: "reconnected", snapshot: { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [{ ...voiceTask, capabilitySource }] } } });
     expect(rulesOf(seeded("queue").apply(resync("not-yet-read")))).toEqual(["stream.snapshot.capabilitySource"]);
     expect(rulesOf(seeded("nobody").apply(resync("not-yet-read")))).toEqual(["stream.snapshot.capabilitySource"]);
     // The control: a snapshot may bring or restate the terms.
@@ -885,7 +885,6 @@ const conformingSnapshot = {
         { step: "answered", at: "2026-08-21T09:00:00Z", by: "A-1" },
     ] },
   }],
-  taskCount: 1,
   contacts: [{ id: "c-1", name: "Asha Rao", number: "+919876543210", email: "asha@example.com", attributes: [{ key: "Category", value: "High priority" }] }],
   calendar: [{ id: "cb-1", title: "Callback", startsAt: "2026-08-21T10:00:00Z", endsAt: "2026-08-21T10:15:00Z" }],
 } satisfies Snapshot<"voice">;
@@ -896,7 +895,7 @@ const minimalSnapshot = {
   sessionId: "session-1",
   providerTime: "2026-08-21T09:00:00Z",
   break: { status: "not-requested", canRequestBreak: true },
-  tasks: [], taskCount: 0,
+  tasks: [],
 } satisfies Snapshot<"voice">;
 
 /** Declares no idle capability, so the minimal snapshot owes it no contribution. */
@@ -1077,7 +1076,7 @@ describe("testAdapter", () => {
     // And on the wire after the snapshot: an offer under not-yet-read terms is the same fault.
     const offer = (capabilitySource: string): ProviderEventEnvelope<"voice"> => ({ id: "offer-1", sessionId: "session-1", occurredAt: "2026-08-21T09:00:00Z",
       event: { type: "task-offered", task: { ...voiceTask, assignmentId: "call-77", phase: "pending", acceptance: "consent", capabilitySource: capabilitySource as "queue" } } });
-    const idle = { ...conformingSnapshot, tasks: [], taskCount: 0 };
+    const idle = { ...conformingSnapshot, tasks: [] };
     expect(await rules({ snapshot: idle, emitOnCapacity: listener => listener(offer("queue")) })).toEqual([]);
     expect(await rules({ snapshot: idle, emitOnCapacity: listener => listener(offer("not-yet-read")) })).toEqual(["capabilitySource.notYetRead"]);
   });
@@ -1114,7 +1113,7 @@ describe("testAdapter", () => {
     // A task past preview cannot keep its deadline.
     const previewed = { ...conformingSnapshot.tasks[0]!, assignmentId: "call-77", capabilities: {}, browsers: [], phase: "preview" as const, audio: undefined, history: undefined,
       previewEndsInSeconds: 120, atDeadline: "provider-dials" as const };
-    const withPreview = { ...conformingSnapshot, tasks: [previewed], taskCount: 1 } satisfies Snapshot<"voice">;
+    const withPreview = { ...conformingSnapshot, tasks: [previewed] } satisfies Snapshot<"voice">;
     const update = (task: Task<"voice">): ProviderEventEnvelope<"voice"> =>
       ({ id: "evt-spread", sessionId: "session-1", occurredAt: "2026-08-21T09:01:30Z", event: { type: "task-updated", task } });
     // A call under way carries its answered step.
@@ -1174,13 +1173,6 @@ describe("testAdapter", () => {
     const result = await testAdapter(makeAdapter().adapter, context, { collectOnly: true });
     expect(() => assertReached(result, ["tasks", "task.browsers", "contacts"])).not.toThrow();
     expect(() => assertReached(result, ["tasks", "team.members", "event.task-ended"])).toThrow(/never reached team\.members, event\.task-ended/);
-  });
-
-  it("holds a snapshot to its stated task count", async () => {
-    // The conforming fixtures carry reconciled counts; a count nobody's tasks agree with is refused.
-    expect(await rules({ manifest: plainManifest, snapshot: { ...minimalSnapshot, taskCount: 5 } })).toEqual(["snapshot.taskCount.mismatch"]);
-    const { taskCount: _stated, ...uncounted } = minimalSnapshot;
-    expect(await rules({ manifest: plainManifest, snapshot: uncounted })).toEqual(["snapshot.taskCount"]);
   });
 
   it("requires each contribution the manifest declares, [] included", async () => {
@@ -1309,7 +1301,7 @@ describe("testAdapter tests one call", () => {
     /** Where this adapter keeps the host's legs: in its own closure, or in the session's store handed to it. */
     legsIn?: "memory" | "store";
     /** How a second instance misbehaves: another provider's manifest, a record whose answer moved, a snapshot that miscounts. */
-    reloadAs?: "another-provider" | "answer-moved" | "miscounted" | "signed-out" | "reminted" | "without-audio" | "gone-backwards" | "audio-unavailable" | "audio-throws" | "without-refused";
+    reloadAs?: "another-provider" | "answer-moved" | "signed-out" | "reminted" | "without-audio" | "gone-backwards" | "audio-unavailable" | "audio-throws" | "without-refused";
     /** A provider that takes the host's late closing report as the leg's duration. */
     overwritesLateClose?: boolean;
     /** A provider whose store keys never name the task in a way the harness can see. */
@@ -1393,7 +1385,7 @@ describe("testAdapter tests one call", () => {
       audioUp = false;
     };
     const reloaded = async () => {
-      if (script.platform?.open !== true) return { ...conformingSnapshot, tasks: [], taskCount: 0 };
+      if (script.platform?.open !== true) return { ...conformingSnapshot, tasks: [] };
       if (script.reofferOnReload) script.platform!.firstListener?.({ id: `diag-${Date.now()}`, sessionId: "session-1", occurredAt: at,
         event: { type: "diagnostic", expected: "a task-offered introduces a task once", observed: "call-77 was offered again while the agent held it", assignmentId: myAssignment } });
       if (script.shoutsAfterReload) listener?.({ id: `diag-live-${Date.now()}`, sessionId: "session-1", occurredAt: at,
@@ -1408,7 +1400,7 @@ describe("testAdapter tests one call", () => {
       const audio = script.reloadAs === "without-audio" ? {} : { audio: "started" };
       const phase = script.reloadAs === "gone-backwards" ? "confirmed" : "in-progress";
       // A reloaded client is switched on again after its capacity.
-      return { ...conformingSnapshot, ...(script.lead === undefined ? {} : { team: { members: [] } }), tasks: [t({ phase, ...audio, onCall: room, history: { steps }, assignmentId: myAssignment })], taskCount: script.reloadAs === "miscounted" ? 2 : 1 };
+      return { ...conformingSnapshot, ...(script.lead === undefined ? {} : { team: { members: [] } }), tasks: [t({ phase, ...audio, onCall: room, history: { steps }, assignmentId: myAssignment })] };
     };
     // A provider that restates its record does so on every publication once work has begun.
     const t = (over: Record<string, unknown>) => {
@@ -1422,7 +1414,7 @@ describe("testAdapter tests one call", () => {
     const room = [{ role: "party" as const, since: at }, { role: "agent" as const, userId: "1042", since: at }];
     // Nothing is offered until a capacity is stated.
     const { adapter } = makeAdapter({
-      snapshot: { ...conformingSnapshot, tasks: [], taskCount: 0 },
+      snapshot: { ...conformingSnapshot, tasks: [] },
       ...(script.reloadAs === "another-provider" && script.platform?.open === true ? { manifest: { ...conformingManifest, id: "acme-voice-2" } } : {}),
       ...(script.reloadAs === "signed-out" && script.platform?.open === true ? { authenticated: false } : {}),
       ...(script.throwsOn === "disconnect" ? { disconnect: async () => { throw new Error("socket already gone"); } } : {}),
@@ -1440,8 +1432,8 @@ describe("testAdapter tests one call", () => {
         // A second instance built without a method is held to the connect obligations too.
         ...(script.reloadAs === "without-refused" && isSecond ? { refused: undefined } : {}),
         ...(script.neverEnds === undefined ? {} : { snapshot: async () => disposed && script.neverEnds === "held"
-          ? { ...conformingSnapshot, tasks: [t({ phase: "completing", audio: "ended", onCall: [] })], taskCount: 1 }
-          : { ...conformingSnapshot, tasks: [], taskCount: 0 } }),
+          ? { ...conformingSnapshot, tasks: [t({ phase: "completing", audio: "ended", onCall: [] })] }
+          : { ...conformingSnapshot, tasks: [] } }),
         setCapacity: async ({ count }: { count: number }) => {
           // One call, offered on the first positive count while nothing is open; every count is answered applied.
           if (isSecond && script.platform !== undefined && script.platform.secondStated === undefined) script.platform.secondStated = count;
@@ -1464,7 +1456,7 @@ describe("testAdapter tests one call", () => {
           if (script.throwsOn === "execute" && command.type === "hold") throw new Error("hub unreachable");
           if (script.throwsOn === "end-call-on-hold" && command.type === "end-call" && phase === "paused") throw new Error("hub unreachable");
           switch (command.type) {
-            case "answer":
+            case "accept":
               // The phase moves first and the audio follows on its own event; a provider that acknowledges first is confirmed first.
               if (script.confirmFirst) { emit({ type: "task-updated", task: t({ phase: "confirmed" }) }); return { status: "applied" }; }
               // An accepted preview, with its deadline kept or not as the script says.
@@ -1741,7 +1733,7 @@ describe("testAdapter tests one call", () => {
   });
 
   it("holds the second adapter to what the first was: the same provider, a snapshot that stands, a record that lost nothing", async () => {
-    const misbehaving = async (reloadAs: "another-provider" | "answer-moved" | "miscounted" | "signed-out" | "reminted" | "without-audio" | "gone-backwards" | "audio-unavailable" | "without-refused") => {
+    const misbehaving = async (reloadAs: "another-provider" | "answer-moved" | "signed-out" | "reminted" | "without-audio" | "gone-backwards" | "audio-unavailable" | "without-refused") => {
       const store = memoryStore();
       const script = { restateHistory: "with-mute" as const, legsIn: "store" as const, platform: { open: false }, reloadAs };
       return (await testAdapter(testable(script), { ...context, store }, { collectOnly: true, withCall: true, timeoutMs: 200, rebuild: () => testable(script) })).violations.map(v => v.rule);
@@ -1749,7 +1741,6 @@ describe("testAdapter tests one call", () => {
     expect(await misbehaving("another-provider")).toEqual(["test.reload.manifest"]);
     // A record that shrank across the reload is named.
     expect(await misbehaving("answer-moved")).toEqual(["stream.snapshot.history", "test.reload.history"]);
-    expect(await misbehaving("miscounted")).toEqual(["snapshot.taskCount.mismatch"]);
     // A second adapter that does not come up signed in as this session is named first.
     expect(await misbehaving("signed-out")).toEqual(["test.reload.session", "stream.taskOffered.unended"]);
     // A rebuilt adapter that mints a new assignment no longer carries the task.
@@ -2459,7 +2450,7 @@ describe("testAdapter requires each method the declarations call for", () => {
       event: { type: "task-offered", task: { ...conformingSnapshot.tasks[0]!, phase: "pending", audio: undefined, ...(acceptance ? { acceptance } : {}) } },
     });
     const run = async (autoAcceptTasks: boolean, envelope: ProviderEventEnvelope<"voice">) =>
-      (await testAdapter(makeAdapter({ snapshot: { ...conformingSnapshot, tasks: [], taskCount: 0 }, emitOnCapacity: listener => listener(envelope) }).adapter, { ...context, autoAcceptTasks }, { collectOnly: true }))
+      (await testAdapter(makeAdapter({ snapshot: { ...conformingSnapshot, tasks: [] }, emitOnCapacity: listener => listener(envelope) }).adapter, { ...context, autoAcceptTasks }, { collectOnly: true }))
         .violations.map(violation => violation.rule);
     expect(await run(true, offered("consent"))).toEqual([]);
     expect(await run(true, offered())).toContain("task.acceptance.required");
@@ -2568,7 +2559,7 @@ describe("testAdapter requires each method the declarations call for", () => {
   });
 
   it("holds work to being pulled: no offer before capacity is stated, none beyond it, the host's own dial excepted", async () => {
-    const idle = { ...conformingSnapshot, tasks: [], taskCount: 0 };
+    const idle = { ...conformingSnapshot, tasks: [] };
     const offer = (id: string, over: Record<string, unknown> = {}): ProviderEventEnvelope<"voice"> => ({ id: `offer-${id}`, sessionId: "session-1", occurredAt: "2026-08-21T09:00:00Z",
       event: { type: "task-offered", task: { ...voiceTask, assignmentId: `${id}-a`, phase: "pending", acceptance: "consent", ...over } } });
     expect(await rules({ snapshot: idle, emitOnCapacity: listener => listener(offer("call-77")) })).toEqual([]);

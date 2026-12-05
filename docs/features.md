@@ -80,7 +80,7 @@ The unit of work on every channel: one assignment, from offer through wrap.
 | Schedule a follow-up from the work | `schedule` command, `ScheduleCommand` (src/index.ts; guide/agent.md **Scheduling a follow-up**) | callback scheduling, follow-up, reminder |
 | What the agent may do on this work, and who allowed it | `TaskCapabilities`, `capabilitySource`, `Lockable`, `Locked` (src/index.ts; guide/agent.md **Task capabilities**) | permissions per interaction, queue settings, locked setting |
 | Send a command on the work | `execute`, `TaskCommandRequest`, `TaskCommandResult` (src/index.ts; guide/agent.md **Task commands**) | CTI command, call control, agent action |
-| Pause and resume a chat | `pause`, `resume` chat commands (src/index.ts; guide/chat.md) | hold chat, park conversation |
+| Hold and resume a chat | `hold`, `resume` chat commands (src/index.ts; guide/chat.md) | pause chat, park conversation |
 | Email work | `EmailTaskCommand` (src/index.ts; guide/email.md) | email routing, mailbox queue |
 | Kind of work and its label | `Task.taskType`, `Labels.taskTypes` (src/index.ts) | queue, skill, mailbox folder, chat source, line of business |
 
@@ -90,7 +90,7 @@ What is true of a call and of nothing else.
 
 | Feature | Where | Also called |
 | --- | --- | --- |
-| Answer a ringing call | `answer` command (src/index.ts; guide/voice.md) | pick up, accept call, SIP 200 OK |
+| Answer a ringing call | `accept` command (src/index.ts; guide/voice.md) | pick up, accept call, SIP 200 OK |
 | Hold and resume | `hold`, `resume` commands, `TaskCapabilities.hold` (src/index.ts; guide/voice.md) | SIP re-INVITE hold, music on hold, park |
 | Hang up the agent's part, or the whole call | `end-call`, `terminate-call`, `TaskCapabilities.endCall`, `terminateCall` (src/index.ts; guide/voice.md **Ending a call, and removing one person from it**) | release, disconnect, SIP BYE, hang up for all |
 | Look at the case before calling out | `preview` phase, `dial` command, `PreviewDeadline`, `previewEndsInSeconds` (src/index.ts; guide/voice.md **Preview: the agent presses Call**) | preview dialling, outbound preview, prep time |

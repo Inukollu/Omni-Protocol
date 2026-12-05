@@ -1821,7 +1821,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
   const acceptedAt = call.events.length;
   // 1. Accept the offer, if it is one.
   if (latestTask().phase === "pending") {
-    if (await send({ type: call.channel === "voice" ? "answer" : "accept" }) === undefined) return found;
+    if (await send({ type: "accept" }) === undefined) return found;
     if (await updated(t => t.phase !== "pending", "the task leaving pending after it was accepted") === undefined) return found;
   }
   // 2. A preview: its deadline is held to its atDeadline, then Call is pressed if still needed.
@@ -1994,7 +1994,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
   };
   // 4. Hold and resume, where offered.
   if (latestTask().phase === "in-progress" && offers("hold")) {
-    if (await send({ type: call.channel === "chat" ? "pause" : "hold" }) !== undefined) {
+    if (await send({ type: "hold" }) !== undefined) {
       if (await updated(t => t.phase === "paused", "the task pausing after hold") !== undefined) {
         if (canRecordMute) await muteRefusedOnHold();
         if (call.channel === "voice" && offers("endCall")) await endCallRefusedOnHold();
