@@ -889,8 +889,7 @@ unions are declared under **Shapes** in `guide.md`.
 
 `assignmentId` is not repeated on the command. It travels on the `TaskCommandRequest` around it.
 
-**A toggle carries the state it wants, not a flip.** A custom `toggle` control carries its own boolean. `hold` and `resume`,
-`pause` and `resume` need no flag, being pairs rather than toggles.
+**A toggle carries the state it wants, not a flip.** A custom `toggle` control carries its own boolean. `hold` and `resume` need no flag, being a pair rather than a toggle.
 
 **`complete` sends an outcome only where one was published.** `outcome` is a
 `OutcomeCode.id` from the task's own `outcomes` capability, and `notes` obeys that
@@ -918,7 +917,7 @@ is authorized by what the provider declared, or by the phase it is issued in:
 
 | Command | What makes it available |
 | --- | --- |
-| `answer`, `accept` | Nothing. A task that was offered can be accepted, or offering it meant nothing. |
+| `accept` | Nothing. A task that was offered can be accepted, or offering it meant nothing. |
 | `end-call` | The `endCall` capability: ends my part, the caller continues. Never from hold: a `paused` task is resumed first (`command.endCall.held`), or the caller is left in the hold. |
 | `terminate-call` | The `terminateCall` capability: ends the whole call, every channel on it. |
 | `remove-from-call` | The `addToCall` capability, and somebody else on the call: a remove that would leave the agent alone is `end-call`, and a provider answers it `failed`. |
@@ -933,7 +932,7 @@ is authorized by what the provider declared, or by the phase it is issued in:
 | Everything else | Its own named capability. |
 
 **A control on the contact belongs to the interaction phases**, `in-progress` and `paused`:
-`hold`, `resume` and `pause`, `end-call` and `terminate-call`, every `addToCall` action, and
+`hold` and `resume`, `end-call` and `terminate-call`, every `addToCall` action, and
 every `lead-assist` action; `schedule` alone reaches into `completing`, and `end-call` alone stops
 short of `paused` (`command.endCall.held`), since ending my part from hold leaves the caller in it. These controls act within this agent's current interaction.
 In `completing`, that interaction has ended and its wrap work remains. The caller may still be in
@@ -942,7 +941,7 @@ of this interaction does not establish that the caller or bridge ended. The capa
 declared while the task remains open; the phase prevents this task from controlling an interaction
 it no longer owns. Omni shows these controls only in the two interaction phases, and
 `validateTaskCommand` refuses them outside those phases (`command.phase.interaction`).
-The commands with a phase of their own -- `answer`, `accept` and `decline` in `pending`,
+The commands with a phase of their own -- `accept` and `decline` in `pending`,
 `dial` in `preview`, `connect-back` in `completing`, `complete` in any -- are not among them.
 
 `validateTaskCommand(command, task, path, { levels })` holds a command to this table at runtime, both ways: the

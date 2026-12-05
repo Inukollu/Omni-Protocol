@@ -174,9 +174,6 @@ approve them. A provider that suspends break requests must also publish `canRequ
 agents so they see it before asking. A `ban` must likewise reach that member on their own break
 state.
 
-What happens when no lead is online — auto-approving, for instance — is the provider's decision and is
-never expressed here.
-
 ### Lead assist
 
 An agent on a call may ask a lead to join it -- a dispute that needs approval, a customer who
@@ -369,7 +366,3 @@ say omits it.
 sees the request on their own console, and **any one of them settles it**. Omni offers the
 decision to every user whose capabilities include `lead` and who has the team feature on, and
 does not try to work out whose turn it is.
-
-A request needing *more than one* approval is not something this contract describes. There is
-no partial state to report and no progress to display: a request is either still owed a
-decision or it is not.

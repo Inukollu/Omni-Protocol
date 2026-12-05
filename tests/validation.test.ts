@@ -149,7 +149,6 @@ const snapshot = (over: Record<string, unknown> = {}) => ({
   sessionId: "session-1",
   break: { status: "not-requested", canRequestBreak: true },
   tasks: [],
-  taskCount: Array.isArray(over.tasks) ? over.tasks.length : 0,
   ...over,
 });
 
@@ -1034,17 +1033,6 @@ describe("validateSnapshot", () => {
     ]);
     expect(validateSnapshot(snapshot(), manifest(), "session.snapshot")).toEqual([]);
   });
-  it("requires a snapshot to state its task count, reconciled with the tasks it carries", () => {
-    const count = (over: Record<string, unknown> = {}) => rules(validateSnapshot(snapshot({ providerTime: CLOCK, ...over }), timed()));
-    expect(count()).toEqual([]);
-    expect(count({ tasks: [task()], taskCount: 1 })).toEqual([]);
-    expect(count({ taskCount: undefined })).toEqual(["snapshot.taskCount"]);
-    expect(count({ taskCount: 3 })).toEqual(["snapshot.taskCount.mismatch"]);
-    expect(count({ tasks: [task()], taskCount: 0 })).toEqual(["snapshot.taskCount.mismatch"]);
-    expect(count({ taskCount: -1 })).toEqual(["snapshot.taskCount"]);
-    expect(count({ taskCount: 0.5 })).toEqual(["snapshot.taskCount"]);
-    expect(count({ taskCount: "0" })).toEqual(["snapshot.taskCount"]);
-  });
 
   it("accepts a conforming snapshot", () => {
     expect(validateSnapshot(snapshot(), manifest())).toEqual([]);
@@ -1643,7 +1631,7 @@ describe("the other direction, everywhere", () => {
   it("lets a call a lead took over sit beside the lead's break, and no other task", () => {
     const at = "2026-08-21T09:05:00Z";
     const taken = task({ assignmentId: "call-1", capabilities: {}, takenOver: { memberId: "A-1", since: at } });
-    const onBreak = (tasks: unknown[]) => rules(validateSnapshot(snapshot({ break: { status: "on-break", type: "break", canRequestBreak: true }, tasks, taskCount: tasks.length, providerTime: CLOCK }), timed()));
+    const onBreak = (tasks: unknown[]) => rules(validateSnapshot(snapshot({ break: { status: "on-break", type: "break", canRequestBreak: true }, tasks, providerTime: CLOCK }), timed()));
     expect(onBreak([taken])).toEqual([]);
     expect(onBreak([task({ assignmentId: "call-2" })])).toEqual(["break.on-break.tasks"]);
     expect(onBreak([taken, task({ assignmentId: "call-2" })])).toEqual(["break.on-break.tasks"]);
@@ -2377,14 +2365,14 @@ describe("validateTaskCommand", () => {
     }
     expect(cmd({ type: "schedule", at: since }, task({ capabilities: { hold: true } }))).toEqual(["command.capability.schedule"]);
     expect(cmd({ type: "schedule", at: since }, task({ capabilities: { schedule: { lockedBy: "team" } } }))).toEqual(["command.capability.locked"]);
-    // On chat the same words pause and resume a conversation.
+    // On chat the same words hold and resume a conversation.
     const chat = (phase: string) => task({ channel: "chat", capabilities: { hold: true }, phase });
-    expect(cmd({ type: "pause" }, chat("in-progress"))).toEqual([]);
+    expect(cmd({ type: "hold" }, chat("in-progress"))).toEqual([]);
     expect(cmd({ type: "resume" }, chat("paused"))).toEqual([]);
-    expect(cmd({ type: "pause" }, chat("completing"))).toEqual(["command.phase.interaction"]);
-    expect(cmd({ type: "pause" }, chat("pending"))).toEqual(["command.phase.interaction"]);
+    expect(cmd({ type: "hold" }, chat("completing"))).toEqual(["command.phase.interaction"]);
+    expect(cmd({ type: "hold" }, chat("pending"))).toEqual(["command.phase.interaction"]);
     // The phases with their own commands are untouched by it.
-    expect(cmd({ type: "answer" }, task({ phase: "pending" }))).toEqual([]);
+    expect(cmd({ type: "accept" }, task({ phase: "pending" }))).toEqual([]);
     expect(cmd({ type: "connect-back", dialId: "dial-1" }, task({ phase: "completing", capabilities: { connectBack: true } }))).toEqual([]);
     expect(cmd({ type: "complete", outcome: "resolved" }, task({ phase: "completing", capabilities: { outcomes: { codes: [{ id: "resolved", label: "Resolved" }] } } }))).toEqual([]);
   });
@@ -2394,9 +2382,8 @@ describe("validateTaskCommand", () => {
     expect(cmd({ type: "end-call" }, task({ capabilities: { hold: true } }))).toEqual(["command.capability.endCall"]);
     expect(cmd({ type: "end-call" }, task({ capabilities: { endCall: { lockedBy: "team" } } }))).toEqual(["command.capability.locked"]);
     expect(cmd({ type: "end-call" }, task({ channel: "chat", capabilities: {} }))).toEqual(["command.type"]);
-    expect(cmd({ type: "pause" }, task({ channel: "chat", capabilities: { hold: true } }))).toEqual([]);
-    expect(cmd({ type: "answer" }, task({ phase: "pending" }))).toEqual([]);
-    expect(cmd({ type: "answer" })).toEqual(["command.phase.pending"]);
+    expect(cmd({ type: "accept" }, task({ phase: "pending" }))).toEqual([]);
+    expect(cmd({ type: "accept" })).toEqual(["command.phase.pending"]);
     expect(cmd({ type: "dial", dialId: "dial-1" }, task({ phase: "preview", capabilities: {} }))).toEqual([]);
     expect(cmd({ type: "dial", dialId: "dial-1" })).toEqual(["command.phase.preview"]);
     expect(cmd({ type: "connect-back", dialId: "dial-1" }, task({ phase: "completing", capabilities: { connectBack: true } }))).toEqual([]);

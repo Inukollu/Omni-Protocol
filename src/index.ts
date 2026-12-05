@@ -956,9 +956,9 @@ export type TaskOutcome =
 // ---------------------------------------------------------------------------
 
 export const TASK_COMMAND_NAMES = {
-  voice: ["answer", "decline", "dial", "hold", "resume", "end-call", "terminate-call",
+  voice: ["accept", "decline", "dial", "hold", "resume", "end-call", "terminate-call",
           "connect-back", "lead-assist", "add-to-call", "remove-from-call", "recording", "schedule", "complete"],
-  chat: ["accept", "decline", "pause", "resume", "schedule", "complete"],
+  chat: ["accept", "decline", "hold", "resume", "schedule", "complete"],
   email: ["accept", "decline", "schedule", "complete"],
 } as const;
 
@@ -971,7 +971,7 @@ export interface OutcomePayload {
 }
 
 export type VoiceTaskCommand =
-  | { type: "answer" }
+  | { type: "accept" }
   | { type: "decline" }
   /** In `preview`: place the call to the party. */
   | { type: "dial"; dialId: DialId }
@@ -1006,7 +1006,7 @@ export type ScheduleCommand = { type: "schedule"; at: IsoTimestamp; note?: strin
 export type ChatTaskCommand =
   | { type: "accept" }
   | { type: "decline" }
-  | { type: "pause" }
+  | { type: "hold" }
   | { type: "resume" }
   | ScheduleCommand
   | ({ type: "complete" } & OutcomePayload);
@@ -1553,8 +1553,6 @@ export interface Snapshot<C extends Channel = Channel> {
   break: BreakState;
   /** Every task currently owned by this agent for this provider. */
   tasks: Task<C>[];
-  /** The provider's own count of `tasks`; must equal `tasks.length`. */
-  taskCount: number;
   contacts?: ContactEntry[];
   calendar?: ScheduledActivity[];
   /** The agent's own day so far; replaced whole by `shift-updated`. */
@@ -1764,7 +1762,7 @@ export function defineAdapter<C extends Channel, A extends Adapter<C>>(adapter: 
 export const DEFAULT_TASK_PHASE_LABELS = {
   voice: {
     pending: "Offered", confirmed: "Accepted", preview: "Preview",
-    "in-progress": "On Call", paused: "On Hold", completing: "After Call Work",
+    "in-progress": "On Call", paused: "On Hold", completing: "Wrap-up",
   },
   chat: {
     pending: "Incoming Chat", confirmed: "Accepted",
@@ -1772,10 +1770,10 @@ export const DEFAULT_TASK_PHASE_LABELS = {
   },
   email: {
     pending: "Assigned", confirmed: "Accepted",
-    "in-progress": "Working", paused: "Paused", completing: "Completing",
+    "in-progress": "Working", paused: "Paused", completing: "Wrap-up",
   },
 } as const satisfies {
-  // Preview is voice only: a chat or an email has no record put in front of the agent to call.
+  // Preview is voice only.
   voice: Readonly<Record<TaskPhase, string>>;
   chat: Readonly<Record<Exclude<TaskPhase, "preview">, string>>;
   email: Readonly<Record<Exclude<TaskPhase, "preview">, string>>;

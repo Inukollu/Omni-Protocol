@@ -37,16 +37,16 @@ are used precisely throughout and mean nothing looser here.
 | Word | What it means |
 | --- | --- |
 | **Omni** | The desktop application an agent works in. It composes several providers into one agent-facing experience and owns everything outside a provider's own system. |
-| **Agent application** | The software the agent uses, such as Omni, whether web or desktop. It presents provider tasks and controls and manages local audio where supported. Existing API names use `Host` and `host` for this role. |
+| **Agent application** | The software the agent uses, such as Omni, whether web or desktop. It presents provider tasks and controls and manages local audio where supported. |
 | **Provider** | One independently connected external system: a voice platform, a chat platform, a mail platform. |
 | **Adapter** | The package implementing this contract for one provider. One adapter is one provider, so the words are often interchangeable; *provider* names the system, *adapter* the code speaking for it. |
 | **Agent** | The person signed in and taking work. On `onCall`, `agent` is a person on the call by user id; the provider's contacts may include an agent, whom an add to the call then names by contact id. |
 | **Lead** | An agent whose capabilities include `lead`, the lead capabilities they hold for the session. Its presence lets the agent application offer the team feature; the application switches it on with `lead-features` on every connect, and only then does the provider publish the team -- whole on `team-updated`, then one member at a time -- to that sign-in and to nobody else: **the user's capabilities are the permission**. The lead sees their members with their tasks and stats, and acts on them with the lead capabilities the session holds. |
 | **Local policy** | Rules configured by the agent application about this agent, outside the provider protocol. It gates whether an offer may be rejected, whether the agent goes ready on session, and whether tasks are auto-accepted; only that last reaches the provider, as `autoAcceptTasks` at connect, so it can state `acceptance`. Where a capability and local policy disagree, the stricter wins. |
 | **Call** | The caller’s complete phone call, which may continue through IVRs, queues and several agents. The protocol never describes the IVR or the queue; it carries the call's history and details to whichever agent holds it now. |
-| **Assignment** | The call routed to this agent, from the offer until the task ends. It is the one thing that crosses: the provider assigns, names the assignment with `assignmentId`, and that is the only name the agent computer ever uses back. A call that comes back is a new assignment on the same call, and a declined or lapsed offer is an assignment that became nothing more. What the platform calls its own record, and whether it reuses that name, is the adapter's business and unknown to the agent computer. |
+| **Assignment** | The call routed to this agent, from the offer until the task ends. It is the one thing that crosses: the provider assigns, names the assignment with `assignmentId`, and that is the only name the agent computer ever uses back. A call that comes back is a new assignment on the same call, and a declined or lapsed offer is an assignment that became nothing more. |
 | **Interaction** | The agent's time on the call, from answer until their audio ends: the `in-progress` and `paused` phases. An assignment produces at most one interaction, and a call that returns produces a new assignment and so a new interaction. |
-| **Task** in `guide/agent.md` | The agent computer's record of one assignment, from offer through wrap: the workspace, controls and completion work the agent has for it, described by the provider and held by the agent computer. A task is identified by the assignment it is the record of. `pending`, `confirmed` and `preview` are assigned and not yet interacting; `in-progress` and `paused` are the interaction; `completing` is the assignment outliving its interaction. A voice task is one assignment, never the caller's whole call. **Task is the word on every channel**: voice, chat and email each hand an agent the same unit, offered, worked and wrapped under one assignment, and chat and email have no call. So a channel platform's own name for one agent's part of a contact -- an agent call on a phone platform -- is a task here, and the platform's record of the whole contact across agents and callbacks is the backend's, outside this protocol. |
+| **Task** in `guide/agent.md` | The agent computer's record of one assignment, from offer through wrap: the workspace, controls and completion work the agent has for it, described by the provider and held by the agent computer. A task is identified by the assignment it is the record of. `pending`, `confirmed` and `preview` are assigned and not yet interacting; `in-progress` and `paused` are the interaction; `completing` is the assignment outliving its interaction. A voice task is one assignment, never the caller's whole call. **Task is the word on every channel**: voice, chat and email each hand an agent the same unit, offered, worked and wrapped under one assignment, and chat and email have no call. The record of the whole contact across agents and callbacks is the backend's, outside this protocol. |
 | **Channel** | The kind of work a provider carries: `voice`, `chat`, or `email`. Fixed per provider by its manifest. |
 | **Task type** | The provider's own name for a category of work — a queue, a mailbox folder, a chat source. Free-form, and finer-grained than a channel. |
 | **Capability** | A provider's declaration that a control exists for a task or a session. It says *offer this*; the provider performs it, and the agent application only offers it — see **Where a command executes** in `guide/agent.md`. |
@@ -56,7 +56,7 @@ are used precisely throughout and mean nothing looser here.
 | **Concurrent capacity** | How many tasks this provider may have assigned to the agent at once — an absolute ceiling, stated as `AgentCapacity.count` and standing until Omni restates it. The provider counts its own outstanding tasks against it. |
 | **Snapshot** | The provider's complete state at one moment. It replaces what Omni holds; it is never a patch. |
 | **Event** | One completed transaction reported after a snapshot established the baseline. |
-| **Break** | A reported, supervised state in which the agent is not working — one with a reason, a decision behind it and a return. It covers what a platform may call *not-ready*, including equipment trouble. An agent who is merely at capacity is not on a break. |
+| **Break** | A reported, supervised state in which the agent is not working — one with a reason, a decision behind it and a return. It includes equipment trouble. An agent who is merely at capacity is not on a break. |
 | **Workspace** | What Omni shows the agent. The **task workspace** holds the selected task, its controls and its browsers; the **idle workspace** holds what a provider contributes when no task is selected — dialpad, contacts, calendar, team member list. |
 | **Dial** | One outbound call the agent application asks a provider to place — from the idle dialpad, a preview's Call, an add to the call, or a connect-back. Identified by the agent application's `dialId`, accepted as `dialling`, and ended by exactly one `dial-outcome`. See **Every dial has an outcome** in `guide/voice.md`. |
 | **Listen** | A lead's channel in a member's call, unasked, from the team member list: `listen` in silence, `coach` heard by the agent alone, `join-call` heard by everyone. It is a team act naming the member, never a task on the lead's computer; `listen` and `coach` leave no trace on the member's task, while a lead heard by everyone is on its `onCall` as an `agent`. Every lead sees every lead on the call. A lead who wants the call takes it over. See **Listening to a call** in `guide/lead.md`. |
@@ -529,7 +529,6 @@ type Snapshot<C extends Channel = Channel> = {
   providerTime?: IsoTimestamp;
   break: BreakState;
   tasks: Task<C>[];
-  taskCount: number;
   contacts?: ContactEntry[];
   calendar?: ScheduledActivity[];
   shift?: Shift;
@@ -854,7 +853,7 @@ type TaskOutcome =
 ```ts
 const TASK_COMMAND_NAMES = {
   voice: [
-    "answer",
+    "accept",
     "decline",
     "dial",
     "hold",
@@ -869,7 +868,7 @@ const TASK_COMMAND_NAMES = {
     "schedule",
     "complete",
   ],
-  chat: ["accept", "decline", "pause", "resume", "schedule", "complete"],
+  chat: ["accept", "decline", "hold", "resume", "schedule", "complete"],
   email: ["accept", "decline", "schedule", "complete"],
 } as const;
 
@@ -879,7 +878,7 @@ type TaskCommandName<C extends keyof typeof TASK_COMMAND_NAMES> =
 type OutcomePayload = { outcome?: string; notes?: string };
 
 type VoiceTaskCommand =
-  | { type: "answer" }
+  | { type: "accept" }
   | { type: "decline" }
   | { type: "dial"; dialId: DialId }
   | { type: "hold" }
@@ -902,7 +901,7 @@ type ScheduleCommand = { type: "schedule"; at: IsoTimestamp; note?: string };
 type ChatTaskCommand =
   | { type: "accept" }
   | { type: "decline" }
-  | { type: "pause" }
+  | { type: "hold" }
   | { type: "resume" }
   | ScheduleCommand
   | ({ type: "complete" } & OutcomePayload);
@@ -1480,7 +1479,8 @@ provider, and the provider publishes them for the signed-in customer as `Snapsho
 replaced whole by `labels-updated` when the admin changes them. Customer A's agents may read *New
 call* where customer B's read *Entered*, on the same adapter. The manifest carries no labels.
 `labels` is omitted, or `labels-updated` carries `{}`, when the customer set nothing, and the agent
-application shows its own words throughout.
+application shows the protocol's defaults: `DEFAULT_TASK_PHASE_LABELS`, `DEFAULT_HISTORY_STEP_LABELS`
+and `DEFAULT_TASK_TYPE_PRESENTATION`.
 
 ```ts
 labels: {
@@ -1555,7 +1555,7 @@ const DEFAULT_TASK_PHASE_LABELS = {
     preview: "Preview",
     "in-progress": "On Call",
     paused: "On Hold",
-    completing: "After Call Work",
+    completing: "Wrap-up",
   },
   chat: {
     pending: "Incoming Chat",
@@ -1569,10 +1569,10 @@ const DEFAULT_TASK_PHASE_LABELS = {
     confirmed: "Accepted",
     "in-progress": "Working",
     paused: "Paused",
-    completing: "Completing",
+    completing: "Wrap-up",
   },
 } as const satisfies {
-  // Preview is voice only: a chat or an email has no record put in front of the agent to call.
+  // Preview is voice only.
   voice: Readonly<Record<TaskPhase, string>>;
   chat: Readonly<Record<Exclude<TaskPhase, "preview">, string>>;
   email: Readonly<Record<Exclude<TaskPhase, "preview">, string>>;
@@ -1613,15 +1613,15 @@ const DEFAULT_TASK_TYPE_PRESENTATION = {
 
 ### Naming task types
 
-`channel` is too coarse for agent-facing names. A WhatsApp call and a PSTN call are both `voice`,
+`channel` is too coarse for agent-facing names. A sales call and a support call are both `voice`,
 but the customer may name them differently:
 
 ```ts
 const taskTypes = {
-  WhatsApp: {
-    singular: { en: "Conversation", hi: "बातचीत" },
-    plural: { en: "Conversations", hi: "बातचीतें" },
-    referenceLabel: { en: "Conversation ID" },
+  Sales: {
+    singular: { en: "Sales call", hi: "सेल्स कॉल" },
+    plural: { en: "Sales calls", hi: "सेल्स कॉल" },
+    referenceLabel: { en: "Lead ID" },
   },
 } satisfies Record<string, TaskTypePresentation>;
 ```
@@ -1680,9 +1680,8 @@ Snapshots establish and replace provider state when an agent signs in, reconnect
 state read that answers unknown — a session not yet associated, a backend mid-failover — is not an
 empty state: the adapter keeps what it holds, stays `connecting`, and publishes a snapshot only
 once the provider has actually answered for this session, exactly as `connect()` may not resolve
-before it can provide a meaningful one. Emptiness is stated, never inferred: every snapshot
-carries `taskCount`, the provider's own count reconciled against `tasks.length`, so a snapshot
-with no work says `taskCount: 0`.
+before it can provide a meaningful one. Emptiness is stated, never inferred: a snapshot with no
+work says `tasks: []`.
 
 Events report completed transactions after that baseline. Nothing is missed while the connection
 holds; when it drops, the reconnect snapshot re-establishes the baseline before any further event
@@ -1893,6 +1892,7 @@ task.
 | `personalBrowser` | Voice, chat, email | Browser | Contributes Omni's managed personal browser and its allowed URL patterns. |
 | `calendar` | Voice, chat, email | Calendar | Contributes an idle-dashboard calendar of callbacks and other scheduled activities from this provider. |
 | `contacts` | Voice, chat, email | Contacts | Contributes an idle-dashboard contact list populated by this provider. |
+| `callHistory` | Voice | Call history | Contributes an idle-dashboard list of the agent's own past calls; requires `getCallHistory`. See **The agent's call history** in `guide/voice.md`. |
 
 They are published through `IDLE_CAPABILITIES`, with UI metadata in
 `IDLE_CAPABILITY_UI`. Omni combines capabilities contributed by its active providers and removes a
@@ -1940,7 +1940,7 @@ idleCapabilities: {
       mode: "block-all",
       allowList: [
         "https://help.example.com/*",
-        "https://*.microsoft.com/*"
+        "https://*.example.com/*"
       ],
       blockList: ["https://help.example.com/private/*"]
     },
@@ -2420,7 +2420,6 @@ a capability it agrees with the user's capabilities: a lead's snapshot carries `
 | `providerTime` | The provider's own instant of this read. Required of a provider that declares `timeCheck` (`snapshot.providerTime`), forbidden of one that does not (`snapshot.providerTime.unexpected`): a clock sample the agent computer counts durations from, saving it a `checkTime`. |
 | `break` | Complete break state, including status, its type -- the agent's own break, a ban, or tools not ready -- whether the agent may ask, reasons, retry details, a ban's terms, and any lead's prompt. See **Breaks** in `guide/breaks.md`. |
 | `tasks` | Complete set of tasks currently offered to or owned by this agent. |
-| `taskCount` | The provider's own count of those tasks, stated rather than inferred, and it must equal `tasks.length`. A snapshot with no work says `taskCount: 0`. |
 | `contacts` | Required complete contact contribution when the manifest declares `contacts`; `[]` clears it. Omitted only when it does not. |
 | `calendar` | Required complete calendar contribution when the manifest declares `calendar`; `[]` clears it. Omitted only when it does not. |
 | `phone` | The phone as the platform sees it -- the device, whether it can take a call, its own mute where observed -- from a provider whose manifest declares `phoneStatus`; required there (`snapshot.phone.required`) and forbidden otherwise (`snapshot.phone.unexpected`). Replaced whole by `phone-updated`. See **The phone's own view** in `guide/phone.md`. |
@@ -2509,7 +2508,7 @@ team member list, or `history[].by`.
   know this person*, which Omni renders as such. Ordering is not significant and the response may
   be shorter than the request.
 - **Take the whole list in one call.** Omni resolves a team member list or an interaction history as a batch.
-- **Omni caches a result for one hour, then resolves it again.** One hour is a starting figure and may be tuned; an adapter must not depend on any
+- **Omni caches a result for one hour, then resolves it again.** An adapter must not depend on any
   particular value, or on Omni asking again at any particular moment.
 
 This is the only place a name comes from. Task data carries identifiers alone —
@@ -3088,7 +3087,7 @@ same exported checks are used by Omni and adapter tests.
 | --- | --- |
 | `validateManifest(manifest)` | Identity, protocol-version interoperability, authentication methods, and idle-capability shapes. |
 | `validateTask(task, { channel, levels, locked? })` | Identity, channel agreement, phase, wrap allowance, capability shapes, custom controls, and browsers. Given `locked`, the values the queue locked, a task whose party stands locked carries none of them anywhere else (`task.locked.leak`). |
-| `validateSnapshot(snapshot, manifest)` | Status, break state, break reasons, team member list, the stated `taskCount` reconciled against the tasks carried, and every task, contact, and activity, including idle-capability gating both ways: a contribution the manifest never declared is refused, and one it declares is required, `[]` included. |
+| `validateSnapshot(snapshot, manifest)` | Status, break state, break reasons, team member list, and every task, contact, and activity, including idle-capability gating both ways: a contribution the manifest never declared is refused, and one it declares is required, `[]` included. |
 | `validateEventEnvelope(envelope, manifest)` | Envelope identity, timestamp, and the payload for each event type. |
 | `validateContact(contact, levels)` | Contact field shapes and attribute keys, and a locked number or email locked by a level `levels` names. Every field is optional, so this checks what is present rather than what is missing. |
 | `validateScheduledActivity(activity, levels)` | Required activity fields and start/end ordering, and its party as `validateContact` holds one. |
@@ -3189,7 +3188,7 @@ each event type (`event.task-ended`, …) — and so what a clean `violations` s
 Nothing there is a violation.
 
 **A static run never answers a call.** It states a capacity and disconnects, so everything
-downstream of `answer` -- the room, the stage, audio, every phase past `pending`, every dial
+downstream of `accept` -- the room, the stage, audio, every phase past `pending`, every dial
 outcome -- stays in `notTested` for every adapter. With `{ withCall: true }` the test takes the first task the
 provider offers through one ordinary lifecycle -- accept it, wait for its audio and open it on a
 softphone, hold and resume where the task offers `hold`, end the call where it offers `endCall`,

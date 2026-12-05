@@ -458,9 +458,9 @@ it never rolls that attempt back: it is reconciled by snapshot until every asked
 A provider that reports `granted` must therefore preserve the request across reconnects and must
 honour a later commit or cancel.
 
-#### Why the commit phase is bounded and the decision is not
+#### The commit phase is bounded, and the decision is not
 
-The commit phase is bounded so a provider Omni cannot reach does not hold Omni in
+The commit phase is bounded: a provider Omni cannot reach does not hold Omni in
 `committing-break`. Setting a provider aside is not a rollback and not a cancel. The commit stands and the
 obligation stands: until that provider is stopped it has not stopped. When it returns it emits a
 snapshot before anything else, and the snapshot decides:

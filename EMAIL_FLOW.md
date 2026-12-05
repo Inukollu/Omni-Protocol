@@ -25,7 +25,7 @@ stateDiagram-v2
 | `pending` | A new email is assigned, with Accept and maybe Decline. | Assigned |
 | `confirmed` | Accepted, waiting to open. | Accepted |
 | `in-progress` | Reading and replying. | Working |
-| `completing` | The reply is done; the agent finishes notes. | Completing |
+| `completing` | The reply is done; the agent finishes notes. | Wrap-up |
 
 ## An email on the wire
 

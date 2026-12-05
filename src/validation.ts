@@ -2092,13 +2092,6 @@ export function validateSnapshot(snapshot: unknown, manifest: unknown, path = "s
       `a snapshot for session ${describeValue(snapshot.sessionId)} while the current session is ${context.sessionId}`);
   }
 
-
-  if (into.require(typeof snapshot.taskCount === "number" && Number.isInteger(snapshot.taskCount) && snapshot.taskCount >= 0,
-    "snapshot.taskCount", `${path}.taskCount`, "a snapshot states its task count: a whole number, zero or more")
-    && Array.isArray(snapshot.tasks)) {
-    into.require(snapshot.taskCount === snapshot.tasks.length, "snapshot.taskCount.mismatch", `${path}.taskCount`,
-      `taskCount says ${snapshot.taskCount} and tasks carries ${snapshot.tasks.length}: a count that does not reconcile is an answer nobody gave`);
-  }
   if (!Array.isArray(snapshot.tasks)) {
     into.add("snapshot.tasks.shape", `${path}.tasks`, "a snapshot must carry a tasks array");
   } else {
@@ -3023,14 +3016,14 @@ export function validateTaskCommand(command: unknown, task?: unknown, path = "co
 
   const onCall = Array.isArray(task.onCall) ? task.onCall.filter(isPlainObject) : [];
   switch (type) {
-    case "answer": case "accept": case "decline":
+    case "accept": case "decline":
       inPhase("command.phase.pending", "pending");
       if (type === "decline") offered("decline");
       break;
     case "dial":
       inPhase("command.phase.preview", "preview");
       break;
-    case "hold": case "resume": case "pause": offered("hold"); interaction(); break;
+    case "hold": case "resume": offered("hold"); interaction(); break;
     case "end-call":
       offered("endCall"); interaction();
       into.require(task.phase !== "paused", "command.endCall.held", path, "the caller is on hold: resume before ending your part");

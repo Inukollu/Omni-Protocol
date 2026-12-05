@@ -34,7 +34,7 @@ stateDiagram-v2
 | `preview` | An outbound customer's record, with a Call button and maybe a countdown. | Preview |
 | `in-progress` | On the call. | On Call |
 | `paused` | The caller is on hold. | On Hold |
-| `completing` | The caller is gone; the agent finishes notes and picks an outcome. | After Call Work |
+| `completing` | The caller is gone; the agent finishes notes and picks an outcome. | Wrap-up |
 
 ## An inbound call on the wire
 
@@ -46,7 +46,7 @@ sequenceDiagram
   P->>A: task-offered (pending)
   A->>G: rings, shows Answer
   G->>A: Answer
-  A->>P: execute answer
+  A->>P: execute accept
   P->>A: task-updated (in-progress)
   P->>A: task-audio-started
   A->>P: openAudio (softphone only)

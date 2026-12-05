@@ -42,8 +42,8 @@ sequenceDiagram
   G->>A: Accept
   A->>P: execute accept
   P->>A: task-updated (in-progress)
-  G->>A: Pause
-  A->>P: execute pause
+  G->>A: Hold
+  A->>P: execute hold
   P->>A: task-updated (paused)
   G->>A: Resume
   A->>P: execute resume
@@ -57,5 +57,5 @@ sequenceDiagram
 
 - **One agent can hold several chats at once.** How many is the agent's capacity on this provider.
 - **A chat is completed from where it stands.** There is no call to end, so the agent completes from `in-progress`, or from `completing` where the provider moved it there.
-- **Pause is the chat's hold.** The `hold` capability offers it; the command is `pause`, then `resume`.
+- **A chat is held like a call.** The `hold` capability offers it; the command is `hold`, then `resume`.
 - **Every offer is owed an ending.** Whatever happens to the chat, the provider sends `task-ended`.
