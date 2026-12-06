@@ -42,10 +42,8 @@ type ChatPartyPresence = {
   since: IsoTimestamp;
 };
 
-type ChatConversation = {
+type ChatConversation = ConversationBase & {
   presence: ChatPartyPresence;
-  waitingSince?: IsoTimestamp;
-  unread: number;
   lastMessage?: ChatMessage;
   partyTyping?: true;
   deliveredUpTo?: string;
@@ -53,15 +51,15 @@ type ChatConversation = {
 };
 ```
 
-Every chat task the agent holds carries `conversation` (`chat.conversation.required`), and no
-other task does (`chat.conversation.channel`). A lead's copy of a member's task leaves it out. It
-is restated whole on every `task-updated`, like everything on the task.
+Every chat task the agent holds carries `conversation` (`conversation.required`), as every email
+task does, and no voice task does (`conversation.channel`). A lead's copy of a member's task
+leaves it out. It is restated whole on every `task-updated`, like everything on the task.
 
 | Field | Contract |
 | --- | --- |
 | `presence` | Whether the party is in the conversation, and since when (`chat.presence`): `present`; `idle`, there and quiet; or `left`, gone. A party who has left has not ended the task: the provider moves it to `completing`, or the agent ends the chat or completes it. |
-| `waitingSince` | Since when the party's latest message has waited for an agent's reply (`chat.waitingSince`). Absent when nothing waits. The agent application counts the wait from it on the provider's clock, so a provider that publishes it declares `timeCheck` (`manifest.timeCheck.required`). |
-| `unread` | Messages this agent has not read: a whole number, 0 or more (`chat.unread`). It is how the agent sees which of several chats needs them. |
+| `waitingSince` | Since when the party's latest message has waited for an agent's reply (`conversation.waitingSince`). Absent when nothing waits. The agent application counts the wait from it on the provider's clock, so a provider that publishes it declares `timeCheck` (`manifest.timeCheck.required`). |
+| `unread` | Messages this agent has not read: a whole number, 0 or more (`conversation.unread`). It is how the agent sees which of several chats needs them. |
 | `lastMessage` | The newest message, where there is one: on an offer, what the party wrote first. |
 | `partyTyping` | Present while the party is typing (`chat.partyTyping`), never once they have left. |
 | `deliveredUpTo`, `readUpTo` | The id of the newest agent message the party's side has received, and the newest the party has read (`chat.receipt.upTo`). A message read was delivered, so `readUpTo` comes with `deliveredUpTo` (`chat.readUpTo.delivered`). Absent where the provider does not see it. |
@@ -113,7 +111,7 @@ transcript.
 
 `send` is the one command answered `sent`, with the message as stored. The message carries the
 `sendId` back (`message.send.sendId`), is from this agent (`message.send.from`), and is internal exactly
-when the send was (`message.send.internal`). `validateChatSendResult` holds the answer to the
+when the send was (`message.send.internal`). `validateSendResult` holds the answer to the
 command. A send whose result is unknown is not retried; the snapshot that follows, and the page
 reloaded after it, show whether it went.
 

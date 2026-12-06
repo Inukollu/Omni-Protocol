@@ -36,7 +36,7 @@ import {
   validateCallHistory,
   validateColleagueMessages,
   validateTaskMessages,
-  validateChatSendResult,
+  validateSendResult,
   validateColleagueRead,
   validateColleagueSendResult,
   validateColleagueTyping,
@@ -420,7 +420,7 @@ export async function testAdapter<C extends Channel>(
       // Dial is declared by the capability's presence.
       if (adapter.manifest.idleCapabilities?.dial !== undefined) requireMethod(on, "dial", "the manifest declares dial");
       if (adapter.manifest.idleCapabilities?.callHistory === true) requireMethod(on, "getCallHistory", "the manifest declares callHistory");
-      if (adapter.manifest.channel === "chat") requireMethod(on, "getTaskMessages", "a chat provider pages back through each conversation");
+      if (adapter.manifest.channel !== "voice") requireMethod(on, "getTaskMessages", `a ${adapter.manifest.channel} provider pages back through each conversation`);
       const colleagueChat = adapter.manifest.idleCapabilities?.colleagueChat;
       if (colleagueChat !== undefined) {
         for (const method of ["findColleagues", "sendColleagueMessage", "markColleagueRead", "setColleagueTyping"] as const) {
@@ -1863,7 +1863,7 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
     }
     ruleTested("test.command.failed");
     found.push(...(command.type === "send"
-      ? validateChatSendResult(result, command as { sendId: string; internal?: true }, call.reader().self, `test.command.send.result`)
+      ? validateSendResult(result, command as { sendId: string; internal?: true }, call.channel === "email" ? "email" : "chat", call.reader().self, `test.command.send.result`)
       : validateResult(result, "execute", `test.command.${String(command.type)}.result`, dialId)));
     if (isRecord(result) && result.status === "failed") {
       refuse("test.command.failed", `test.command.${String(command.type)}`,
@@ -2094,21 +2094,42 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
     }
   }
   // 4a. Schedule a follow-up a day after the offer, by the provider's clock, and expect it on the calendar.
-  // 4b. A chat: one reply, one page back, and a read up to the newest message.
-  if (call.channel === "chat" && latestTask().phase === "in-progress") {
+  // 4b. A chat or an email: one reply, one page back, and a read up to the newest message.
+  if (call.channel !== "voice" && latestTask().phase === "in-progress") {
+    const email = call.channel === "email";
     const files = isRecord(latestTask().capabilities) ? (latestTask().capabilities as Record<string, unknown>).attachments : undefined;
     const owed = (name: "getAttachment" | "uploadAttachment", because: string) => {
       if (typeof call.connection[name] !== "function") refuse(`connection.${name}.required`, `connection.${name}`, `${because}, but the connection does not implement ${name}()`);
     };
-    if (files !== undefined) owed("getAttachment", "the chat task declares attachments");
-    if (isRecord(files) && files.send === true) owed("uploadAttachment", "the chat task lets the agent send files");
-    let newest: unknown;
-    const sent = await send({ type: "send", sendId: `test-send-${assignment}`, text: "Conformance check" });
+    if (files !== undefined) owed("getAttachment", "the task declares attachments");
+    if (isRecord(files) && files.send === true) owed("uploadAttachment", "the task lets the agent send files");
+    const conversation = isRecord(latestTask().conversation) ? latestTask().conversation as Record<string, unknown> : {};
+    const answering = isRecord(conversation.lastMessage) ? conversation.lastMessage.id : undefined;
+    let newest: unknown = answering;
+    // An email reply answers a message; with none to answer, nothing is sent.
+    const reply = email ? (typeof answering === "string" ? { mode: "reply", inReplyTo: answering } : undefined) : {};
+    const sent = reply === undefined ? undefined : await send({ type: "send", sendId: `test-send-${assignment}`, text: "Conformance check", ...reply });
     if (isRecord(sent) && isRecord(sent.message)) newest = sent.message.id;
+    // One reply is an email's: the platform accepting it moves the task to completing.
+    if (email && isRecord(sent)) {
+      ruleTested("test.email.reply.completing");
+      let late = false;
+      const moved = await waitFor("the email completing after its reply", envelope => {
+        const event = envelope.event as Record<string, unknown>;
+        if (event.type === "task-ended" && event.assignmentId === assignment) return event;
+        return (event.type === "task-updated" && isTask(event.task) && event.task.assignmentId === assignment && event.task.phase === "completing") ? event : undefined;
+      }, cursor, { ms: settleMs, onExpiry: () => { late = true; } });
+      if (moved === undefined && late) {
+        refuse("test.email.reply.completing", "test.command.send",
+          `the reply was sent and ${settleMs}ms later ${assignment} has not moved to completing: a reply the platform accepts is the provider's word that the email is answered`);
+      } else if (moved !== undefined && isRecord(moved.found) && moved.found.type === "task-updated") {
+        task = moved.found.task as Record<string, unknown>; cursor = moved.at;
+      }
+    }
     if (typeof call.connection.getTaskMessages === "function") {
       try {
         const page: unknown = await call.connection.getTaskMessages({ assignmentId: assignment, limit: 20 });
-        found.push(...validateTaskMessages(page, { limit: 20 }, "connection.getTaskMessages"));
+        found.push(...validateTaskMessages(page, { limit: 20 }, email ? "email" : "chat", "connection.getTaskMessages"));
         if (isRecord(page) && Array.isArray(page.messages) && isRecord(page.messages[0])) newest = page.messages[0].id;
       } catch (error) {
         refuse("connection.getTaskMessages.rejected", "connection.getTaskMessages", `getTaskMessages rejected rather than answered: ${String(error)}`);
