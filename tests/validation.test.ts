@@ -11,6 +11,8 @@ import {
   validateColleagueRead,
   validateColleagueSend,
   validateColleagueSendResult,
+  validateColleagueSearch,
+  validateColleagueTyping,
   validateContact,
   validateEventEnvelope,
   validateHistoryReport,
@@ -1938,6 +1940,7 @@ describe("the validators accept exactly what the contract publishes", () => {
     const declaring = (name: string, channel: string) => {
       const value = name === "dial" ? { destinations: "any-number" }
         : name === "personalBrowser" ? { access: { mode: "allow-all" }, accessAppliesTo: "all-navigation" }
+        : name === "colleagueChat" ? {}
         : true;
       // Declaring dial on voice declares dialOutcomes too.
       return manifest({ channel, idleCapabilities: { [name]: value }, ...(name === "dial" && channel === "voice" ? { dialOutcomes: ["answered", "no-answer"] } : {}) });
@@ -2956,7 +2959,7 @@ describe("colleague chat", () => {
   const direct = { id: "dm-1", kind: "direct", members: ["A-2"], unread: 1, lastMessage: message, send: true };
   const team = { id: "team-1", kind: "team", title: "Team North", members: ["A-2", "A-3"], unread: 0 };
   const chat = (over: Record<string, unknown> = {}) => ({ colleagues: ["A-2", "A-3"], conversations: [direct, team], ...over });
-  const declaring = manifest({ idleCapabilities: { colleagueChat: true } });
+  const declaring = manifest({ idleCapabilities: { colleagueChat: {} } });
   const read = (value: unknown, context: Record<string, unknown> = { self }) =>
     rules(validateSnapshot(snapshot({ colleagueChat: value }), declaring, "snapshot", context));
 
@@ -2966,8 +2969,10 @@ describe("colleague chat", () => {
     expect(rules(validateSnapshot(snapshot(), declaring))).toEqual(["snapshot.colleagueChat.required"]);
     expect(rules(validateSnapshot(snapshot(), manifest()))).toEqual([]);
     expect(rules(validateSnapshot(snapshot({ colleagueChat: chat() }), manifest()))).toEqual(["snapshot.colleagueChat.capability"]);
-    expect(rules(validateManifest(manifest({ channel: "chat", idleCapabilities: { colleagueChat: true } })))).toEqual([]);
-    expect(rules(validateManifest(manifest({ idleCapabilities: { colleagueChat: false } })))).toEqual(["manifest.idleCapability.value"]);
+    expect(rules(validateManifest(manifest({ channel: "chat", idleCapabilities: { colleagueChat: {} } })))).toEqual([]);
+    expect(rules(validateManifest(manifest({ idleCapabilities: { colleagueChat: { history: true } } })))).toEqual([]);
+    expect(rules(validateManifest(manifest({ idleCapabilities: { colleagueChat: true } })))).toEqual(["manifest.colleagueChat.shape"]);
+    expect(rules(validateManifest(manifest({ idleCapabilities: { colleagueChat: { history: false } } })))).toEqual(["manifest.colleagueChat.history"]);
   });
 
   it("names each broken part of the chat", () => {
@@ -3002,10 +3007,56 @@ describe("colleague chat", () => {
     expect(read(chat({ conversations: [{ ...direct, lastMessage: { ...message, from: self, sendId: "s-1" } }] }))).toEqual([]);
   });
 
-  it("lets only a lead post in a team conversation", () => {
+  it("lets send alone decide who posts, on any kind", () => {
     const posting = chat({ conversations: [{ ...team, send: true }] });
-    expect(read(posting, { self, capabilities: { lead: {} } })).toEqual([]);
-    expect(read(posting, { self, capabilities: {} })).toEqual(["colleagueChat.conversation.send.team"]);
+    expect(read(posting, { self, capabilities: {} })).toEqual([]);
+  });
+
+  it("carries receipts on the agent's own messages, one per recipient", () => {
+    const mine = { ...message, id: "m-3", from: self, receipts: [{ userId: "A-2", state: "read" }, { userId: "A-3", state: "not-delivered", reason: "Expired" }] };
+    const at = (lastMessage: unknown) => read(chat({ conversations: [{ ...team, lastMessage }] }));
+    expect(at(mine)).toEqual([]);
+    expect(at({ ...mine, receipts: [] })).toEqual([]);
+    const cases: [unknown, string][] = [
+      [{ ...message, receipts: [] }, "colleagueChat.receipt.own"],
+      [{ ...mine, receipts: "read" }, "colleagueChat.receipts"],
+      [{ ...mine, receipts: ["x"] }, "colleagueChat.receipts"],
+      [{ ...mine, receipts: [{ userId: "", state: "read" }] }, "colleagueChat.receipt.userId"],
+      [{ ...mine, receipts: [{ userId: "A-9", state: "read" }] }, "colleagueChat.receipt.userId"],
+      [{ ...mine, receipts: [{ userId: "A-2", state: "read" }, { userId: "A-2", state: "delivered" }] }, "colleagueChat.receipt.unique"],
+      [{ ...mine, receipts: [{ userId: "A-2", state: "seen" }] }, "colleagueChat.receipt.state"],
+      [{ ...mine, receipts: [{ userId: "A-2", state: "delivered", reason: "Expired" }] }, "colleagueChat.receipt.reason"],
+      [{ ...mine, receipts: [{ userId: "A-2", state: "not-delivered", reason: "" }] }, "colleagueChat.receipt.reason"],
+    ];
+    for (const [broken, rule] of cases) expect(at(broken), rule).toEqual([rule]);
+  });
+
+  it("names the members typing now, never the agent", () => {
+    const at = (typing: unknown) => read(chat({ conversations: [{ ...team, typing }] }));
+    expect(at(["A-2"])).toEqual([]);
+    expect(at([])).toEqual([]);
+    expect(at([self])).toEqual(["colleagueChat.conversation.typing.self"]);
+    expect(at(["A-9"])).toEqual(["colleagueChat.conversation.typing"]);
+    expect(at("A-2")).toEqual(["colleagueChat.conversation.typing"]);
+  });
+
+  it("holds a search to its request", () => {
+    const of = (result: unknown) => rules(validateColleagueSearch(result, { limit: 2 }, self));
+    expect(of({ status: "found", colleagues: ["A-2", "A-7"] })).toEqual([]);
+    expect(of({ status: "found", colleagues: [] })).toEqual([]);
+    expect(of({ status: "failed", failure: { code: "omni.unavailable", message: "Directory is down", retryable: true } })).toEqual([]);
+    expect(of({ status: "people" })).toEqual(["colleagueChat.search.result"]);
+    expect(of({ status: "found", colleagues: ["A-2", "A-3", "A-4"] })).toEqual(["colleagueChat.search.limit"]);
+    expect(of({ status: "found", colleagues: [self] })).toEqual(["colleagueChat.colleague.self"]);
+    expect(of({ status: "found", colleagues: ["A-2", "A-2"] })).toEqual(["colleagueChat.colleague.unique"]);
+  });
+
+  it("holds a typing request and its answer", () => {
+    const of = (request: unknown, result: unknown) => rules(validateColleagueTyping(request, result));
+    expect(of({ conversationId: "dm-1", typing: true }, { status: "applied" })).toEqual([]);
+    expect(of({ conversationId: "dm-1", typing: "yes" }, { status: "applied" })).toEqual(["colleagueChat.typing.request"]);
+    expect(of({ conversationId: "", typing: false }, { status: "applied" })).toEqual(["colleagueChat.conversation.id"]);
+    expect(of({ conversationId: "dm-1", typing: false }, { status: "typed" })).toEqual(["colleagueChat.typing.result"]);
   });
 
   it("emits its events only under the capability, each checked as the snapshot is", () => {
@@ -3026,16 +3077,17 @@ describe("colleague chat", () => {
 
   it("holds a send to the chat as published", () => {
     const published = chat();
-    const send = (to: unknown, over: Record<string, unknown> = {}) => rules(validateColleagueSend({ sendId: "s-1", to, text: "Hi", ...over }, published));
+    const send = (to: unknown, over: Record<string, unknown> = {}) => rules(validateColleagueSend({ sendId: "s-1", to, text: "Hi", ...over }, published, self));
     expect(send({ conversationId: "dm-1" })).toEqual([]);
     expect(send({ userId: "A-3" })).toEqual([]);
     expect(send({ conversationId: "team-1" })).toEqual(["colleagueChat.send.notGranted"]);
     expect(send({ conversationId: "gone" })).toEqual(["colleagueChat.send.notGranted"]);
-    expect(send({ userId: "A-9" })).toEqual(["colleagueChat.send.colleague"]);
+    expect(send({ userId: "A-9" })).toEqual([]);
+    expect(send({ userId: self })).toEqual(["colleagueChat.send.self"]);
     expect(send({ userId: "A-3", conversationId: "dm-1" })).toEqual(["colleagueChat.send.to"]);
     expect(send({ userId: "A-3" }, { sendId: "" })).toEqual(["colleagueChat.send.sendId"]);
     expect(send({ userId: "A-3" }, { text: "" })).toEqual(["colleagueChat.message.text"]);
-    expect(rules(validateColleagueSend("x", published))).toEqual(["colleagueChat.send.shape"]);
+    expect(rules(validateColleagueSend("x", published, self))).toEqual(["colleagueChat.send.shape"]);
   });
 
   it("holds a sent result to its request", () => {

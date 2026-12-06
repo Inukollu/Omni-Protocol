@@ -37,6 +37,7 @@ import {
   validateColleagueMessages,
   validateColleagueRead,
   validateColleagueSendResult,
+  validateColleagueTyping,
   observeRules,
   ruleTested,
   validateHostMute,
@@ -417,10 +418,12 @@ export async function testAdapter<C extends Channel>(
       // Dial is declared by the capability's presence.
       if (adapter.manifest.idleCapabilities?.dial !== undefined) requireMethod(on, "dial", "the manifest declares dial");
       if (adapter.manifest.idleCapabilities?.callHistory === true) requireMethod(on, "getCallHistory", "the manifest declares callHistory");
-      if (adapter.manifest.idleCapabilities?.colleagueChat === true) {
-        for (const method of ["sendColleagueMessage", "getColleagueMessages", "markColleagueRead"] as const) {
+      const colleagueChat = adapter.manifest.idleCapabilities?.colleagueChat;
+      if (colleagueChat !== undefined) {
+        for (const method of ["findColleagues", "sendColleagueMessage", "markColleagueRead", "setColleagueTyping"] as const) {
           requireMethod(on, method, "the manifest declares colleagueChat");
         }
+        if (colleagueChat.history === true) requireMethod(on, "getColleagueMessages", "the manifest declares colleagueChat with history");
       }
       if (softphone) requireMethod(on, "openAudio", "the session is on a softphone");
       if (softphone) requireMethod(on, "recordStep", "the session is on a softphone, whose microphone the host mutes");
@@ -570,9 +573,11 @@ export async function testAdapter<C extends Channel>(
         if (before === undefined) break;
       }
     }
-    // A declared colleague chat is exercised once: a send where the agent may post, the newest page of a conversation, and a read.
-    if (adapter.manifest.idleCapabilities?.colleagueChat === true && typeof live.sendColleagueMessage === "function"
-      && typeof live.getColleagueMessages === "function" && typeof live.markColleagueRead === "function") {
+    // A declared colleague chat is exercised once: a send and a stop-typing where the agent may post, the newest page of a conversation where there is history, and a read.
+    const history = adapter.manifest.idleCapabilities?.colleagueChat?.history === true;
+    if (adapter.manifest.idleCapabilities?.colleagueChat !== undefined && typeof live.sendColleagueMessage === "function"
+      && typeof live.markColleagueRead === "function" && typeof live.setColleagueTyping === "function"
+      && (!history || typeof live.getColleagueMessages === "function")) {
       const self = current().identity.id;
       const conversations = isRecord(snapshot?.colleagueChat) && Array.isArray(snapshot.colleagueChat.conversations)
         ? snapshot.colleagueChat.conversations.filter(isRecord) : [];
@@ -583,17 +588,23 @@ export async function testAdapter<C extends Channel>(
         if (postable !== undefined) {
           const request = { sendId: `test-send-${Date.now()}`, to: { conversationId: postable.id as string }, text: "Conformance check" };
           violations.push(...validateColleagueSendResult(await live.sendColleagueMessage(request), request, self, "connection.sendColleagueMessage"));
+          const typing = { conversationId: postable.id as string, typing: false };
+          try {
+            violations.push(...validateColleagueTyping(typing, await live.setColleagueTyping(typing), "connection.setColleagueTyping"));
+          } catch (error) { rejected("setColleagueTyping", error); }
         }
       } catch (error) { rejected("sendColleagueMessage", error); }
       const paged = conversations.find(conversation => typeof conversation.id === "string");
       if (paged !== undefined) {
         const conversationId = paged.id as string;
-        let page: unknown;
-        try {
-          page = await live.getColleagueMessages({ conversationId, limit: 20 });
-          violations.push(...validateColleagueMessages(page, { limit: 20 }, paged, self, "connection.getColleagueMessages"));
-        } catch (error) { rejected("getColleagueMessages", error); }
-        const newest = isRecord(page) && Array.isArray(page.messages) && isRecord(page.messages[0]) ? page.messages[0].id : undefined;
+        let newest: unknown = isRecord(paged.lastMessage) ? paged.lastMessage.id : undefined;
+        if (history && typeof live.getColleagueMessages === "function") {
+          try {
+            const page: unknown = await live.getColleagueMessages({ conversationId, limit: 20 });
+            violations.push(...validateColleagueMessages(page, { limit: 20 }, paged, self, "connection.getColleagueMessages"));
+            newest = isRecord(page) && Array.isArray(page.messages) && isRecord(page.messages[0]) ? page.messages[0].id : undefined;
+          } catch (error) { rejected("getColleagueMessages", error); }
+        }
         if (typeof newest === "string") {
           const request = { conversationId, upTo: newest };
           try {

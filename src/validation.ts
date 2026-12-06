@@ -389,7 +389,15 @@ function validateIdleCapabilities(value: unknown, channel: string, path: string,
         "manifest.dial.destinations", `${path}.dial.destinations`);
     }
   }
-  for (const flag of ["calendar", "contacts", "callHistory", "colleagueChat"] as const) {
+  if (value.colleagueChat !== undefined) {
+    if (!isPlainObject(value.colleagueChat)) {
+      into.add("manifest.colleagueChat.shape", `${path}.colleagueChat`, "colleagueChat is declared by presence as an object: {} or { history: true }");
+    } else if (value.colleagueChat.history !== undefined) {
+      into.require(value.colleagueChat.history === true, "manifest.colleagueChat.history", `${path}.colleagueChat.history`,
+        "history is declared by presence: send true or omit it");
+    }
+  }
+  for (const flag of ["calendar", "contacts", "callHistory"] as const) {
     if (value[flag] !== undefined) {
       into.require(value[flag] === true, `manifest.idleCapability.value`, `${path}.${flag}`,
         `${flag} is declared by presence: send true or omit it`);
@@ -2116,12 +2124,12 @@ export function validateSnapshot(snapshot: unknown, manifest: unknown, path = "s
     into.add("snapshot.calendar.required", `${path}.calendar`,
       "the manifest declares calendar, so every snapshot carries the contribution: [] when there are none");
   }
-  if (snapshot.colleagueChat === undefined && idle.colleagueChat === true) {
+  if (snapshot.colleagueChat === undefined && idle.colleagueChat !== undefined) {
     into.add("snapshot.colleagueChat.required", `${path}.colleagueChat`,
       "the manifest declares colleagueChat, so every snapshot carries it: colleagues and conversations, [] when there are none");
   }
   if (snapshot.colleagueChat !== undefined) {
-    into.require(idle.colleagueChat === true, "snapshot.colleagueChat.capability", `${path}.colleagueChat`,
+    into.require(idle.colleagueChat !== undefined, "snapshot.colleagueChat.capability", `${path}.colleagueChat`,
       "colleague chat requires the colleagueChat idle capability");
     validateColleagueChatInto(snapshot.colleagueChat, `${path}.colleagueChat`, context, into);
   }
@@ -2373,12 +2381,12 @@ export function validateEventEnvelope(envelope: unknown, manifest: unknown, path
       }
       break;
     case "colleagues-updated":
-      into.require(idle.colleagueChat === true, "event.colleagueChat.capability", `${at}.colleagues`,
+      into.require(idle.colleagueChat !== undefined, "event.colleagueChat.capability", `${at}.colleagues`,
         "colleagues-updated requires the colleagueChat idle capability");
       validateColleaguesInto(event.colleagues, `${at}.colleagues`, context, into);
       break;
     case "conversation-updated":
-      into.require(idle.colleagueChat === true, "event.colleagueChat.capability", `${at}.conversation`,
+      into.require(idle.colleagueChat !== undefined, "event.colleagueChat.capability", `${at}.conversation`,
         "conversation-updated requires the colleagueChat idle capability");
       validateConversationInto(event.conversation, `${at}.conversation`, context, into);
       if (event.message !== undefined) {
@@ -2386,7 +2394,7 @@ export function validateEventEnvelope(envelope: unknown, manifest: unknown, path
       }
       break;
     case "conversation-removed":
-      into.require(idle.colleagueChat === true, "event.colleagueChat.capability", `${at}.conversationId`,
+      into.require(idle.colleagueChat !== undefined, "event.colleagueChat.capability", `${at}.conversationId`,
         "conversation-removed requires the colleagueChat idle capability");
       into.filled(event.conversationId, "colleagueChat.conversation.id", `${at}.conversationId`, "conversation-removed names the conversation by id");
       break;
@@ -3357,6 +3365,35 @@ function validateColleagueMessageInto(value: unknown, path: string, members: rea
   into.timestamp(value.sentAt, "colleagueChat.message.sentAt", `${path}.sentAt`);
   into.filled(value.text, "colleagueChat.message.text", `${path}.text`, "a message has text");
   if (value.sendId !== undefined) into.filled(value.sendId, "colleagueChat.message.sendId", `${path}.sendId`, "sendId, when present, is the agent application's id for the send");
+  if (value.receipts !== undefined) validateReceiptsInto(value.receipts, `${path}.receipts`, value.from, members, self, into);
+}
+
+const RECEIPT_STATES = ["delivered", "read", "not-delivered"] as const;
+
+function validateReceiptsInto(value: unknown, path: string, from: unknown, members: readonly unknown[] | undefined, self: string | undefined, into: Collector): void {
+  if (self !== undefined) into.require(from === self, "colleagueChat.receipt.own", path, "receipts are only on the signed-in user's own messages");
+  if (!Array.isArray(value)) {
+    into.add("colleagueChat.receipts", path, "receipts is an array, one entry per recipient that has a state");
+    return;
+  }
+  const seen = new Set<string>();
+  value.forEach((receipt: unknown, index: number) => {
+    const at = `${path}[${index}]`;
+    if (!isPlainObject(receipt)) {
+      into.add("colleagueChat.receipts", at, "a receipt must be an object: { userId, state, reason? }");
+      return;
+    }
+    if (into.require(isUserId(receipt.userId), "colleagueChat.receipt.userId", `${at}.userId`, "a receipt names its recipient by user id")) {
+      into.require(!seen.has(receipt.userId as string), "colleagueChat.receipt.unique", `${at}.userId`, `${receipt.userId} has two receipts`);
+      seen.add(receipt.userId as string);
+      if (members !== undefined) into.require(members.includes(receipt.userId), "colleagueChat.receipt.userId", `${at}.userId`, `${receipt.userId} is not in this conversation`);
+    }
+    into.oneOf(receipt.state, RECEIPT_STATES, "colleagueChat.receipt.state", `${at}.state`);
+    if (receipt.reason !== undefined) {
+      into.require(receipt.state === "not-delivered" && isFilled(receipt.reason), "colleagueChat.receipt.reason", `${at}.reason`,
+        "reason is non-empty text, and only on not-delivered");
+    }
+  });
 }
 
 function validateConversationInto(value: unknown, path: string, context: ReaderContext, into: Collector): void {
@@ -3383,9 +3420,12 @@ function validateConversationInto(value: unknown, path: string, context: ReaderC
     "unread is a whole number, 0 or more");
   if (value.send !== undefined) {
     into.require(value.send === true, "colleagueChat.conversation.send", `${path}.send`, "send is declared by presence: send true or omit it");
-    if (value.kind === "team" && context.capabilities !== undefined) {
-      into.require(context.capabilities.lead !== undefined, "colleagueChat.conversation.send.team", `${path}.send`,
-        "only the team's lead posts in a team conversation");
+  }
+  if (value.typing !== undefined) {
+    if (into.require(Array.isArray(value.typing) && value.typing.every(id => isUserId(id) && (members === undefined || id === context.self || members.includes(id))),
+      "colleagueChat.conversation.typing", `${path}.typing`, "typing lists members of the conversation, by user id")) {
+      if (context.self !== undefined) into.require(!(value.typing as unknown[]).includes(context.self), "colleagueChat.conversation.typing.self", `${path}.typing`,
+        "the signed-in user is never among those typing");
     }
   }
   if (value.lastMessage !== undefined) validateColleagueMessageInto(value.lastMessage, `${path}.lastMessage`, members, context.self, into);
@@ -3413,7 +3453,7 @@ function validateColleagueChatInto(value: unknown, path: string, context: Reader
 }
 
 /** The agent application's send, held to the colleague chat as published. */
-export function validateColleagueSend(request: unknown, chat: unknown, path = "sendColleagueMessage"): ProtocolViolation[] {
+export function validateColleagueSend(request: unknown, chat: unknown, self?: UserId, path = "sendColleagueMessage"): ProtocolViolation[] {
   const into = new Collector();
   if (!isPlainObject(request)) {
     into.add("colleagueChat.send.shape", path, "a send is { sendId, to, text }");
@@ -3432,9 +3472,41 @@ export function validateColleagueSend(request: unknown, chat: unknown, path = "s
       .find((entry: unknown) => isPlainObject(entry) && entry.id === target.conversationId);
     into.require(isPlainObject(conversation) && conversation.send === true, "colleagueChat.send.notGranted", `${path}.to.conversationId`,
       `${describeValue(target.conversationId)} is not a conversation the agent may post in`);
-  } else {
-    into.require(Array.isArray(published.colleagues) && published.colleagues.includes(target.userId), "colleagueChat.send.colleague", `${path}.to.userId`,
-      `${describeValue(target.userId)} is not among the colleagues the agent may message`);
+  } else if (self !== undefined) {
+    into.require(target.userId !== self, "colleagueChat.send.self", `${path}.to.userId`, "the agent does not message themself");
+  }
+  return into.violations;
+}
+
+/** What `findColleagues()` answered, held to its request. */
+export function validateColleagueSearch(result: unknown, request: { limit: number }, self?: UserId, path = "findColleagues"): ProtocolViolation[] {
+  const into = new Collector();
+  if (!isPlainObject(result) || (result.status !== "found" && result.status !== "failed")) {
+    into.add("colleagueChat.search.result", path, "findColleagues answers { status: \"found\", colleagues } or { status: \"failed\", failure }");
+    return into.violations;
+  }
+  if (result.status === "failed") {
+    validateFailureInto(result.failure, `${path}.failure`, into);
+    return into.violations;
+  }
+  validateColleaguesInto(result.colleagues, `${path}.colleagues`, { self }, into);
+  if (Array.isArray(result.colleagues)) {
+    into.require(result.colleagues.length <= request.limit, "colleagueChat.search.limit", `${path}.colleagues`,
+      `${result.colleagues.length} people answered a request for at most ${request.limit}`);
+  }
+  return into.violations;
+}
+
+/** A typing request and what `setColleagueTyping()` answered. */
+export function validateColleagueTyping(request: unknown, result: unknown, path = "setColleagueTyping"): ProtocolViolation[] {
+  const into = new Collector();
+  const asked = isPlainObject(request) ? request : {};
+  into.filled(asked.conversationId, "colleagueChat.conversation.id", `${path}.request.conversationId`, "typing names its conversation");
+  into.require(typeof asked.typing === "boolean", "colleagueChat.typing.request", `${path}.request.typing`, "typing is true or false");
+  if (!isPlainObject(result) || (result.status !== "applied" && result.status !== "failed")) {
+    into.add("colleagueChat.typing.result", path, "setColleagueTyping answers { status: \"applied\" } or { status: \"failed\", failure }");
+  } else if (result.status === "failed") {
+    validateFailureInto(result.failure, `${path}.failure`, into);
   }
   return into.violations;
 }

@@ -2026,11 +2026,11 @@ describe("testAdapter requires each method the declarations call for", () => {
   });
 
   it("the colleague-chat methods, when the manifest declares colleagueChat, and sends, pages and reads once", async () => {
-    const declaring = { ...conformingManifest, idleCapabilities: { ...conformingManifest.idleCapabilities, colleagueChat: true } } satisfies Manifest<"voice">;
+    const declaring = { ...conformingManifest, idleCapabilities: { ...conformingManifest.idleCapabilities, colleagueChat: { history: true } } } satisfies Manifest<"voice">;
     const message = { id: "m-1", from: "A-2", sentAt: "2026-12-03T10:00:00Z", text: "Free for the Lee callback?" };
     const colleagueChat = { colleagues: ["A-2"], conversations: [{ id: "dm-1", kind: "direct" as const, members: ["A-2"], unread: 1, lastMessage: message, send: true as const }] };
     const snapshot = { ...conformingSnapshot, colleagueChat } satisfies Snapshot<"voice">;
-    expect(await rules({ manifest: declaring, snapshot })).toEqual(["connection.sendColleagueMessage.required", "connection.getColleagueMessages.required", "connection.markColleagueRead.required"]);
+    expect(await rules({ manifest: declaring, snapshot })).toEqual(["connection.findColleagues.required", "connection.sendColleagueMessage.required", "connection.markColleagueRead.required", "connection.setColleagueTyping.required", "connection.getColleagueMessages.required"]);
     expect(await rules({ snapshot: { ...conformingSnapshot } })).not.toContain("connection.sendColleagueMessage.required");
     const calls: string[] = [];
     const methods = {
@@ -2040,10 +2040,17 @@ describe("testAdapter requires each method the declarations call for", () => {
       },
       getColleagueMessages: async () => { calls.push("page"); return { status: "page" as const, messages: [message] }; },
       markColleagueRead: async (request: { upTo: string }) => { calls.push(`read ${request.upTo}`); return { status: "marked" as const }; },
+      setColleagueTyping: async (request: { typing: boolean }) => { calls.push(`typing ${request.typing}`); return { status: "applied" as const }; },
+      findColleagues: async () => ({ status: "found" as const, colleagues: [] }),
       getUserDetails: async (ids: string[]) => ids.map(id => ({ id, displayName: id })),
     };
     expect(await rules({ manifest: declaring, snapshot, connection: methods })).toEqual([]);
-    expect(calls).toEqual(["send", "page", "read m-1"]);
+    expect(calls).toEqual(["send", "typing false", "page", "read m-1"]);
+    // Without history nothing is paged: the read goes up to the last message the snapshot carried.
+    const withoutHistory = { ...declaring, idleCapabilities: { ...declaring.idleCapabilities, colleagueChat: {} } } satisfies Manifest<"voice">;
+    calls.length = 0;
+    expect(await rules({ manifest: withoutHistory, snapshot, connection: methods })).toEqual([]);
+    expect(calls).toEqual(["send", "typing false", "read m-1"]);
     const unechoed = { ...methods, sendColleagueMessage: async () => ({ status: "sent" as const, conversationId: "dm-1", message: { id: "m-2", from: "1042", sentAt: "2026-12-03T10:01:00Z", text: "x" } }) };
     expect(await rules({ manifest: declaring, snapshot, connection: unechoed })).toEqual(["colleagueChat.send.sendId"]);
     const misread = { ...methods, markColleagueRead: async () => ({ status: "read" }) } as unknown as typeof methods;

@@ -170,7 +170,7 @@ export type IdleCapabilities<C extends Channel = Channel> = {
   personalBrowser?: PersonalBrowserCapability;
   calendar?: true;
   contacts?: true;
-  colleagueChat?: true;
+  colleagueChat?: ColleagueChatCapability;
 } & (C extends "voice" ? { dial?: DialCapability; callHistory?: true } : { dial?: never; callHistory?: never });
 
 /** A BCP 47 language tag: `en`, `hi`, `en-IN`. */
@@ -1108,6 +1108,16 @@ export type ConversationId = string;
 /** The agent application's id for one send, fresh for each. */
 export type ColleagueSendId = string;
 
+/** Declared by presence, `{}` included. `history` says the provider keeps past messages and pages them back. */
+export interface ColleagueChatCapability {
+  history?: true;
+}
+
+/** How one recipient stands with the signed-in user's own message. `reason` is display-ready text. */
+export type ColleagueReceipt =
+  | { userId: UserId; state: "delivered" | "read"; reason?: never }
+  | { userId: UserId; state: "not-delivered"; reason?: string };
+
 export interface ColleagueMessage {
   /** The provider's id for the message, unique within its conversation. */
   id: string;
@@ -1117,11 +1127,13 @@ export interface ColleagueMessage {
   text: string;
   /** On a message this agent application sent: the `sendId` it sent it under. */
   sendId?: ColleagueSendId;
+  /** Only on the signed-in user's own message: one entry per recipient that has a state. */
+  receipts?: ColleagueReceipt[];
 }
 
 export interface Conversation {
   id: ConversationId;
-  /** `team` is a lead's posts to their whole team. */
+  /** `team` is a lead's team, with its members. */
   kind: "direct" | "group" | "team";
   /** The name of a group or team. Never on a direct conversation. */
   title?: string;
@@ -1130,15 +1142,36 @@ export interface Conversation {
   /** Messages the signed-in user has not read: a whole number, 0 or more. */
   unread: number;
   lastMessage?: ColleagueMessage;
-  /** The signed-in user may post here. On a team conversation, only its lead. */
+  /** The signed-in user may post here, on any kind. */
   send?: true;
+  /** The members typing now, restated whole. Never the signed-in user. */
+  typing?: UserId[];
 }
 
-/** Who the agent may message, and every conversation they are in. */
+/** The people shown before the agent searches, and every conversation they are in. */
 export interface ColleagueChat {
   colleagues: UserId[];
   conversations: Conversation[];
 }
+
+export interface ColleagueSearchRequest {
+  query: string;
+  /** The most people to return: a whole number, 1 or more. */
+  limit: number;
+}
+
+export type ColleagueSearchResult =
+  | { status: "found"; colleagues: UserId[] }
+  | { status: "failed"; failure: ProtocolFailure };
+
+export interface ColleagueTypingRequest {
+  conversationId: ConversationId;
+  typing: boolean;
+}
+
+export type ColleagueTypingResult =
+  | { status: "applied" }
+  | { status: "failed"; failure: ProtocolFailure };
 
 /** A conversation, or a colleague by id: a send to one with no direct conversation yet creates it. */
 export type ColleagueTarget =
@@ -1707,7 +1740,7 @@ export type ProviderEvent<C extends Channel = Channel> =
   | { type: "calendar-updated"; calendar: ScheduledActivity[] }
   /** Who the agent may message, whole. */
   | { type: "colleagues-updated"; colleagues: UserId[] }
-  /** One conversation, whole: replaces the one of that id, or adds it. `message` is what changed it, where a message did. */
+  /** One conversation, whole: replaces the one of that id, or adds it. `message`, whole, is the message that changed it: it replaces the message of that id, or adds it. */
   | { type: "conversation-updated"; conversation: Conversation; message?: ColleagueMessage }
   | { type: "conversation-removed"; conversationId: ConversationId }
   /** The agent's own day, whole, whenever a total moves: a task ended, a break ended. */
@@ -1807,10 +1840,12 @@ export interface Connection<C extends Channel = Channel> {
   dial?(request: DialRequest): Promise<DialResult>;
   /** Required when the manifest declares `idleCapabilities.callHistory`. */
   getCallHistory?(request: CallHistoryRequest): Promise<CallHistoryResult>;
-  /** The three colleague-chat methods are required together when the manifest declares `idleCapabilities.colleagueChat`. */
+  /** Required together when the manifest declares `idleCapabilities.colleagueChat`; `getColleagueMessages` only with `history`. */
+  findColleagues?(request: ColleagueSearchRequest): Promise<ColleagueSearchResult>;
   sendColleagueMessage?(request: ColleagueSendRequest): Promise<ColleagueSendResult>;
   getColleagueMessages?(request: ColleagueMessagesRequest): Promise<ColleagueMessagesResult>;
   markColleagueRead?(request: ColleagueReadRequest): Promise<ColleagueReadResult>;
+  setColleagueTyping?(request: ColleagueTypingRequest): Promise<ColleagueTypingResult>;
 
   /** The break methods are required together when `capabilities.breaks` is declared. */
   requestBreak?(request: BreakRequest): Promise<BreakRequestResult>;

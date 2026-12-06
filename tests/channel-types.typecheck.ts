@@ -65,7 +65,7 @@ export const chatManifest = {
   authenticationMethods: ["credentials"],
   idleCapabilities: {
     contacts: true,
-    colleagueChat: true,
+    colleagueChat: { history: true },
     // @ts-expect-error Dial is available only to a voice provider.
     dial: { destinations: "any-number" },
   },
