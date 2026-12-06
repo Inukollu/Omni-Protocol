@@ -34,6 +34,10 @@ import {
   validateHostReport,
   validateUserDetails,
   validateCallHistory,
+  validateColleagueMessages,
+  validateColleagueRead,
+  validateColleagueSendResult,
+  validateColleagueTyping,
   observeRules,
   ruleTested,
   validateHostMute,
@@ -98,6 +102,7 @@ const STATE_SUBJECTS = [
   "labels",
   "contacts",
   "calendar",
+  "colleagueChat",
   "team.policies",
 ] as const;
 // A type added to `ProviderEvent` without a row here is a compile error.
@@ -106,7 +111,7 @@ const EVENT_TYPES: Record<ProviderEvent["type"], true> = {
   "task-audio-started": true, "task-audio-ended": true, "task-ended": true, "dial-outcome": true, announcement: true, "queue-summary": true, diagnostic: true,
   "team-updated": true, "team-member-updated": true, "team-member-removed": true, "team-policies-updated": true,
   "contacts-updated": true, "calendar-updated": true, "shift-updated": true, "phone-updated": true, "next-call": true, "lined-up": true,
-   "labels-updated": true,
+   "labels-updated": true, "colleagues-updated": true, "conversation-updated": true, "conversation-removed": true,
 };
 export type ContractSubject = (typeof STATE_SUBJECTS)[number] | `event.${ProviderEvent["type"]}`;
 const CONTRACT_SUBJECTS: readonly ContractSubject[] = [
@@ -182,6 +187,7 @@ function observeSnapshot(value: unknown, seen: Set<ContractSubject>): void {
   observeTeam(value.team, seen);
   if (some(value.contacts)) seen.add("contacts");
   if (some(value.calendar)) seen.add("calendar");
+  if (isRecord(value.colleagueChat) && some(value.colleagueChat.conversations)) seen.add("colleagueChat");
   if (value.shift !== undefined) seen.add("shift");
   if (value.phone !== undefined) seen.add("phone");
   if (value.nextCall !== undefined) seen.add("nextCall");
@@ -208,6 +214,7 @@ function observeEvent(envelope: unknown, seen: Set<ContractSubject>): void {
     case "next-call": if (event.nextCall !== undefined) seen.add("nextCall"); break;
     case "lined-up": if (event.linedUp !== undefined) seen.add("linedUp"); break;
     case "labels-updated": seen.add("labels"); break;
+    case "conversation-updated": seen.add("colleagueChat"); break;
     default: break;
   }
 }
@@ -411,6 +418,13 @@ export async function testAdapter<C extends Channel>(
       // Dial is declared by the capability's presence.
       if (adapter.manifest.idleCapabilities?.dial !== undefined) requireMethod(on, "dial", "the manifest declares dial");
       if (adapter.manifest.idleCapabilities?.callHistory === true) requireMethod(on, "getCallHistory", "the manifest declares callHistory");
+      const colleagueChat = adapter.manifest.idleCapabilities?.colleagueChat;
+      if (colleagueChat !== undefined) {
+        for (const method of ["findColleagues", "sendColleagueMessage", "markColleagueRead", "setColleagueTyping"] as const) {
+          requireMethod(on, method, "the manifest declares colleagueChat");
+        }
+        if (colleagueChat.history === true) requireMethod(on, "getColleagueMessages", "the manifest declares colleagueChat with history");
+      }
       if (softphone) requireMethod(on, "openAudio", "the session is on a softphone");
       if (softphone) requireMethod(on, "recordStep", "the session is on a softphone, whose microphone the host mutes");
     };
@@ -557,6 +571,46 @@ export async function testAdapter<C extends Channel>(
         violations.push(...validateCallHistory(answered, { since, limit: 20 }, declaredLevels(adapter.manifest), `connection.getCallHistory[${page}]`));
         before = isRecord(answered) && typeof answered.next === "string" ? answered.next : undefined;
         if (before === undefined) break;
+      }
+    }
+    // A declared colleague chat is exercised once: a send and a stop-typing where the agent may post, the newest page of a conversation where there is history, and a read.
+    const history = adapter.manifest.idleCapabilities?.colleagueChat?.history === true;
+    if (adapter.manifest.idleCapabilities?.colleagueChat !== undefined && typeof live.sendColleagueMessage === "function"
+      && typeof live.markColleagueRead === "function" && typeof live.setColleagueTyping === "function"
+      && (!history || typeof live.getColleagueMessages === "function")) {
+      const self = current().identity.id;
+      const conversations = isRecord(snapshot?.colleagueChat) && Array.isArray(snapshot.colleagueChat.conversations)
+        ? snapshot.colleagueChat.conversations.filter(isRecord) : [];
+      const rejected = (method: string, error: unknown) =>
+        violations.push({ rule: `connection.${method}.rejected`, path: `connection.${method}`, message: `${method} rejected rather than answered: ${String(error)}` });
+      try {
+        const postable = conversations.find(conversation => conversation.send === true && typeof conversation.id === "string");
+        if (postable !== undefined) {
+          const request = { sendId: `test-send-${Date.now()}`, to: { conversationId: postable.id as string }, text: "Conformance check" };
+          violations.push(...validateColleagueSendResult(await live.sendColleagueMessage(request), request, self, "connection.sendColleagueMessage"));
+          const typing = { conversationId: postable.id as string, typing: false };
+          try {
+            violations.push(...validateColleagueTyping(typing, await live.setColleagueTyping(typing), "connection.setColleagueTyping"));
+          } catch (error) { rejected("setColleagueTyping", error); }
+        }
+      } catch (error) { rejected("sendColleagueMessage", error); }
+      const paged = conversations.find(conversation => typeof conversation.id === "string");
+      if (paged !== undefined) {
+        const conversationId = paged.id as string;
+        let newest: unknown = isRecord(paged.lastMessage) ? paged.lastMessage.id : undefined;
+        if (history && typeof live.getColleagueMessages === "function") {
+          try {
+            const page: unknown = await live.getColleagueMessages({ conversationId, limit: 20 });
+            violations.push(...validateColleagueMessages(page, { limit: 20 }, paged, self, "connection.getColleagueMessages"));
+            newest = isRecord(page) && Array.isArray(page.messages) && isRecord(page.messages[0]) ? page.messages[0].id : undefined;
+          } catch (error) { rejected("getColleagueMessages", error); }
+        }
+        if (typeof newest === "string") {
+          const request = { conversationId, upTo: newest };
+          try {
+            violations.push(...validateColleagueRead(request, await live.markColleagueRead(request), "connection.markColleagueRead"));
+          } catch (error) { rejected("markColleagueRead", error); }
+        }
       }
     }
     stream.seed(snapshot);
@@ -769,6 +823,7 @@ function publishesUserIds(snapshot: Snapshot | undefined): boolean {
   if (snapshot?.break?.pendingPrompt?.by !== undefined) return true;
   if (snapshot?.break?.ban?.by !== undefined && snapshot.break.ban.by !== "provider") return true;
   if (teamNamesUsers(snapshot?.team)) return true;
+  if (chatNamesUsers(snapshot?.colleagueChat)) return true;
   if (!Array.isArray(snapshot?.tasks)) return false;
   return snapshot.tasks.some(taskNamesUsers);
 }
@@ -787,6 +842,15 @@ function userIdsIn(snapshot: Snapshot | undefined): string[] {
       if (isRecord(member.pendingPrompt)) add(member.pendingPrompt.by);
       if (isRecord(member.ban) && member.ban.by !== "provider") add(member.ban.by);
       for (const entry of Array.isArray(member.listening) ? member.listening : []) if (isRecord(entry)) add(entry.leadId);
+    }
+  }
+  const chat = snapshot?.colleagueChat as unknown;
+  if (isRecord(chat)) {
+    for (const id of Array.isArray(chat.colleagues) ? chat.colleagues : []) add(id);
+    for (const conversation of Array.isArray(chat.conversations) ? chat.conversations : []) {
+      if (!isRecord(conversation)) continue;
+      for (const id of Array.isArray(conversation.members) ? conversation.members : []) add(id);
+      if (isRecord(conversation.lastMessage)) add(conversation.lastMessage.from);
     }
   }
   for (const task of Array.isArray(snapshot?.tasks) ? snapshot.tasks : []) {
@@ -814,6 +878,9 @@ function userIdsIn(snapshot: Snapshot | undefined): string[] {
 const teamNamesUsers = (team: unknown): boolean =>
   isRecord(team) && some(team.members);
 
+const chatNamesUsers = (chat: unknown): boolean =>
+  isRecord(chat) && (some(chat.colleagues) || some(chat.conversations));
+
 const taskNamesUsers = (task: unknown): boolean =>
   isRecord(task) && (
     (isRecord(task.history) && Array.isArray(task.history.steps) && task.history.steps.some(step => isRecord(step) && step.by !== undefined)) ||
@@ -834,6 +901,8 @@ function eventNamesUsers(envelope: unknown): boolean {
     case "team-updated": return teamNamesUsers(event.team);
     case "team-member-updated": return isRecord(event.member) && event.member.id !== undefined;
     case "team-member-removed": return true;
+    case "colleagues-updated": return some(event.colleagues);
+    case "conversation-updated": return true;
     default: return false;
   }
 }
@@ -1164,6 +1233,7 @@ export const SUPERSEDED_BY_A_SNAPSHOT: ReadonlySet<string> = new Set([
   "snapshot", "transport-status", "break-state", "task-offered", "task-updated", "task-ended",
   "task-audio-started", "task-audio-ended", "team-updated", "team-member-updated", "team-member-removed", "team-policies-updated",
   "contacts-updated", "calendar-updated", "shift-updated", "phone-updated", "next-call", "lined-up", "labels-updated",
+  "colleagues-updated", "conversation-updated", "conversation-removed",
 ]);
 
 /** What a stream has said about its tasks, and the rules across events. */

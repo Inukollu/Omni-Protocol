@@ -1136,17 +1136,17 @@ describe("testAdapter", () => {
       "event.task-audio-started", "event.task-audio-ended", "event.task-ended", "event.dial-outcome", "event.announcement", "event.queue-summary",
       "event.diagnostic", "event.team-updated", "event.team-member-updated", "event.team-member-removed", "event.team-policies-updated",
       "event.contacts-updated", "event.calendar-updated", "event.shift-updated", "event.phone-updated", "event.next-call", "event.lined-up",
-      "event.labels-updated",
+      "event.labels-updated", "event.colleagues-updated", "event.conversation-updated", "event.conversation-removed",
     ];
     // The rich task lacks attributes, people on the call, a lead request and assistance.
     const rich = await run({});
-    expect(state(rich)).toEqual(["task.attributes", "task.onCall", "task.leadAssist", "task.takenOver", "task.externalClosure", "task.acceptance", "task.locked", "break.reasons", "break.pendingPrompt", "ban", "ban.signIn", "toolsNotReady", "team.members", "team.request", "team.tasks", "team.listening", "team.shift", "team.phone", "team.nextCall", "team.linedUp", "team.pendingPrompt", "team.ban", "team.toolsNotReady", "phone", "nextCall", "linedUp", "labels", "team.policies"]);
+    expect(state(rich)).toEqual(["task.attributes", "task.onCall", "task.leadAssist", "task.takenOver", "task.externalClosure", "task.acceptance", "task.locked", "break.reasons", "break.pendingPrompt", "ban", "ban.signIn", "toolsNotReady", "team.members", "team.request", "team.tasks", "team.listening", "team.shift", "team.phone", "team.nextCall", "team.linedUp", "team.pendingPrompt", "team.ban", "team.toolsNotReady", "phone", "nextCall", "linedUp", "labels", "colleagueChat", "team.policies"]);
     expect(events(rich)).toEqual(everyEvent);
     const bare = await run({ manifest: plainManifest, snapshot: minimalSnapshot });
     expect(state(bare)).toEqual([
       "tasks", "task.browsers", "task.attributes", "task.history", "task.onCall", "task.leadAssist", "task.takenOver", "task.externalClosure",
       "task.audio", "task.acceptance", "task.outcomes", "task.destinations", "task.custom", "task.locked", "break.reasons", "break.pendingPrompt", "ban", "ban.signIn", "toolsNotReady", "team.members", "team.request", "team.tasks", "team.listening", "team.shift", "team.phone", "team.nextCall", "team.linedUp", "team.pendingPrompt", "team.ban", "team.toolsNotReady",
-      "shift", "phone", "nextCall", "linedUp", "labels", "contacts", "calendar", "team.policies",
+      "shift", "phone", "nextCall", "linedUp", "labels", "contacts", "calendar", "colleagueChat", "team.policies",
     ]);
     // Each subject drops out when the run meets it.
     const reached = {
@@ -1155,9 +1155,9 @@ describe("testAdapter", () => {
     } satisfies Snapshot<"voice">;
     const asking = teamEvent("evt-team", { type: "team-updated", team: { members: [{ id: "A-2", availability: "on-task", request: { assignmentId: "alloc-42", since: "2026-08-21T09:04:00Z" } }] } });
     expect(state(await run({ capabilities: { lead: EVERY_LEAD_CAPABILITY }, snapshot: reached, emitOnLeadFeatures: listener => listener(asking) })))
-      .toEqual(["task.attributes", "task.onCall", "task.leadAssist", "task.takenOver", "task.externalClosure", "task.acceptance", "task.locked", "ban", "ban.signIn", "toolsNotReady", "team.tasks", "team.listening", "team.shift", "team.phone", "team.nextCall", "team.linedUp", "team.pendingPrompt", "team.ban", "team.toolsNotReady", "phone", "nextCall", "linedUp", "labels", "team.policies"]);
+      .toEqual(["task.attributes", "task.onCall", "task.leadAssist", "task.takenOver", "task.externalClosure", "task.acceptance", "task.locked", "ban", "ban.signIn", "toolsNotReady", "team.tasks", "team.listening", "team.shift", "team.phone", "team.nextCall", "team.linedUp", "team.pendingPrompt", "team.ban", "team.toolsNotReady", "phone", "nextCall", "linedUp", "labels", "colleagueChat", "team.policies"]);
     const withTeam = await run({ capabilities: { lead: EVERY_LEAD_CAPABILITY } });
-    expect(state(withTeam)).toEqual(["task.attributes", "task.onCall", "task.leadAssist", "task.takenOver", "task.externalClosure", "task.acceptance", "task.locked", "break.reasons", "break.pendingPrompt", "ban", "ban.signIn", "toolsNotReady", "team.members", "team.request", "team.tasks", "team.listening", "team.shift", "team.phone", "team.nextCall", "team.linedUp", "team.pendingPrompt", "team.ban", "team.toolsNotReady", "phone", "nextCall", "linedUp", "labels", "team.policies"]);
+    expect(state(withTeam)).toEqual(["task.attributes", "task.onCall", "task.leadAssist", "task.takenOver", "task.externalClosure", "task.acceptance", "task.locked", "break.reasons", "break.pendingPrompt", "ban", "ban.signIn", "toolsNotReady", "team.members", "team.request", "team.tasks", "team.listening", "team.shift", "team.phone", "team.nextCall", "team.linedUp", "team.pendingPrompt", "team.ban", "team.toolsNotReady", "phone", "nextCall", "linedUp", "labels", "colleagueChat", "team.policies"]);
     expect(events(withTeam)).toEqual(everyEvent.filter(subject => subject !== "event.team-updated"));
     const oneByOne = await run({ capabilities: { lead: EVERY_LEAD_CAPABILITY }, emitOnLeadFeatures: listener => {
       listener(teamEvent("evt-team", { type: "team-updated", team: { members: [{ id: "A-2", availability: "ready" }] } }));
@@ -1165,7 +1165,7 @@ describe("testAdapter", () => {
       listener(teamEvent("evt-gone", { type: "team-member-removed", memberId: "A-2" }));
       listener(teamEvent("evt-policies", { type: "team-policies-updated", policies: { hold: { setting: "off", setBy: "team" } } }));
     } });
-    expect(state(oneByOne)).toEqual(["task.attributes", "task.onCall", "task.leadAssist", "task.takenOver", "task.externalClosure", "task.acceptance", "task.locked", "break.reasons", "break.pendingPrompt", "ban", "ban.signIn", "toolsNotReady", "team.request", "team.tasks", "team.listening", "team.shift", "team.phone", "team.nextCall", "team.linedUp", "team.pendingPrompt", "team.ban", "team.toolsNotReady", "phone", "nextCall", "linedUp", "labels"]);
+    expect(state(oneByOne)).toEqual(["task.attributes", "task.onCall", "task.leadAssist", "task.takenOver", "task.externalClosure", "task.acceptance", "task.locked", "break.reasons", "break.pendingPrompt", "ban", "ban.signIn", "toolsNotReady", "team.request", "team.tasks", "team.listening", "team.shift", "team.phone", "team.nextCall", "team.linedUp", "team.pendingPrompt", "team.ban", "team.toolsNotReady", "phone", "nextCall", "linedUp", "labels", "colleagueChat"]);
     expect(events(oneByOne)).toEqual(everyEvent.filter(subject => !subject.startsWith("event.team-")));
   });
 
@@ -2023,6 +2023,40 @@ describe("testAdapter requires each method the declarations call for", () => {
       .toEqual(["callHistory.call.answered"]);
     expect(await rules({ manifest: declaring, connection: { getCallHistory: async () => { throw new Error("history down"); } } }))
       .toEqual(["connection.getCallHistory.rejected"]);
+  });
+
+  it("the colleague-chat methods, when the manifest declares colleagueChat, and sends, pages and reads once", async () => {
+    const declaring = { ...conformingManifest, idleCapabilities: { ...conformingManifest.idleCapabilities, colleagueChat: { history: true } } } satisfies Manifest<"voice">;
+    const message = { id: "m-1", from: "A-2", sentAt: "2026-12-03T10:00:00Z", text: "Free for the Lee callback?" };
+    const colleagueChat = { colleagues: ["A-2"], conversations: [{ id: "dm-1", kind: "direct" as const, members: ["A-2"], unread: 1, lastMessage: message, send: true as const }] };
+    const snapshot = { ...conformingSnapshot, colleagueChat } satisfies Snapshot<"voice">;
+    expect(await rules({ manifest: declaring, snapshot })).toEqual(["connection.findColleagues.required", "connection.sendColleagueMessage.required", "connection.markColleagueRead.required", "connection.setColleagueTyping.required", "connection.getColleagueMessages.required"]);
+    expect(await rules({ snapshot: { ...conformingSnapshot } })).not.toContain("connection.sendColleagueMessage.required");
+    const calls: string[] = [];
+    const methods = {
+      sendColleagueMessage: async (request: { sendId: string; text: string }) => {
+        calls.push("send");
+        return { status: "sent" as const, conversationId: "dm-1", message: { id: "m-2", from: "1042", sentAt: "2026-12-03T10:01:00Z", text: request.text, sendId: request.sendId } };
+      },
+      getColleagueMessages: async () => { calls.push("page"); return { status: "page" as const, messages: [message] }; },
+      markColleagueRead: async (request: { upTo: string }) => { calls.push(`read ${request.upTo}`); return { status: "marked" as const }; },
+      setColleagueTyping: async (request: { typing: boolean }) => { calls.push(`typing ${request.typing}`); return { status: "applied" as const }; },
+      findColleagues: async () => ({ status: "found" as const, colleagues: [] }),
+      getUserDetails: async (ids: string[]) => ids.map(id => ({ id, displayName: id })),
+    };
+    expect(await rules({ manifest: declaring, snapshot, connection: methods })).toEqual([]);
+    expect(calls).toEqual(["send", "typing false", "page", "read m-1"]);
+    // Without history nothing is paged: the read goes up to the last message the snapshot carried.
+    const withoutHistory = { ...declaring, idleCapabilities: { ...declaring.idleCapabilities, colleagueChat: {} } } satisfies Manifest<"voice">;
+    calls.length = 0;
+    expect(await rules({ manifest: withoutHistory, snapshot, connection: methods })).toEqual([]);
+    expect(calls).toEqual(["send", "typing false", "read m-1"]);
+    const unechoed = { ...methods, sendColleagueMessage: async () => ({ status: "sent" as const, conversationId: "dm-1", message: { id: "m-2", from: "1042", sentAt: "2026-12-03T10:01:00Z", text: "x" } }) };
+    expect(await rules({ manifest: declaring, snapshot, connection: unechoed })).toEqual(["colleagueChat.send.sendId"]);
+    const misread = { ...methods, markColleagueRead: async () => ({ status: "read" }) } as unknown as typeof methods;
+    expect(await rules({ manifest: declaring, snapshot, connection: misread })).toEqual(["colleagueChat.read.result"]);
+    const failing = { ...methods, getColleagueMessages: async () => { throw new Error("chat down"); } };
+    expect(await rules({ manifest: declaring, snapshot, connection: failing })).toEqual(["connection.getColleagueMessages.rejected"]);
   });
 
   it("openAudio(), of every voice adapter", async () => {
