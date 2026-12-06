@@ -153,6 +153,19 @@ export const chatConnectBackCapability: Task<"chat">["capabilities"] = { connect
 // @ts-expect-error Email has nobody to connect back to.
 export const emailConnectBack: TaskCommand<"email"> = { type: "connect-back", dialId: "dial-1" };
 
+// A chat carries its conversation, and its own commands; no other channel does.
+export const chatReply: TaskCommand<"chat"> = { type: "send", sendId: "s-1", text: "Hello", savedReplyId: "hi" };
+export const chatControls: Task<"chat">["capabilities"] = { endChat: true, typing: true, internalNotes: true, attachments: { send: true }, transfer: { contactIds: ["billing"] }, savedReplies: [] };
+// @ts-expect-error Every send carries the agent application's sendId.
+export const unnamedReply: TaskCommand<"chat"> = { type: "send", text: "Hello" };
+// @ts-expect-error Email has no conversation to reply into.
+export const emailReply: TaskCommand<"email"> = { type: "send", sendId: "s-1", text: "Hello" };
+// @ts-expect-error A voice task has no conversation.
+export const voiceConversation: Task<"voice">["conversation"] = { presence: { state: "present", since: "2026-08-21T09:00:00Z" }, unread: 0 };
+// @ts-expect-error Saved replies are the queue's content: nobody locks them.
+export const lockedReplies: Task<"chat">["capabilities"] = { savedReplies: { lockedBy: "team" } };
+export const handedOn: TaskOutcome = { type: "transferred", contactId: "billing" };
+
 export const scheduleFollowUp: TaskCommand<"voice"> = { type: "schedule", at: "2026-08-22T10:00:00Z", note: "Call back about the refund" };
 export const scheduleCapability: Task<"voice">["capabilities"] = { schedule: true };
 // @ts-expect-error A schedule names the time.

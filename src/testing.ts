@@ -35,6 +35,8 @@ import {
   validateUserDetails,
   validateCallHistory,
   validateColleagueMessages,
+  validateChatMessages,
+  validateChatSendResult,
   validateColleagueRead,
   validateColleagueSendResult,
   validateColleagueTyping,
@@ -111,7 +113,7 @@ const EVENT_TYPES: Record<ProviderEvent["type"], true> = {
   "task-audio-started": true, "task-audio-ended": true, "task-ended": true, "dial-outcome": true, announcement: true, "queue-summary": true, diagnostic: true,
   "team-updated": true, "team-member-updated": true, "team-member-removed": true, "team-policies-updated": true,
   "contacts-updated": true, "calendar-updated": true, "shift-updated": true, "phone-updated": true, "next-call": true, "lined-up": true,
-   "labels-updated": true, "colleagues-updated": true, "conversation-updated": true, "conversation-removed": true,
+   "labels-updated": true, "chat-message": true, "colleagues-updated": true, "conversation-updated": true, "conversation-removed": true,
 };
 export type ContractSubject = (typeof STATE_SUBJECTS)[number] | `event.${ProviderEvent["type"]}`;
 const CONTRACT_SUBJECTS: readonly ContractSubject[] = [
@@ -418,6 +420,7 @@ export async function testAdapter<C extends Channel>(
       // Dial is declared by the capability's presence.
       if (adapter.manifest.idleCapabilities?.dial !== undefined) requireMethod(on, "dial", "the manifest declares dial");
       if (adapter.manifest.idleCapabilities?.callHistory === true) requireMethod(on, "getCallHistory", "the manifest declares callHistory");
+      if (adapter.manifest.channel === "chat") requireMethod(on, "getChatMessages", "a chat provider pages back through each conversation");
       const colleagueChat = adapter.manifest.idleCapabilities?.colleagueChat;
       if (colleagueChat !== undefined) {
         for (const method of ["findColleagues", "sendColleagueMessage", "markColleagueRead", "setColleagueTyping"] as const) {
@@ -859,6 +862,7 @@ function userIdsIn(snapshot: Snapshot | undefined): string[] {
     if (Array.isArray(t.onCall)) for (const entry of t.onCall) if (isRecord(entry)) add(entry.userId);
     if (isRecord(t.leadAssist)) add(t.leadAssist.leadId);
     if (isRecord(t.takenOver)) add(t.takenOver.memberId);
+    add(chatAuthor(isRecord(t.conversation) ? t.conversation.lastMessage : undefined));
   }
   if (isRecord(team)) {
     for (const member of Array.isArray(team.members) ? team.members : []) {
@@ -881,8 +885,13 @@ const teamNamesUsers = (team: unknown): boolean =>
 const chatNamesUsers = (chat: unknown): boolean =>
   isRecord(chat) && (some(chat.colleagues) || some(chat.conversations));
 
+/** The user id of the agent who wrote a chat message, where an agent did. */
+const chatAuthor = (message: unknown): unknown =>
+  isRecord(message) && isRecord(message.from) && message.from.role === "agent" ? message.from.userId : undefined;
+
 const taskNamesUsers = (task: unknown): boolean =>
   isRecord(task) && (
+    chatAuthor(isRecord(task.conversation) ? task.conversation.lastMessage : undefined) !== undefined ||
     (isRecord(task.history) && Array.isArray(task.history.steps) && task.history.steps.some(step => isRecord(step) && step.by !== undefined)) ||
     (isRecord(task.leadAssist) && task.leadAssist.leadId !== undefined) ||
     isRecord(task.takenOver));
@@ -903,6 +912,7 @@ function eventNamesUsers(envelope: unknown): boolean {
     case "team-member-removed": return true;
     case "colleagues-updated": return some(event.colleagues);
     case "conversation-updated": return true;
+    case "chat-message": return isRecord(event.message) && chatAuthor(event.message) !== undefined;
     default: return false;
   }
 }
@@ -1590,6 +1600,11 @@ export class TaskStream {
         this.endedAssignments.add(id);
         this.tasks.delete(id);
         break;
+      case "chat-message":
+        // A message lands on the chat it names, and on no other.
+        ruleTested("stream.assignment.ended", "stream.assignment.unknown");
+        if (id !== undefined && known === undefined) this.notOpen(event, id, at, refuse);
+        break;
       case "dial-outcome": {
         // A dial can outlive its call, so its outcome may name an ended task.
         ruleTested("stream.assignment.unknown");
@@ -1847,7 +1862,9 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
       return undefined;
     }
     ruleTested("test.command.failed");
-    found.push(...validateResult(result, "execute", `test.command.${String(command.type)}.result`, dialId));
+    found.push(...(command.type === "send"
+      ? validateChatSendResult(result, command as { sendId: string; internal?: true }, call.reader().self, `test.command.send.result`)
+      : validateResult(result, "execute", `test.command.${String(command.type)}.result`, dialId)));
     if (isRecord(result) && result.status === "failed") {
       refuse("test.command.failed", `test.command.${String(command.type)}`,
         `the provider refused ${String(command.type)} on a task that offered it: ${String(isRecord(result.failure) ? result.failure.code : result.failure)}`);
@@ -2077,6 +2094,28 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
     }
   }
   // 4a. Schedule a follow-up a day after the offer, by the provider's clock, and expect it on the calendar.
+  // 4b. A chat: one reply, one page back, and a read up to the newest message.
+  if (call.channel === "chat" && latestTask().phase === "in-progress") {
+    const files = isRecord(latestTask().capabilities) ? (latestTask().capabilities as Record<string, unknown>).attachments : undefined;
+    const owed = (name: "getChatAttachment" | "uploadChatAttachment", because: string) => {
+      if (typeof call.connection[name] !== "function") refuse(`connection.${name}.required`, `connection.${name}`, `${because}, but the connection does not implement ${name}()`);
+    };
+    if (files !== undefined) owed("getChatAttachment", "the chat task declares attachments");
+    if (isRecord(files) && files.send === true) owed("uploadChatAttachment", "the chat task lets the agent send files");
+    let newest: unknown;
+    const sent = await send({ type: "send", sendId: `test-send-${assignment}`, text: "Conformance check" });
+    if (isRecord(sent) && isRecord(sent.message)) newest = sent.message.id;
+    if (typeof call.connection.getChatMessages === "function") {
+      try {
+        const page: unknown = await call.connection.getChatMessages({ assignmentId: assignment, limit: 20 });
+        found.push(...validateChatMessages(page, { limit: 20 }, "connection.getChatMessages"));
+        if (isRecord(page) && Array.isArray(page.messages) && isRecord(page.messages[0])) newest = page.messages[0].id;
+      } catch (error) {
+        refuse("connection.getChatMessages.rejected", "connection.getChatMessages", `getChatMessages rejected rather than answered: ${String(error)}`);
+      }
+    }
+    if (typeof newest === "string") await send({ type: "mark-read", upTo: newest });
+  }
   if (latestTask().phase === "in-progress" && offers("schedule")) {
     const publishedAt = call.events.slice(0, cursor).reverse().find(envelope => {
       const event = envelope.event as Record<string, unknown>;

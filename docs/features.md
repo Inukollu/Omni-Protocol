@@ -82,6 +82,11 @@ The unit of work on every channel: one assignment, from offer through wrap.
 | What the agent may do on this work, and who allowed it | `TaskCapabilities`, `capabilitySource`, `Lockable`, `Locked` (src/index.ts; guide/agent.md **Task capabilities**) | permissions per interaction, queue settings, locked setting |
 | Send a command on the work | `execute`, `TaskCommandRequest`, `TaskCommandResult` (src/index.ts; guide/agent.md **Task commands**) | CTI command, call control, agent action |
 | Hold and resume a chat | `hold`, `resume` chat commands (src/index.ts; guide/chat.md) | pause chat, park conversation |
+| A chat's conversation with the customer | `Task.conversation`, `ChatConversation`, `ChatMessage`, `ChatSender`, `chat-message`, `getChatMessages()` (src/index.ts; guide/chat.md **The conversation**, **Messages**) | chat transcript, message history, customer waiting time, unread count |
+| Reply, internal note, saved reply | `send` chat command, `ChatSendCommand`, `internalNotes`, `savedReplies`, `SavedReply` (src/index.ts; guide/chat.md **Sending**, **Saved replies**) | send message, whisper, private note, canned response, quick reply, templates |
+| Files in a chat | `attachments`, `ChatAttachment`, `getChatAttachment()`, `uploadChatAttachment()` (src/index.ts; guide/chat.md **Files**) | attachments, file transfer, image upload |
+| Typing and read receipts in a chat | `typing` chat command, `ChatConversation.partyTyping`, `deliveredUpTo`, `readUpTo` (src/index.ts; guide/chat.md **Typing and receipts**) | typing indicator, seen, delivered |
+| End, transfer or invite on a chat | `end-chat`, `transfer`, `invite` chat commands, `ChatContactsCapability`, `transferred` outcome (src/index.ts; guide/chat.md **Ending a chat**, **Transfer and invite**) | close chat, end conversation, chat transfer, conference, consult |
 | Email work | `EmailTaskCommand` (src/index.ts; guide/email.md) | email routing, mailbox queue |
 | Kind of work and its label | `Task.taskType`, `Labels.taskTypes` (src/index.ts) | queue, skill, mailbox folder, chat source, line of business |
 

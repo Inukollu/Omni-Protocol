@@ -23,7 +23,7 @@ every cross-reference names the file it points into.
 | `guide/agent.md` | **The agent's work.** What an agent does on any channel: the assignment from offer to wrap, the task and its record, the controls a task offers, the commands the agent computer sends. |
 | `guide/voice.md` | **Voice.** What is true of a call and of nothing else: preview, connecting back, ending a call, adding to a call, every dial and its outcome, recording. |
 | `guide/phone.md` | **The phone.** How the agent hears the call: softphone and hardphone, the station and its headset, opening the audio, the microphone and the record. |
-| `guide/chat.md` | **Chat.** What is true of a chat and of nothing else. |
+| `guide/chat.md` | **Chat.** What is true of a chat and of nothing else: the controls, and the conversation with the party -- its messages, replies, notes, files, typing, receipts, and handing it on. |
 | `guide/email.md` | **Email.** What is true of an email and of nothing else. |
 | `guide/queue.md` | **The agent's own queue.** The next call, lined up for this agent while they finish the one they are on: the ask, the lined-up call, and the release. |
 | `guide/breaks.md` | **Breaks.** The three kinds of time away -- a break, a ban, tools not ready -- a lead prompting the agent to take a break, capacity, and one break across several providers. |
@@ -62,7 +62,8 @@ are used precisely throughout and mean nothing looser here.
 | **Dial** | One outbound call the agent application asks a provider to place — from the idle dialpad, a preview's Call, an add to the call, or a connect-back. Identified by the agent application's `dialId`, accepted as `dialling`, and ended by exactly one `dial-outcome`. See **Every dial has an outcome** in `guide/voice.md`. |
 | **Listen** | A lead's channel in a member's call, unasked, from the team member list: `listen` in silence, `coach` heard by the agent alone, `join-call` heard by everyone. It is a team act naming the member, never a task on the lead's computer; `listen` and `coach` leave no trace on the member's task, while a lead heard by everyone is on its `onCall` as an `agent`. Every lead sees every lead on the call. A lead who wants the call takes it over. See **Listening to a call** in `guide/lead.md`. |
 | **Colleague chat** | Agents and leads messaging each other inside the desk, from a provider that declares `colleagueChat`. It is not a task and not the `chat` channel: nothing in it is assigned, offered or wrapped. See `guide/colleague-chat.md`. |
-| **Conversation** | One thread of colleague chat: `direct` with one colleague, a `group`, or a `team`: a lead's team, with its members. |
+| **Conversation** | One thread of messages. In colleague chat, `direct` with one colleague, a `group`, or a `team`: a lead's team, with its members. On a chat task, the task's `conversation` with the party. |
+| **Message** | One entry in a conversation, from someone, at a time, with text: `MessageBase`, which colleague chat and a chat task share. A message the agent application sent carries its `sendId`. |
 | **On the call** | Who a voice task's audio joins, or is bringing in, as the provider states it on the task's `onCall`: the party, the agents, and anyone added from the moment their dial is placed. |
 
 These fields describe state within their containing objects. Both authentication and break
@@ -381,7 +382,7 @@ interface HostRecording {
   storageIds: string[];
   execute(request: HostRecordingRequest): Promise<RecordingCommandResult>;
 }
-type RecordingCommandResult = Exclude<TaskCommandResult, { status: "dialling" }>;
+type RecordingCommandResult = Exclude<TaskCommandResult, { status: "dialling" } | { status: "sent" }>;
 interface HostRecordingRequest {
   assignmentId: AssignmentId;
   command: RecordingCommand & { source: "host" };
@@ -650,7 +651,18 @@ type TaskCapabilities<C extends Channel = Channel> =
         recording?: Lockable<TaskRecordingPolicy>;
       }
     : C extends "chat"
-      ? SharedTaskCapabilities & { decline?: Lockable<true>; hold?: Lockable<true>; schedule?: Lockable<true> }
+      ? SharedTaskCapabilities & {
+          decline?: Lockable<true>;
+          hold?: Lockable<true>;
+          schedule?: Lockable<true>;
+          endChat?: Lockable<true>;
+          typing?: Lockable<true>;
+          internalNotes?: Lockable<true>;
+          attachments?: Lockable<ChatAttachmentsCapability>;
+          transfer?: Lockable<ChatContactsCapability>;
+          invite?: Lockable<ChatContactsCapability>;
+          savedReplies?: SavedReply[];
+        }
       : SharedTaskCapabilities & { decline?: Lockable<true>; schedule?: Lockable<true> };
 ```
 
@@ -834,8 +846,10 @@ type Task<C extends Channel = Channel> = {
   history?: TaskHistory;
 } & TaskCompletion & (
   C extends "voice"
-    ? { recordings?: Recording[]; onCall?: OnCall[]; leadAssist?: TaskLeadAssist; takenOver?: TaskTakenOver; audio?: TaskAudioState }
-    : { recordings?: never; onCall?: never; leadAssist?: never; takenOver?: never; audio?: never }
+    ? { recordings?: Recording[]; onCall?: OnCall[]; leadAssist?: TaskLeadAssist; takenOver?: TaskTakenOver; audio?: TaskAudioState; conversation?: never }
+    : C extends "chat"
+      ? { recordings?: never; onCall?: never; leadAssist?: never; takenOver?: never; audio?: never; conversation: ChatConversation }
+      : { recordings?: never; onCall?: never; leadAssist?: never; takenOver?: never; audio?: never; conversation?: never }
 );
 
 type PreviewDeadline = "provider-dials" | "host-dials" | "waits";
@@ -851,6 +865,7 @@ type TaskOutcome =
   | { type: "taken-over"; leadId: UserId }
   | { type: "cancelled"; by: "agent" | "provider" | "party"; reason?: string }
   | { type: "expired"; phase: "pending" | "confirmed" }
+  | { type: "transferred"; contactId?: string }
   | { type: "failed"; failure: ProtocolFailure };
 ```
 
@@ -874,7 +889,7 @@ const TASK_COMMAND_NAMES = {
     "schedule",
     "complete",
   ],
-  chat: ["accept", "decline", "hold", "resume", "schedule", "complete"],
+  chat: ["accept", "decline", "hold", "resume", "schedule", "send", "typing", "mark-read", "end-chat", "transfer", "invite", "complete"],
   email: ["accept", "decline", "schedule", "complete"],
 } as const;
 
@@ -910,7 +925,22 @@ type ChatTaskCommand =
   | { type: "hold" }
   | { type: "resume" }
   | ScheduleCommand
+  | ChatSendCommand
+  | { type: "typing"; typing: boolean }
+  | { type: "mark-read"; upTo: string }
+  | { type: "end-chat" }
+  | { type: "transfer"; contactId: string; note?: string }
+  | { type: "invite"; contactId: string }
   | ({ type: "complete" } & OutcomePayload);
+
+type ChatSendCommand = {
+  type: "send";
+  sendId: SendId;
+  text: string;
+  internal?: true;
+  attachmentIds?: string[];
+  savedReplyId?: string;
+};
 
 type EmailTaskCommand =
   | { type: "accept" }
@@ -932,8 +962,13 @@ type TaskCommandRequest<C extends Channel = Channel> = {
 type TaskCommandResult =
   | { status: "applied" }
   | { status: "dialling"; dialId: DialId }
+  | { status: "sent"; message: ChatMessage }
   | { status: "failed"; failure: ProtocolFailure };
 ```
+
+A chat `send` is the one command answered `sent`, with the message as stored; see **Sending** in
+`guide/chat.md`. Its answer is held with `validateChatSendResult`, every other command's with
+`validateResult`.
 
 ### Who decides what an agent may do
 
@@ -1224,7 +1259,7 @@ type TeamMembers = {
 
 type PolicyKey =
   | Exclude<keyof TaskCapabilities<"voice">, keyof SharedTaskCapabilities>
-  | Exclude<keyof TaskCapabilities<"chat">, keyof SharedTaskCapabilities>
+  | Exclude<keyof TaskCapabilities<"chat">, keyof SharedTaskCapabilities | "savedReplies">
   | Exclude<keyof TaskCapabilities<"email">, keyof SharedTaskCapabilities>
   | "dial"
   | `skill:${string}`;
@@ -1288,6 +1323,37 @@ type OpenAudioRequest = {
 };
 ```
 
+### Messages
+
+Colleague chat and a chat task carry messages the same way: one message shape, one send
+identity, one way back through the past.
+
+```ts
+type SendId = string;
+
+type MessageBase = {
+  id: string;
+  sentAt: IsoTimestamp;
+  text: string;
+  sendId?: SendId;
+};
+
+type MessagesPageRequest = {
+  before?: string;
+  limit: number;
+};
+
+type MessagesPage<M> =
+  | { status: "page"; messages: M[]; next?: string }
+  | { status: "failed"; failure: ProtocolFailure };
+```
+
+A page is newest first. `limit` is the most messages to return, 1 or more. `before` is the
+previous page's `next`, passed back untouched, and the newest page has none. `next` is absent on
+the last page. Every send carries a fresh `sendId`, and the message as stored carries it back, so
+the agent application matches its own message wherever it arrives. A send whose result is unknown
+is not retried; see **An unsettled result is unknown, and unknown is not retried**.
+
 ### Events
 
 ```ts
@@ -1326,6 +1392,7 @@ type ProviderEvent<C extends Channel = Channel> =
   | { type: "team-policies-updated"; policies: TeamPolicies }
   | { type: "contacts-updated"; contacts: ContactEntry[] }
   | { type: "calendar-updated"; calendar: ScheduledActivity[] }
+  | { type: "chat-message"; assignmentId: AssignmentId; message: ChatMessage }
   | { type: "colleagues-updated"; colleagues: UserId[] }
   | { type: "conversation-updated"; conversation: Conversation; message?: ColleagueMessage }
   | { type: "conversation-removed"; conversationId: ConversationId }
@@ -1378,9 +1445,12 @@ type Connection<C extends Channel = Channel> = {
   getUserDetails?(ids: UserId[]): Promise<User[]>;
   dial?(request: DialRequest): Promise<DialResult>;
   getCallHistory?(request: CallHistoryRequest): Promise<CallHistoryResult>;
+  getChatMessages?(request: ChatMessagesRequest): Promise<MessagesPage<ChatMessage>>;
+  getChatAttachment?(request: ChatAttachmentRequest): Promise<ChatAttachmentResult>;
+  uploadChatAttachment?(request: ChatUploadRequest): Promise<ChatUploadResult>;
   findColleagues?(request: ColleagueSearchRequest): Promise<ColleagueSearchResult>;
   sendColleagueMessage?(request: ColleagueSendRequest): Promise<ColleagueSendResult>;
-  getColleagueMessages?(request: ColleagueMessagesRequest): Promise<ColleagueMessagesResult>;
+  getColleagueMessages?(request: ColleagueMessagesRequest): Promise<MessagesPage<ColleagueMessage>>;
   markColleagueRead?(request: ColleagueReadRequest): Promise<ColleagueReadResult>;
   setColleagueTyping?(request: ColleagueTypingRequest): Promise<ColleagueTypingResult>;
 
@@ -2461,11 +2531,14 @@ surface in one place, and what obliges an adapter to implement each one.
 | `refused(report)` | Always. The agent application tells the adapter what it would not take -- a snapshot it did not replace its state with, an event it dropped -- with every rule broken, so a refusal is visible on both sides. See **What the agent application does with what it refuses**. |
 | `setCapacity(capacity)` | Always. Nothing may be assigned until a capacity is stated, so there is no connection that does not receive it. |
 | `execute(request)` | Always. Every channel has commands no capability gates — see **Which commands need a capability** in `guide/agent.md`. |
-| `getUserDetails(ids)` | The adapter publishes any `UserId`: on a lead's `PendingPrompt.by`, on `Ban.by` where a person placed it, a team member list, `history[].by`, or colleague chat. A `User` carries `timeZone` where the provider knows where that person last signed in from, and omits it where it does not. |
+| `getUserDetails(ids)` | The adapter publishes any `UserId`: on a lead's `PendingPrompt.by`, on `Ban.by` where a person placed it, a team member list, `history[].by`, colleague chat, or an agent who wrote a chat message. A `User` carries `timeZone` where the provider knows where that person last signed in from, and omits it where it does not. |
 | `dial(request)` | The manifest declares `idleCapabilities.dial`, and with it `dialOutcomes`. |
 | `getCallHistory(request)` | The manifest declares `idleCapabilities.callHistory`. See **The agent's call history** in `guide/voice.md`. |
 | `findColleagues(request)`, `sendColleagueMessage(request)`, `markColleagueRead(request)`, `setColleagueTyping(request)` | The manifest declares `idleCapabilities.colleagueChat`. The four stand together. |
 | `getColleagueMessages(request)` | The manifest declares `idleCapabilities.colleagueChat` with `history`. See `guide/colleague-chat.md`. |
+| `getChatMessages(request)` | The manifest's `channel` is `chat`. See `guide/chat.md`. |
+| `getChatAttachment(request)` | A chat task declares `attachments`. |
+| `uploadChatAttachment(request)` | A chat task declares `attachments` with `send`. |
 | `requestBreak(request)` | The user's capabilities include `breaks`. |
 | `commitBreak()` | The user's capabilities include `breaks`. Commit and cancel are not optional halves of it. |
 | `cancelBreak()` | The user's capabilities include `breaks`. |
@@ -2492,7 +2565,7 @@ Returns the provider's complete authoritative state at one point in time.
   `contacts-updated`, `calendar-updated`, `colleagues-updated`, `conversation-updated`,
   `conversation-removed`, `transport-status`, `snapshot` -- is dropped, because the
   snapshot accounts for it. An event that reports a transaction no snapshot carries --
-  `dial-outcome`, `diagnostic`, `announcement`, `queue-summary` -- is applied after the snapshot,
+  `dial-outcome`, `diagnostic`, `announcement`, `queue-summary`, `chat-message` -- is applied after the snapshot,
   in order: a dial's outcome delivered during a resync still ends the dial, and **Every dial has an
   outcome** holds through a snapshot. Events after it are applied in order.
 - `tasks` must contain every task currently owned by this agent for this provider.
@@ -2522,7 +2595,7 @@ getUserDetails(ids: UserId[]): Promise<User[]>
 ```
 
 Required of any adapter that publishes a `UserId` — on a lead's `PendingPrompt.by`, on `Ban.by` where a person placed it, a
-team member list, `history[].by`, or colleague chat.
+team member list, `history[].by`, colleague chat, or an agent who wrote a chat message.
 
 - **Omit an id you cannot resolve; do not invent a name for it.** A missing entry says *I do not
   know this person*, which Omni renders as such. Ordering is not significant and the response may
@@ -2930,6 +3003,10 @@ Every outcome ends the task for this agent. On `task-ended`, Omni:
 - releases task-scoped resources; and
 - selects another task or returns to the idle workspace.
 
+A `transferred` outcome ends the task of an agent who handed a chat on, naming the contact where
+the provider knows it (`event.taskEnded.outcome.transferred`); see **Transfer and invite** in
+`guide/chat.md`.
+
 A `taken-over` outcome arrives at the member's own completion, after the wrap that follows a
 take-over as it follows an `end-call` -- see **Lead assist** in `guide/lead.md`.
 
@@ -3047,6 +3124,14 @@ change to a message's receipts arrives this way. See `guide/colleague-chat.md`.
 ### `conversation-removed`
 
 Takes one conversation off the agent's list, by id.
+
+### `chat-message`
+
+One message on a chat task, whole: it replaces the message of that id, or adds it. Only a chat
+provider publishes it (`event.chatMessage.channel`), naming the task's assignment
+(`event.chatMessage.assignmentId`); one naming an assignment that has ended, or one never seen, is
+refused (`stream.assignment.ended`, `stream.assignment.unknown`). A snapshot does not carry
+messages, so it is applied after one; see **Messages** in `guide/chat.md`.
 
 ### `next-call`
 

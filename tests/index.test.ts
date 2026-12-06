@@ -231,6 +231,8 @@ describe("localizedText", () => {
           execute: async () => ({ status: "applied" as const }),
           refused: () => undefined,
           disconnect,
+          // A chat provider pages back through each conversation.
+          getChatMessages: async () => ({ status: "page" as const, messages: [] }),
         };
       },
     });
