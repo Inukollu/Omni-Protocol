@@ -27,6 +27,7 @@ every cross-reference names the file it points into.
 | `guide/email.md` | **Email.** What is true of an email and of nothing else. |
 | `guide/queue.md` | **The agent's own queue.** The next call, lined up for this agent while they finish the one they are on: the ask, the lined-up call, and the release. |
 | `guide/breaks.md` | **Breaks.** The three kinds of time away -- a break, a ban, tools not ready -- a lead prompting the agent to take a break, capacity, and one break across several providers. |
+| `guide/colleague-chat.md` | **Colleague chat.** Agents and leads messaging each other inside the desk: who may be messaged, conversations, sending, paging and reading. |
 | `guide/lead.md` | **Team leads.** The lead's own surface: the team member list, the lead's commands, lead assist, listening to a call. |
 
 ## Terms
@@ -60,6 +61,8 @@ are used precisely throughout and mean nothing looser here.
 | **Workspace** | What Omni shows the agent. The **task workspace** holds the selected task, its controls and its browsers; the **idle workspace** holds what a provider contributes when no task is selected — dialpad, contacts, calendar, team member list. |
 | **Dial** | One outbound call the agent application asks a provider to place — from the idle dialpad, a preview's Call, an add to the call, or a connect-back. Identified by the agent application's `dialId`, accepted as `dialling`, and ended by exactly one `dial-outcome`. See **Every dial has an outcome** in `guide/voice.md`. |
 | **Listen** | A lead's channel in a member's call, unasked, from the team member list: `listen` in silence, `coach` heard by the agent alone, `join-call` heard by everyone. It is a team act naming the member, never a task on the lead's computer; `listen` and `coach` leave no trace on the member's task, while a lead heard by everyone is on its `onCall` as an `agent`. Every lead sees every lead on the call. A lead who wants the call takes it over. See **Listening to a call** in `guide/lead.md`. |
+| **Colleague chat** | Agents and leads messaging each other inside the desk, from a provider that declares `colleagueChat`. It is not a task and not the `chat` channel: nothing in it is assigned, offered or wrapped. See `guide/colleague-chat.md`. |
+| **Conversation** | One thread of colleague chat: `direct` with one colleague, a `group`, or a `team`, where the lead posts to their whole team. |
 | **On the call** | Who a voice task's audio joins, or is bringing in, as the provider states it on the task's `onCall`: the party, the agents, and anyone added from the moment their dial is placed. |
 
 These fields describe state within their containing objects. Both authentication and break
@@ -215,6 +218,7 @@ type IdleCapabilities<C extends Channel = Channel> = {
   personalBrowser?: PersonalBrowserCapability;
   calendar?: true;
   contacts?: true;
+  colleagueChat?: true;
 } & (C extends "voice" ? { dial?: DialCapability; callHistory?: true } : { dial?: never; callHistory?: never });
 
 type Manifest<C extends Channel = Channel> = {
@@ -531,6 +535,7 @@ type Snapshot<C extends Channel = Channel> = {
   tasks: Task<C>[];
   contacts?: ContactEntry[];
   calendar?: ScheduledActivity[];
+  colleagueChat?: ColleagueChat;
   shift?: Shift;
   phone?: PhoneState;
   nextCall?: NextCallRequest;
@@ -1320,6 +1325,9 @@ type ProviderEvent<C extends Channel = Channel> =
   | { type: "team-policies-updated"; policies: TeamPolicies }
   | { type: "contacts-updated"; contacts: ContactEntry[] }
   | { type: "calendar-updated"; calendar: ScheduledActivity[] }
+  | { type: "colleagues-updated"; colleagues: UserId[] }
+  | { type: "conversation-updated"; conversation: Conversation; message?: ColleagueMessage }
+  | { type: "conversation-removed"; conversationId: ConversationId }
   | { type: "shift-updated"; shift: Shift }
   | { type: "phone-updated"; phone: PhoneState }
   | { type: "next-call"; nextCall?: NextCallRequest }
@@ -1369,6 +1377,9 @@ type Connection<C extends Channel = Channel> = {
   getUserDetails?(ids: UserId[]): Promise<User[]>;
   dial?(request: DialRequest): Promise<DialResult>;
   getCallHistory?(request: CallHistoryRequest): Promise<CallHistoryResult>;
+  sendColleagueMessage?(request: ColleagueSendRequest): Promise<ColleagueSendResult>;
+  getColleagueMessages?(request: ColleagueMessagesRequest): Promise<ColleagueMessagesResult>;
+  markColleagueRead?(request: ColleagueReadRequest): Promise<ColleagueReadResult>;
 
   requestBreak?(request: BreakRequest): Promise<BreakRequestResult>;
   commitBreak?(): Promise<BreakCommitResult>;
@@ -1397,7 +1408,7 @@ type Adapter<C extends Channel = Channel> = {
 ```ts
 const ALLOWED_BROWSER_URL_SCHEMES = ["http:", "https:"] as const;
 
-const IDLE_CAPABILITIES = ["dial", "personalBrowser", "calendar", "contacts", "callHistory"] as const;
+const IDLE_CAPABILITIES = ["dial", "personalBrowser", "calendar", "contacts", "callHistory", "colleagueChat"] as const;
 type IdleCapability = (typeof IDLE_CAPABILITIES)[number];
 
 const IDLE_CAPABILITY_UI = {
@@ -1406,6 +1417,7 @@ const IDLE_CAPABILITY_UI = {
   calendar: "Calendar",
   contacts: "Contacts",
   callHistory: "Call history",
+  colleagueChat: "Colleague chat",
 } as const;
 
 const BREAK_KINDS = [
@@ -1747,7 +1759,7 @@ A list the provider publishes — a destination directory, outcome codes, a task
 controls, its browsers — is in the order the provider wants it shown, and an agent application keeps that order.
 Where the provider has an intention, an administrator's sequence, it lists in that order; where it
 has none, it orders by the label, so the order does not move under the reader. A directory does not
-reorder itself as colleagues become free. A record's steps are the exception with a stated order of their own, oldest first.
+reorder itself as colleagues become free. A record's steps are the exception with a stated order of their own, oldest first. Conversations are the other: the agent application orders them itself, by latest message, and the provider's order carries no meaning.
 
 ## Provider adapter requirements
 
@@ -1893,6 +1905,7 @@ task.
 | `calendar` | Voice, chat, email | Calendar | Contributes an idle-dashboard calendar of callbacks and other scheduled activities from this provider. |
 | `contacts` | Voice, chat, email | Contacts | Contributes an idle-dashboard contact list populated by this provider. |
 | `callHistory` | Voice | Call history | Contributes an idle-dashboard list of the agent's own past calls; requires `getCallHistory`. See **The agent's call history** in `guide/voice.md`. |
+| `colleagueChat` | Voice, chat, email | Colleague chat | Contributes messaging between agents and leads; requires `sendColleagueMessage`, `getColleagueMessages` and `markColleagueRead`. See `guide/colleague-chat.md`. |
 
 They are published through `IDLE_CAPABILITIES`, with UI metadata in
 `IDLE_CAPABILITY_UI`. Omni combines capabilities contributed by its active providers and removes a
@@ -2422,6 +2435,7 @@ a capability it agrees with the user's capabilities: a lead's snapshot carries `
 | `tasks` | Complete set of tasks currently offered to or owned by this agent. |
 | `contacts` | Required complete contact contribution when the manifest declares `contacts`; `[]` clears it. Omitted only when it does not. |
 | `calendar` | Required complete calendar contribution when the manifest declares `calendar`; `[]` clears it. Omitted only when it does not. |
+| `colleagueChat` | Required when the manifest declares `colleagueChat` (`snapshot.colleagueChat.required`), forbidden when it does not (`snapshot.colleagueChat.capability`): who the agent may message and every conversation they are in, `[]` for either when empty. See `guide/colleague-chat.md`. |
 | `phone` | The phone as the platform sees it -- the device, whether it can take a call, its own mute where observed -- from a provider whose manifest declares `phoneStatus`; required there (`snapshot.phone.required`) and forbidden otherwise (`snapshot.phone.unexpected`). Replaced whole by `phone-updated`. See **The phone's own view** in `guide/phone.md`. |
 | `nextCall` | The agent's standing ask for the next call, while it stands: `since`. It needs an assignment at work to be next after (`snapshot.nextCall.idle`) and the provider clears it when that assignment ends, when a call is lined up, and when the agent withdraws it. Replaced whole by `next-call`. See **The agent's own queue** in `guide/queue.md`. |
 | `linedUp` | The call waiting in the agent's own queue, while one is: the caller as shown to this audience, the queue, the caller's wait, when it was lined up, and `release` where the provider lets the agent let it go. Not a task yet. Replaced whole by `lined-up`. See **The agent's own queue** in `guide/queue.md`. |
@@ -2444,9 +2458,10 @@ surface in one place, and what obliges an adapter to implement each one.
 | `refused(report)` | Always. The agent application tells the adapter what it would not take -- a snapshot it did not replace its state with, an event it dropped -- with every rule broken, so a refusal is visible on both sides. See **What the agent application does with what it refuses**. |
 | `setCapacity(capacity)` | Always. Nothing may be assigned until a capacity is stated, so there is no connection that does not receive it. |
 | `execute(request)` | Always. Every channel has commands no capability gates — see **Which commands need a capability** in `guide/agent.md`. |
-| `getUserDetails(ids)` | The adapter publishes any `UserId`: on a lead's `PendingPrompt.by`, on `Ban.by` where a person placed it, a team member list, or `history[].by`. A `User` carries `timeZone` where the provider knows where that person last signed in from, and omits it where it does not. |
+| `getUserDetails(ids)` | The adapter publishes any `UserId`: on a lead's `PendingPrompt.by`, on `Ban.by` where a person placed it, a team member list, `history[].by`, or colleague chat. A `User` carries `timeZone` where the provider knows where that person last signed in from, and omits it where it does not. |
 | `dial(request)` | The manifest declares `idleCapabilities.dial`, and with it `dialOutcomes`. |
 | `getCallHistory(request)` | The manifest declares `idleCapabilities.callHistory`. See **The agent's call history** in `guide/voice.md`. |
+| `sendColleagueMessage(request)`, `getColleagueMessages(request)`, `markColleagueRead(request)` | The manifest declares `idleCapabilities.colleagueChat`. The three stand together. See `guide/colleague-chat.md`. |
 | `requestBreak(request)` | The user's capabilities include `breaks`. |
 | `commitBreak()` | The user's capabilities include `breaks`. Commit and cancel are not optional halves of it. |
 | `cancelBreak()` | The user's capabilities include `breaks`. |
@@ -2470,7 +2485,8 @@ Returns the provider's complete authoritative state at one point in time.
   snapshot restates state, so an event of a state-replacing kind -- `task-offered`, `task-updated`,
   `task-ended`, `task-audio-started`, `task-audio-ended`, `break-state`, `team-updated`,
   `team-member-updated`, `team-member-removed`, `team-policies-updated`, `shift-updated`, `labels-updated`,
-  `contacts-updated`, `calendar-updated`, `transport-status`, `snapshot` -- is dropped, because the
+  `contacts-updated`, `calendar-updated`, `colleagues-updated`, `conversation-updated`,
+  `conversation-removed`, `transport-status`, `snapshot` -- is dropped, because the
   snapshot accounts for it. An event that reports a transaction no snapshot carries --
   `dial-outcome`, `diagnostic`, `announcement`, `queue-summary` -- is applied after the snapshot,
   in order: a dial's outcome delivered during a resync still ends the dial, and **Every dial has an
@@ -2502,7 +2518,7 @@ getUserDetails(ids: UserId[]): Promise<User[]>
 ```
 
 Required of any adapter that publishes a `UserId` — on a lead's `PendingPrompt.by`, on `Ban.by` where a person placed it, a
-team member list, or `history[].by`.
+team member list, `history[].by`, or colleague chat.
 
 - **Omit an id you cannot resolve; do not invent a name for it.** A missing entry says *I do not
   know this person*, which Omni renders as such. Ordering is not significant and the response may
@@ -3012,6 +3028,20 @@ the `contacts` idle capability.
 
 Replaces this provider's complete scheduled-activity contribution. It is emitted only when the manifest
 declares the `calendar` idle capability.
+
+### `colleagues-updated`
+
+Replaces who the agent may message, whole. It is emitted only when the manifest declares the
+`colleagueChat` idle capability (`event.colleagueChat.capability`), as are the two below.
+
+### `conversation-updated`
+
+One conversation, whole: it replaces the conversation of that id, or adds it. `message`, where
+present, is the message that changed it. See `guide/colleague-chat.md`.
+
+### `conversation-removed`
+
+Takes one conversation off the agent's list, by id.
 
 ### `next-call`
 

@@ -7,6 +7,10 @@ import {
   validateAuthenticationFailure,
   validateAuthenticationResult,
   validateCallHistory,
+  validateColleagueMessages,
+  validateColleagueRead,
+  validateColleagueSend,
+  validateColleagueSendResult,
   validateContact,
   validateEventEnvelope,
   validateHistoryReport,
@@ -2943,5 +2947,133 @@ describe("validateCallHistory", () => {
     const voice = { ...manifest(), idleCapabilities: { callHistory: true } };
     expect(rules(validateManifest(voice))).toEqual([]);
     expect(rules(validateManifest({ ...voice, idleCapabilities: { callHistory: false } }))).toEqual(["manifest.idleCapability.value"]);
+  });
+});
+
+describe("colleague chat", () => {
+  const self = "A-1";
+  const message = { id: "m-2", from: "A-2", sentAt: "2026-12-03T10:00:00Z", text: "Can you take the Lee callback?" };
+  const direct = { id: "dm-1", kind: "direct", members: ["A-2"], unread: 1, lastMessage: message, send: true };
+  const team = { id: "team-1", kind: "team", title: "Team North", members: ["A-2", "A-3"], unread: 0 };
+  const chat = (over: Record<string, unknown> = {}) => ({ colleagues: ["A-2", "A-3"], conversations: [direct, team], ...over });
+  const declaring = manifest({ idleCapabilities: { colleagueChat: true } });
+  const read = (value: unknown, context: Record<string, unknown> = { self }) =>
+    rules(validateSnapshot(snapshot({ colleagueChat: value }), declaring, "snapshot", context));
+
+  it("is carried on every snapshot under the capability, and on none without it", () => {
+    expect(read(chat())).toEqual([]);
+    expect(read({ colleagues: [], conversations: [] })).toEqual([]);
+    expect(rules(validateSnapshot(snapshot(), declaring))).toEqual(["snapshot.colleagueChat.required"]);
+    expect(rules(validateSnapshot(snapshot(), manifest()))).toEqual([]);
+    expect(rules(validateSnapshot(snapshot({ colleagueChat: chat() }), manifest()))).toEqual(["snapshot.colleagueChat.capability"]);
+    expect(rules(validateManifest(manifest({ channel: "chat", idleCapabilities: { colleagueChat: true } })))).toEqual([]);
+    expect(rules(validateManifest(manifest({ idleCapabilities: { colleagueChat: false } })))).toEqual(["manifest.idleCapability.value"]);
+  });
+
+  it("names each broken part of the chat", () => {
+    const cases: [unknown, string][] = [
+      ["x", "colleagueChat.shape"],
+      [chat({ colleagues: "A-2" }), "colleagueChat.colleagues"],
+      [chat({ conversations: undefined }), "colleagueChat.conversations"],
+      [chat({ colleagues: [""] }), "colleagueChat.colleague"],
+      [chat({ colleagues: ["A-2", "A-2"] }), "colleagueChat.colleague.unique"],
+      [chat({ colleagues: ["A-2", self] }), "colleagueChat.colleague.self"],
+      [chat({ conversations: [direct, direct] }), "colleagueChat.conversation.id.unique"],
+      [chat({ conversations: ["x"] }), "colleagueChat.conversation.shape"],
+      [chat({ conversations: [{ ...direct, id: "" }] }), "colleagueChat.conversation.id"],
+      [chat({ conversations: [{ ...direct, kind: "channel" }] }), "colleagueChat.conversation.kind"],
+      [chat({ conversations: [{ ...team, members: [] }] }), "colleagueChat.conversation.members"],
+      [chat({ conversations: [{ ...team, members: ["A-2", self] }] }), "colleagueChat.conversation.members"],
+      [chat({ conversations: [{ ...team, title: "" }] }), "colleagueChat.conversation.title"],
+      [chat({ conversations: [{ ...direct, members: ["A-2", "A-3"] }] }), "colleagueChat.conversation.direct"],
+      [chat({ conversations: [{ ...direct, title: "Asha" }] }), "colleagueChat.conversation.direct"],
+      [chat({ conversations: [{ ...direct, unread: -1 }] }), "colleagueChat.conversation.unread"],
+      [chat({ conversations: [{ ...direct, unread: 1.5 }] }), "colleagueChat.conversation.unread"],
+      [chat({ conversations: [{ ...direct, send: false }] }), "colleagueChat.conversation.send"],
+      [chat({ conversations: [{ ...direct, lastMessage: "x" }] }), "colleagueChat.message.shape"],
+      [chat({ conversations: [{ ...direct, lastMessage: { ...message, id: "" } }] }), "colleagueChat.message.id"],
+      [chat({ conversations: [{ ...direct, lastMessage: { ...message, from: "A-9" } }] }), "colleagueChat.message.from"],
+      [chat({ conversations: [{ ...direct, lastMessage: { ...message, sentAt: "2026-12-03T10:00:00" } }] }), "colleagueChat.message.sentAt"],
+      [chat({ conversations: [{ ...direct, lastMessage: { ...message, text: "" } }] }), "colleagueChat.message.text"],
+      [chat({ conversations: [{ ...direct, lastMessage: { ...message, sendId: "" } }] }), "colleagueChat.message.sendId"],
+    ];
+    for (const [broken, rule] of cases) expect(read(broken), rule).toEqual([rule]);
+    // The signed-in user's own message is from a member of every conversation they are in.
+    expect(read(chat({ conversations: [{ ...direct, lastMessage: { ...message, from: self, sendId: "s-1" } }] }))).toEqual([]);
+  });
+
+  it("lets only a lead post in a team conversation", () => {
+    const posting = chat({ conversations: [{ ...team, send: true }] });
+    expect(read(posting, { self, capabilities: { lead: {} } })).toEqual([]);
+    expect(read(posting, { self, capabilities: {} })).toEqual(["colleagueChat.conversation.send.team"]);
+  });
+
+  it("emits its events only under the capability, each checked as the snapshot is", () => {
+    const on = (event: unknown, m: unknown) => rules(validateEventEnvelope(envelope(event), m, "event", { self }));
+    const events = [
+      { type: "colleagues-updated", colleagues: ["A-2"] },
+      { type: "conversation-updated", conversation: direct, message },
+      { type: "conversation-removed", conversationId: "dm-1" },
+    ];
+    for (const event of events) {
+      expect(on(event, declaring)).toEqual([]);
+      expect(on(event, manifest())).toEqual(["event.colleagueChat.capability"]);
+    }
+    expect(on({ type: "colleagues-updated", colleagues: [self] }, declaring)).toEqual(["colleagueChat.colleague.self"]);
+    expect(on({ type: "conversation-updated", conversation: direct, message: { ...message, from: "A-9" } }, declaring)).toEqual(["colleagueChat.message.from"]);
+    expect(on({ type: "conversation-removed", conversationId: "" }, declaring)).toEqual(["colleagueChat.conversation.id"]);
+  });
+
+  it("holds a send to the chat as published", () => {
+    const published = chat();
+    const send = (to: unknown, over: Record<string, unknown> = {}) => rules(validateColleagueSend({ sendId: "s-1", to, text: "Hi", ...over }, published));
+    expect(send({ conversationId: "dm-1" })).toEqual([]);
+    expect(send({ userId: "A-3" })).toEqual([]);
+    expect(send({ conversationId: "team-1" })).toEqual(["colleagueChat.send.notGranted"]);
+    expect(send({ conversationId: "gone" })).toEqual(["colleagueChat.send.notGranted"]);
+    expect(send({ userId: "A-9" })).toEqual(["colleagueChat.send.colleague"]);
+    expect(send({ userId: "A-3", conversationId: "dm-1" })).toEqual(["colleagueChat.send.to"]);
+    expect(send({ userId: "A-3" }, { sendId: "" })).toEqual(["colleagueChat.send.sendId"]);
+    expect(send({ userId: "A-3" }, { text: "" })).toEqual(["colleagueChat.message.text"]);
+    expect(rules(validateColleagueSend("x", published))).toEqual(["colleagueChat.send.shape"]);
+  });
+
+  it("holds a sent result to its request", () => {
+    const request = { sendId: "s-1", to: { conversationId: "dm-1" }, text: "Hi" };
+    const mine = { id: "m-3", from: self, sentAt: "2026-12-03T10:01:00Z", text: "Hi", sendId: "s-1" };
+    const answer = (result: unknown) => rules(validateColleagueSendResult(result, request, self));
+    expect(answer({ status: "sent", conversationId: "dm-1", message: mine })).toEqual([]);
+    expect(answer({ status: "failed", failure: { code: "omni.unavailable", message: "Chat is down", retryable: true } })).toEqual([]);
+    expect(answer("x")).toEqual(["colleagueChat.send.result"]);
+    expect(answer({ status: "sent", conversationId: "dm-1", message: { ...mine, sendId: undefined } })).toEqual(["colleagueChat.send.sendId"]);
+    expect(answer({ status: "sent", conversationId: "dm-2", message: mine })).toEqual(["colleagueChat.send.conversation"]);
+    expect(answer({ status: "sent", conversationId: "dm-1", message: { ...mine, from: "A-2" } })).toEqual(["colleagueChat.message.from"]);
+  });
+
+  it("holds a page of messages to its request, newest first", () => {
+    const older = { ...message, id: "m-1", sentAt: "2026-12-03T09:00:00Z" };
+    const page = (messages: unknown[], extra: Record<string, unknown> = {}) => ({ status: "page", messages, ...extra });
+    const of = (result: unknown) => rules(validateColleagueMessages(result, { limit: 2 }, direct, self));
+    expect(of(page([message, older], { next: "c-1" }))).toEqual([]);
+    expect(of(page([]))).toEqual([]);
+    expect(of({ status: "failed", failure: { code: "omni.capability-not-enabled", message: "Chat is off", retryable: false } })).toEqual([]);
+    const cases: [unknown, string][] = [
+      ["x", "colleagueChat.page.shape"],
+      [{ status: "page" }, "colleagueChat.page.messages"],
+      [page([], { next: "" }), "colleagueChat.page.next"],
+      [page([message, older, { ...older, id: "m-0" }]), "colleagueChat.limit"],
+      [page([older, message]), "colleagueChat.page.order"],
+      [page([message, { ...older, id: "m-2" }]), "colleagueChat.message.id.unique"],
+      [page([{ ...message, from: "A-9" }]), "colleagueChat.message.from"],
+    ];
+    for (const [broken, rule] of cases) expect(of(broken), rule).toEqual([rule]);
+  });
+
+  it("holds a read to what it names and what it answered", () => {
+    const of = (request: unknown, result: unknown) => rules(validateColleagueRead(request, result));
+    expect(of({ conversationId: "dm-1", upTo: "m-2" }, { status: "marked" })).toEqual([]);
+    expect(of({ conversationId: "dm-1", upTo: "" }, { status: "marked" })).toEqual(["colleagueChat.read.upTo"]);
+    expect(of({ conversationId: "", upTo: "m-2" }, { status: "marked" })).toEqual(["colleagueChat.conversation.id"]);
+    expect(of({ conversationId: "dm-1", upTo: "m-2" }, { status: "read" })).toEqual(["colleagueChat.read.result"]);
   });
 });
