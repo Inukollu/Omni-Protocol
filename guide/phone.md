@@ -125,6 +125,11 @@ session whose handset is momentarily unregistered is still a hardphone session, 
 is demanded of it. When the handset is not registered, the provider does what it does for any
 station that cannot take a call -- hold the agent not-ready and say why.
 
+**On a hardphone the agent may take an offer on the handset.** Where the platform answers a call
+only at the handset, the pending task says `acceptance: "device"`: the agent application shows the
+offer with no Accept, and the provider moves the task on when the handset answers. See
+**Acceptance modes** in `guide/agent.md`.
+
 **On a hardphone session the agent application never calls `openAudio`.** An agent application
 that calls it anyway is in error, and an adapter that receives the call answers `unavailable` with
 a non-retryable failure. The harness requires no `openAudio` of such an adapter and never calls it.

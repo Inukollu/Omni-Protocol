@@ -941,7 +941,9 @@ export interface LentFrom {
 export type AcceptanceMode =
   | "no-preference"
   | "consent"
-  | "automatic";
+  | "automatic"
+  /** Hardphone only: the agent takes the offer by answering the handset; no `accept` is sent. */
+  | "device";
 
 export type TaskOutcome =
   | { type: "completed"; by: "agent" | "provider" }
