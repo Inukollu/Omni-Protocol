@@ -41,9 +41,11 @@ provider states `acceptance` on each pending task, so a reconnect snapshot says 
 | `no-preference` | The provider leaves acceptance to Omni; with `autoAcceptTasks: true`, Omni accepts automatically. |
 | `consent` | The provider requires the person's explicit consent: Omni presents **Accept** and waits, whatever its own policy would have done. An agent application that declares `guarantees.personConsent` promises exactly this; a provider checks it before offering work only a person may take. |
 | `automatic` | Omni accepts immediately without agent interaction. |
+| `device` | Voice on a hardphone session only: the agent takes the offer by answering the handset. Omni shows the offer with no **Accept** and sends no `accept` (`command.accept.device`); the provider moves the task on when the handset answers (`task.acceptance.device.channel`, `.phone`). |
 
 When Omni sent `autoAcceptTasks: false`, the provider omits `acceptance` and every task the
-queue routes requires agent acceptance. `consent` is always the provider's requirement, stated
+queue routes requires agent acceptance, except a `device` offer, which the agent accepts on the
+handset whatever the policy. `consent` is always the provider's requirement, stated
 where Omni was willing to accept for the agent. Omni's own no-auto-accept policy puts no word on
 the wire: the field is absent, and the **Accept** press is Omni's doing, not the provider's.
 

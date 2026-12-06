@@ -102,7 +102,7 @@ const TASK_PHASES = membersOf<TaskPhase>({
 const COMPLETION_MODES = membersOf<CompletionMode>({ "agent-command": true, "provider-automatic": true });
 const CAPABILITY_SOURCES = membersOf<CapabilitySource>({ queue: true, dialer: true, nobody: true, "not-yet-read": true });
 const ACCEPTANCE_MODES = membersOf<AcceptanceMode>({
-  "no-preference": true, "consent": true, "automatic": true,
+  "no-preference": true, "consent": true, "automatic": true, "device": true,
 });
 const TRANSPORT_STATUSES = membersOf<TransportStatus>({ connecting: true, active: true, error: true });
 const AUTHENTICATION_METHODS = membersOf<AuthenticationMethod>({ "browser-sso": true, credentials: true });
@@ -1226,6 +1226,8 @@ export interface TaskValidationContext {
   locked?: readonly string[];
   /** A member's task on the team member list: workspace fields may be absent, and what is present follows the usual rules. */
   member?: true;
+  /** The phone the agent application chose at connect. A `device` offer needs a hardphone. Absent, unchecked. */
+  phone?: Phone;
 }
 
 /** Whether a task is the agent's own doing: a dial the host placed on its onCall, or a call a lead took over. */
@@ -1285,9 +1287,14 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
     } else if (originated) {
       into.require(task.acceptance === "automatic", "task.acceptance.originated", `${path}.acceptance`,
         "work the agent originated -- a dial, a connect-back, a call taken over -- was accepted by the command that created it, and says automatic whatever the provisioning");
+    } else if (task.acceptance === "device") {
+      into.require(task.channel === "voice", "task.acceptance.device.channel", `${path}.acceptance`,
+        "device acceptance is a call answered on the handset: voice only");
+      into.require(context.phone === undefined || context.phone === "hardphone", "task.acceptance.device.phone", `${path}.acceptance`,
+        "device acceptance is the handset answering: a softphone session's agent application sends accept");
     } else if (context.autoAcceptTasks === false) {
       into.add("task.acceptance.unexpected", `${path}.acceptance`,
-        "autoAcceptTasks is off, so every task the queue routes requires agent acceptance and a pending task carries no acceptance");
+        "autoAcceptTasks is off, so every task the queue routes requires agent acceptance and a pending task carries no acceptance, unless the handset takes it (device)");
     }
   } else if (originated) {
     into.add("task.acceptance.originated", `${path}.acceptance`,
@@ -2105,7 +2112,7 @@ export function validateSnapshot(snapshot: unknown, manifest: unknown, path = "s
   } else {
     const seen = new Set<string>();
     snapshot.tasks.forEach((task: unknown, index: number) => {
-      validateTaskInto(task, { channel, levels, autoAcceptTasks: context.autoAcceptTasks, dialOutcomesDeclared: manifestDials(manifest), calendarDeclared: manifestCalendar(manifest), locked: context.locked }, `${path}.tasks[${index}]`, into);
+      validateTaskInto(task, { channel, levels, autoAcceptTasks: context.autoAcceptTasks, phone: context.phone, dialOutcomesDeclared: manifestDials(manifest), calendarDeclared: manifestCalendar(manifest), locked: context.locked }, `${path}.tasks[${index}]`, into);
       if (isPlainObject(task) && isAssignmentId(task.assignmentId)) {
         if (seen.has(task.assignmentId as string)) into.add("task.assignmentId.unique", `${path}.tasks[${index}].assignmentId`, `duplicate assignment id: ${task.assignmentId}`);
         seen.add(task.assignmentId as string);
@@ -2303,7 +2310,7 @@ export function validateEventEnvelope(envelope: unknown, manifest: unknown, path
       validateBreakState(event.break, `${at}.break`, into);
       break;
     case "task-offered":
-      validateTaskInto(event.task, { channel, levels, autoAcceptTasks: context.autoAcceptTasks, dialOutcomesDeclared: manifestDials(manifest), calendarDeclared: manifestCalendar(manifest), locked: context.locked }, `${at}.task`, into);
+      validateTaskInto(event.task, { channel, levels, autoAcceptTasks: context.autoAcceptTasks, phone: context.phone, dialOutcomesDeclared: manifestDials(manifest), calendarDeclared: manifestCalendar(manifest), locked: context.locked }, `${at}.task`, into);
       // An offer introduces work that is not yet under way; work in progress arrives only on a snapshot.
       if (isPlainObject(event.task) && typeof event.task.phase === "string") {
         into.require((OFFERABLE_PHASES as readonly string[]).includes(event.task.phase), "event.taskOffered.phase", `${at}.task.phase`,
@@ -2313,7 +2320,7 @@ export function validateEventEnvelope(envelope: unknown, manifest: unknown, path
         "expiresInSeconds travels on the pending task, where a reconnect snapshot restates it, not on the event");
       break;
     case "task-updated":
-      validateTaskInto(event.task, { channel, levels, autoAcceptTasks: context.autoAcceptTasks, dialOutcomesDeclared: manifestDials(manifest), calendarDeclared: manifestCalendar(manifest), locked: context.locked }, `${at}.task`, into);
+      validateTaskInto(event.task, { channel, levels, autoAcceptTasks: context.autoAcceptTasks, phone: context.phone, dialOutcomesDeclared: manifestDials(manifest), calendarDeclared: manifestCalendar(manifest), locked: context.locked }, `${at}.task`, into);
       break;
     case "task-audio-started":
       into.require(channel === "voice", "event.audio.channel", `${at}.type`, "only a voice provider publishes audio transitions");
@@ -3054,6 +3061,8 @@ export function validateTaskCommand(command: unknown, task?: unknown, path = "co
     case "accept": case "decline":
       inPhase("command.phase.pending", "pending");
       if (type === "decline") offered("decline");
+      if (type === "accept") into.require(task.acceptance !== "device", "command.accept.device", path,
+        "this offer is taken by answering the handset; the agent application sends no accept");
       break;
     case "dial":
       inPhase("command.phase.preview", "preview");

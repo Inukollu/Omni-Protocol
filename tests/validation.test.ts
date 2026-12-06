@@ -1678,6 +1678,23 @@ describe("the other direction, everywhere", () => {
     expect(rules(validateSnapshot(snapshot({ tasks: [task({ phase: "pending", acceptance: "consent" })] }), manifest(), "snapshot", { autoAcceptTasks: true }))).toEqual([]);
   });
 
+  it("lets a hardphone offer be taken on the handset, whatever the provisioning says", () => {
+    const device = (over: Record<string, unknown>, ctx: Record<string, unknown>) =>
+      rules(validateTask(task({ phase: "pending", acceptance: "device", ...over }), { levels: LEVELS, channel: (over.channel as string) ?? "voice", ...ctx }));
+    expect(device({}, { phone: "hardphone", autoAcceptTasks: false })).toEqual([]);
+    expect(device({}, { phone: "hardphone", autoAcceptTasks: true })).toEqual([]);
+    expect(device({}, {})).toEqual([]);
+    expect(device({}, { phone: "softphone" })).toEqual(["task.acceptance.device.phone"]);
+    expect(device({ channel: "chat", capabilities: {} }, {})).toContain("task.acceptance.device.channel");
+    // The control: on a hardphone with the policy off, any other word is still refused.
+    expect(rules(validateTask(task({ phase: "pending", acceptance: "automatic" }), { levels: LEVELS, channel: "voice", phone: "hardphone", autoAcceptTasks: false }))).toEqual(["task.acceptance.unexpected"]);
+    // A reconnect snapshot carries the session's phone to the check.
+    expect(rules(validateSnapshot(snapshot({ tasks: [task({ phase: "pending", acceptance: "device" })] }), manifest(), "snapshot", { phone: "softphone" }))).toEqual(["task.acceptance.device.phone"]);
+    // The agent application sends no accept on a device offer.
+    expect(rules(validateTaskCommand({ type: "accept" }, task({ phase: "pending", acceptance: "device" }), "command", { levels: LEVELS }))).toEqual(["command.accept.device"]);
+    expect(rules(validateTaskCommand({ type: "accept" }, task({ phase: "pending", acceptance: "automatic" }), "command", { levels: LEVELS }))).toEqual([]);
+  });
+
   it("holds work the agent originated to acceptance: automatic, whatever the provisioning says", () => {
     const at = "2026-08-21T09:00:00Z";
     const dialled = { onCall: [{ role: "party", dialId: "dial-3", stage: "ringing", since: at }] };

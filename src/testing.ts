@@ -1891,7 +1891,8 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
   const acceptedAt = call.events.length;
   // 1. Accept the offer, if it is one.
   if (latestTask().phase === "pending") {
-    if (await send({ type: "accept" }) === undefined) return found;
+    // A device offer is taken on the handset: nothing is sent, and the task moves on when it answers.
+    if (latestTask().acceptance !== "device" && await send({ type: "accept" }) === undefined) return found;
     if (await updated(t => t.phase !== "pending", "the task leaving pending after it was accepted") === undefined) return found;
   }
   // 2. A preview: its deadline is held to its atDeadline, then Call is pressed if still needed.

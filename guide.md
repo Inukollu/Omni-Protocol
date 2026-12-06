@@ -843,7 +843,8 @@ type PreviewDeadline = "provider-dials" | "host-dials" | "waits";
 type AcceptanceMode =
   | "no-preference"
   | "consent"
-  | "automatic";
+  | "automatic"
+  | "device";
 
 type TaskOutcome =
   | { type: "completed"; by: "agent" | "provider" }
