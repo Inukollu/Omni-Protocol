@@ -7,10 +7,10 @@ import {
   validateAuthenticationFailure,
   validateAuthenticationResult,
   validateCallHistory,
-  validateChatAttachment,
-  validateChatMessages,
+  validateAttachment,
+  validateTaskMessages,
   validateChatSendResult,
-  validateChatUpload,
+  validateUpload,
   validateColleagueMessages,
   validateColleagueRead,
   validateColleagueSend,
@@ -3188,14 +3188,14 @@ describe("customer chat", () => {
     expect(last({ from: { role: "agent", userId: "A-2" }, internal: true })).toEqual([]);
     expect(last({ from: { role: "bot", name: "Helper" } })).toEqual([]);
     expect(last({ from: { role: "system" } })).toEqual([]);
-    expect(last({ from: { role: "agent" } })).toEqual(["chat.message.from"]);
-    expect(last({ from: { role: "party", name: "Lee" } })).toEqual(["chat.message.from"]);
-    expect(last({ from: { role: "customer" } })).toEqual(["chat.message.from"]);
-    expect(last({ internal: true })).toEqual(["chat.message.internal"]);
-    expect(last({ text: "" })).toEqual(["chat.message.text"]);
-    expect(last({ sentAt: "now" })).toEqual(["chat.message.sentAt"]);
-    expect(last({ sendId: "" })).toEqual(["chat.message.sendId"]);
-    expect(check(conversation({ lastMessage: "Hello" }))).toEqual(["chat.message.shape"]);
+    expect(last({ from: { role: "agent" } })).toEqual(["message.from"]);
+    expect(last({ from: { role: "party", name: "Lee" } })).toEqual(["message.from"]);
+    expect(last({ from: { role: "customer" } })).toEqual(["message.from"]);
+    expect(last({ internal: true })).toEqual(["message.internal"]);
+    expect(last({ text: "" })).toEqual(["message.text"]);
+    expect(last({ sentAt: "now" })).toEqual(["message.sentAt"]);
+    expect(last({ sendId: "" })).toEqual(["message.sendId"]);
+    expect(check(conversation({ lastMessage: "Hello" }))).toEqual(["message.shape"]);
   });
 
   it("lets a message carry files only on a task that declares attachments", () => {
@@ -3203,9 +3203,9 @@ describe("customer chat", () => {
     const last = (message: Record<string, unknown>, capabilities: Record<string, unknown> = { attachments: {} }) =>
       check({ capabilities, ...conversation({ lastMessage: { ...party, ...message } }) });
     expect(last({ text: "", attachments: [file] })).toEqual([]);
-    expect(last({ attachments: [file] }, {})).toEqual(["chat.attachment.capability"]);
-    expect(last({ attachments: [file, file] })).toEqual(["chat.attachment.id.unique"]);
-    expect(last({ attachments: [{ ...file, bytes: -1 }] })).toEqual(["chat.attachment"]);
+    expect(last({ attachments: [file] }, {})).toEqual(["message.attachment.capability"]);
+    expect(last({ attachments: [file, file] })).toEqual(["message.attachment.id.unique"]);
+    expect(last({ attachments: [{ ...file, bytes: -1 }] })).toEqual(["message.attachment"]);
   });
 
   it("declares the chat controls, and never locks saved replies", () => {
@@ -3216,8 +3216,8 @@ describe("customer chat", () => {
     expect(capabilities({ attachments: { send: true, maxBytes: 0 } })).toEqual(["task.attachments.maxBytes"]);
     expect(capabilities({ attachments: { send: true, mediaTypes: [] } })).toEqual(["task.attachments.mediaTypes"]);
     expect(capabilities({ attachments: true })).toEqual(["task.attachments.shape"]);
-    expect(capabilities({ transfer: { contactIds: [] } })).toEqual(["task.chatContacts.contactIds"]);
-    expect(capabilities({ invite: { contactIds: ["A-2", "A-2"] } })).toEqual(["task.chatContacts.contactIds.unique"]);
+    expect(capabilities({ transfer: { contactIds: [] } })).toEqual(["task.contacts.contactIds"]);
+    expect(capabilities({ invite: { contactIds: ["A-2", "A-2"] } })).toEqual(["task.contacts.contactIds.unique"]);
     expect(capabilities({ savedReplies: [{ id: "hi", label: "Greeting", text: "" }] })).toEqual(["task.savedReplies"]);
     expect(capabilities({ savedReplies: [{ id: "hi", label: "A", text: "a" }, { id: "hi", label: "B", text: "b" }] })).toEqual(["task.savedReplies.id.unique"]);
     expect(capabilities({ savedReplies: { lockedBy: "team" } })).toEqual(["task.capability.locked.unexpected"]);
@@ -3263,47 +3263,47 @@ describe("customer chat", () => {
   it("answers a send with the message as stored, its sendId and its sender", () => {
     const stored = { status: "sent", message: { id: "m-2", from: { role: "agent", userId: "A-1" }, sentAt: at, text: "Hello", sendId: "s-1" } };
     expect(rules(validateChatSendResult(stored, { sendId: "s-1" }, "A-1"))).toEqual([]);
-    expect(rules(validateChatSendResult(stored, { sendId: "s-2" }, "A-1"))).toEqual(["chat.send.sendId"]);
-    expect(rules(validateChatSendResult(stored, { sendId: "s-1" }, "A-9"))).toEqual(["chat.send.from"]);
-    expect(rules(validateChatSendResult(stored, { sendId: "s-1", internal: true }, "A-1"))).toEqual(["chat.send.internal"]);
-    expect(rules(validateChatSendResult({ status: "applied" }, { sendId: "s-1" }))).toEqual(["chat.send.result"]);
+    expect(rules(validateChatSendResult(stored, { sendId: "s-2" }, "A-1"))).toEqual(["message.send.sendId"]);
+    expect(rules(validateChatSendResult(stored, { sendId: "s-1" }, "A-9"))).toEqual(["message.send.from"]);
+    expect(rules(validateChatSendResult(stored, { sendId: "s-1", internal: true }, "A-1"))).toEqual(["message.send.internal"]);
+    expect(rules(validateChatSendResult({ status: "applied" }, { sendId: "s-1" }))).toEqual(["message.send.result"]);
     expect(rules(validateChatSendResult({ status: "failed", failure: { code: "omni.unavailable", message: "Down", retryable: true } }, { sendId: "s-1" }))).toEqual([]);
   });
 
   it("pages back newest first, within the limit", () => {
     const older = { ...party, id: "m-0", sentAt: "2026-08-21T08:59:00Z" };
-    expect(rules(validateChatMessages({ status: "page", messages: [party, older], next: "c-2" }, { limit: 2 }))).toEqual([]);
-    expect(rules(validateChatMessages({ status: "page", messages: [older, party] }, { limit: 2 }))).toEqual(["chat.page.order"]);
-    expect(rules(validateChatMessages({ status: "page", messages: [party, older] }, { limit: 1 }))).toEqual(["chat.limit"]);
-    expect(rules(validateChatMessages({ status: "page", messages: [party, party] }, { limit: 2 }))).toEqual(["chat.message.id.unique"]);
-    expect(rules(validateChatMessages({ status: "page", messages: [party], next: "" }, { limit: 2 }))).toEqual(["chat.page.next"]);
-    expect(rules(validateChatMessages({ messages: [] }, { limit: 2 }))).toEqual(["chat.page.shape"]);
-    expect(rules(validateChatMessages({ status: "page" }, { limit: 2 }))).toEqual(["chat.page.messages"]);
+    expect(rules(validateTaskMessages({ status: "page", messages: [party, older], next: "c-2" }, { limit: 2 }))).toEqual([]);
+    expect(rules(validateTaskMessages({ status: "page", messages: [older, party] }, { limit: 2 }))).toEqual(["message.page.order"]);
+    expect(rules(validateTaskMessages({ status: "page", messages: [party, older] }, { limit: 1 }))).toEqual(["message.limit"]);
+    expect(rules(validateTaskMessages({ status: "page", messages: [party, party] }, { limit: 2 }))).toEqual(["message.id.unique"]);
+    expect(rules(validateTaskMessages({ status: "page", messages: [party], next: "" }, { limit: 2 }))).toEqual(["message.page.next"]);
+    expect(rules(validateTaskMessages({ messages: [] }, { limit: 2 }))).toEqual(["message.page.shape"]);
+    expect(rules(validateTaskMessages({ status: "page" }, { limit: 2 }))).toEqual(["message.page.messages"]);
   });
 
   it("fetches a file through a short-lived link, and holds an upload to the task", () => {
-    expect(rules(validateChatAttachment({ status: "ready", url: "https://files.example.com/f-1?sig=x", expiresAt: at }))).toEqual([]);
-    expect(rules(validateChatAttachment({ status: "ready", url: "file:///tmp/f-1" }))).toEqual(["chat.attachment.url"]);
-    expect(rules(validateChatAttachment({ status: "ready", url: "https://files.example.com/f-1", expiresAt: "later" }))).toEqual(["chat.attachment.expiresAt"]);
-    expect(rules(validateChatAttachment({ url: "https://files.example.com/f-1" }))).toEqual(["chat.attachment.result"]);
+    expect(rules(validateAttachment({ status: "ready", url: "https://files.example.com/f-1?sig=x", expiresAt: at }))).toEqual([]);
+    expect(rules(validateAttachment({ status: "ready", url: "file:///tmp/f-1" }))).toEqual(["message.attachment.url"]);
+    expect(rules(validateAttachment({ status: "ready", url: "https://files.example.com/f-1", expiresAt: "later" }))).toEqual(["message.attachment.expiresAt"]);
+    expect(rules(validateAttachment({ url: "https://files.example.com/f-1" }))).toEqual(["message.attachment.result"]);
     const sending = chat({ capabilities: { attachments: { send: true, maxBytes: 4, mediaTypes: ["image/png"] } } });
     const upload = (over: Record<string, unknown> = {}) => ({ assignmentId: "alloc-42", name: "receipt.png", mediaType: "image/png", data: new ArrayBuffer(4), ...over });
-    expect(rules(validateChatUpload(upload(), sending, { status: "uploaded", attachmentId: "f-9" }))).toEqual([]);
-    expect(rules(validateChatUpload(upload({ data: new ArrayBuffer(5) }), sending))).toEqual(["chat.upload.maxBytes"]);
-    expect(rules(validateChatUpload(upload({ mediaType: "application/pdf" }), sending))).toEqual(["chat.upload.mediaType"]);
-    expect(rules(validateChatUpload(upload({ data: "bytes" }), sending))).toEqual(["chat.upload.data"]);
-    expect(rules(validateChatUpload(upload({ name: "" }), sending))).toEqual(["chat.upload.name"]);
-    expect(rules(validateChatUpload(upload(), chat({ capabilities: { attachments: {} } })))).toEqual(["chat.upload.capability"]);
-    expect(rules(validateChatUpload(upload(), sending, { status: "uploaded" }))).toEqual(["chat.upload.attachmentId"]);
-    expect(rules(validateChatUpload(upload(), sending, { status: "done" }))).toEqual(["chat.upload.result"]);
+    expect(rules(validateUpload(upload(), sending, { status: "uploaded", attachmentId: "f-9" }))).toEqual([]);
+    expect(rules(validateUpload(upload({ data: new ArrayBuffer(5) }), sending))).toEqual(["message.upload.maxBytes"]);
+    expect(rules(validateUpload(upload({ mediaType: "application/pdf" }), sending))).toEqual(["message.upload.mediaType"]);
+    expect(rules(validateUpload(upload({ data: "bytes" }), sending))).toEqual(["message.upload.data"]);
+    expect(rules(validateUpload(upload({ name: "" }), sending))).toEqual(["message.upload.name"]);
+    expect(rules(validateUpload(upload(), chat({ capabilities: { attachments: {} } })))).toEqual(["message.upload.capability"]);
+    expect(rules(validateUpload(upload(), sending, { status: "uploaded" }))).toEqual(["message.upload.attachmentId"]);
+    expect(rules(validateUpload(upload(), sending, { status: "done" }))).toEqual(["message.upload.result"]);
   });
 
-  it("publishes a message on a chat-message event, only on a chat provider, and counts a wait on the provider's clock", () => {
+  it("publishes a message on a task-message event, only on a chat provider, and counts a wait on the provider's clock", () => {
     const chatManifest = manifest({ channel: "chat" });
-    expect(rules(validateEventEnvelope(envelope({ type: "chat-message", assignmentId: "alloc-42", message: party }), chatManifest))).toEqual([]);
-    expect(rules(validateEventEnvelope(envelope({ type: "chat-message", assignmentId: "alloc-42", message: party }), manifest()))).toEqual(["event.chatMessage.channel"]);
-    expect(rules(validateEventEnvelope(envelope({ type: "chat-message", message: party }), chatManifest))).toEqual(["event.chatMessage.assignmentId"]);
-    expect(rules(validateEventEnvelope(envelope({ type: "chat-message", assignmentId: "alloc-42", message: { ...party, id: "" } }), chatManifest))).toEqual(["chat.message.id"]);
+    expect(rules(validateEventEnvelope(envelope({ type: "task-message", assignmentId: "alloc-42", message: party }), chatManifest))).toEqual([]);
+    expect(rules(validateEventEnvelope(envelope({ type: "task-message", assignmentId: "alloc-42", message: party }), manifest()))).toEqual(["event.taskMessage.channel"]);
+    expect(rules(validateEventEnvelope(envelope({ type: "task-message", message: party }), chatManifest))).toEqual(["event.taskMessage.assignmentId"]);
+    expect(rules(validateEventEnvelope(envelope({ type: "task-message", assignmentId: "alloc-42", message: { ...party, id: "" } }), chatManifest))).toEqual(["message.id"]);
     const waiting = chat(conversation({ waitingSince: at }));
     expect(rules(validateEventEnvelope(envelope({ type: "task-updated", task: waiting }), chatManifest))).toEqual(["manifest.timeCheck.required"]);
     expect(rules(validateEventEnvelope(envelope({ type: "task-updated", task: waiting }), { ...chatManifest, timeCheck: true }))).toEqual([]);

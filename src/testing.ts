@@ -35,7 +35,7 @@ import {
   validateUserDetails,
   validateCallHistory,
   validateColleagueMessages,
-  validateChatMessages,
+  validateTaskMessages,
   validateChatSendResult,
   validateColleagueRead,
   validateColleagueSendResult,
@@ -113,7 +113,7 @@ const EVENT_TYPES: Record<ProviderEvent["type"], true> = {
   "task-audio-started": true, "task-audio-ended": true, "task-ended": true, "dial-outcome": true, announcement: true, "queue-summary": true, diagnostic: true,
   "team-updated": true, "team-member-updated": true, "team-member-removed": true, "team-policies-updated": true,
   "contacts-updated": true, "calendar-updated": true, "shift-updated": true, "phone-updated": true, "next-call": true, "lined-up": true,
-   "labels-updated": true, "chat-message": true, "colleagues-updated": true, "conversation-updated": true, "conversation-removed": true,
+   "labels-updated": true, "task-message": true, "colleagues-updated": true, "conversation-updated": true, "conversation-removed": true,
 };
 export type ContractSubject = (typeof STATE_SUBJECTS)[number] | `event.${ProviderEvent["type"]}`;
 const CONTRACT_SUBJECTS: readonly ContractSubject[] = [
@@ -420,7 +420,7 @@ export async function testAdapter<C extends Channel>(
       // Dial is declared by the capability's presence.
       if (adapter.manifest.idleCapabilities?.dial !== undefined) requireMethod(on, "dial", "the manifest declares dial");
       if (adapter.manifest.idleCapabilities?.callHistory === true) requireMethod(on, "getCallHistory", "the manifest declares callHistory");
-      if (adapter.manifest.channel === "chat") requireMethod(on, "getChatMessages", "a chat provider pages back through each conversation");
+      if (adapter.manifest.channel === "chat") requireMethod(on, "getTaskMessages", "a chat provider pages back through each conversation");
       const colleagueChat = adapter.manifest.idleCapabilities?.colleagueChat;
       if (colleagueChat !== undefined) {
         for (const method of ["findColleagues", "sendColleagueMessage", "markColleagueRead", "setColleagueTyping"] as const) {
@@ -912,7 +912,7 @@ function eventNamesUsers(envelope: unknown): boolean {
     case "team-member-removed": return true;
     case "colleagues-updated": return some(event.colleagues);
     case "conversation-updated": return true;
-    case "chat-message": return isRecord(event.message) && chatAuthor(event.message) !== undefined;
+    case "task-message": return isRecord(event.message) && chatAuthor(event.message) !== undefined;
     default: return false;
   }
 }
@@ -1600,7 +1600,7 @@ export class TaskStream {
         this.endedAssignments.add(id);
         this.tasks.delete(id);
         break;
-      case "chat-message":
+      case "task-message":
         // A message lands on the chat it names, and on no other.
         ruleTested("stream.assignment.ended", "stream.assignment.unknown");
         if (id !== undefined && known === undefined) this.notOpen(event, id, at, refuse);
@@ -2097,21 +2097,21 @@ async function testOneCall<C extends Channel>(call: CallTest<C>): Promise<Protoc
   // 4b. A chat: one reply, one page back, and a read up to the newest message.
   if (call.channel === "chat" && latestTask().phase === "in-progress") {
     const files = isRecord(latestTask().capabilities) ? (latestTask().capabilities as Record<string, unknown>).attachments : undefined;
-    const owed = (name: "getChatAttachment" | "uploadChatAttachment", because: string) => {
+    const owed = (name: "getAttachment" | "uploadAttachment", because: string) => {
       if (typeof call.connection[name] !== "function") refuse(`connection.${name}.required`, `connection.${name}`, `${because}, but the connection does not implement ${name}()`);
     };
-    if (files !== undefined) owed("getChatAttachment", "the chat task declares attachments");
-    if (isRecord(files) && files.send === true) owed("uploadChatAttachment", "the chat task lets the agent send files");
+    if (files !== undefined) owed("getAttachment", "the chat task declares attachments");
+    if (isRecord(files) && files.send === true) owed("uploadAttachment", "the chat task lets the agent send files");
     let newest: unknown;
     const sent = await send({ type: "send", sendId: `test-send-${assignment}`, text: "Conformance check" });
     if (isRecord(sent) && isRecord(sent.message)) newest = sent.message.id;
-    if (typeof call.connection.getChatMessages === "function") {
+    if (typeof call.connection.getTaskMessages === "function") {
       try {
-        const page: unknown = await call.connection.getChatMessages({ assignmentId: assignment, limit: 20 });
-        found.push(...validateChatMessages(page, { limit: 20 }, "connection.getChatMessages"));
+        const page: unknown = await call.connection.getTaskMessages({ assignmentId: assignment, limit: 20 });
+        found.push(...validateTaskMessages(page, { limit: 20 }, "connection.getTaskMessages"));
         if (isRecord(page) && Array.isArray(page.messages) && isRecord(page.messages[0])) newest = page.messages[0].id;
       } catch (error) {
-        refuse("connection.getChatMessages.rejected", "connection.getChatMessages", `getChatMessages rejected rather than answered: ${String(error)}`);
+        refuse("connection.getTaskMessages.rejected", "connection.getTaskMessages", `getTaskMessages rejected rather than answered: ${String(error)}`);
       }
     }
     if (typeof newest === "string") await send({ type: "mark-read", upTo: newest });

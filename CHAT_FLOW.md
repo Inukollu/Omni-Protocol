@@ -42,8 +42,8 @@ sequenceDiagram
   G->>A: Accept
   A->>P: execute accept
   P->>A: task-updated (in-progress)
-  A->>P: getChatMessages (newest page)
-  P->>A: chat-message (from the party)
+  A->>P: getTaskMessages (newest page)
+  P->>A: task-message (from the party)
   G->>A: Reply
   A->>P: execute send (sendId)
   P->>A: sent (the message, sendId echoed)
@@ -62,7 +62,7 @@ sequenceDiagram
 
 - **One agent can hold several chats at once.** How many is the agent's capacity on this provider.
 - **A chat is completed from where it stands.** The agent completes from `in-progress`, or from `completing` where the provider, or the agent's End chat, moved it there.
-- **Messages travel beside the task.** The task carries who is there, what waits and what is unread; messages arrive one at a time on `chat-message` and a page at a time from `getChatMessages`, which the agent application reloads after every snapshot.
+- **Messages travel beside the task.** The task carries who is there, what waits and what is unread; messages arrive one at a time on `task-message` and a page at a time from `getTaskMessages`, which the agent application reloads after every snapshot.
 - **A reply is sent once.** Each send carries a fresh `sendId`; one whose answer is lost is never sent again by itself.
 - **The customer leaving does not end the task.** The conversation says `left`; the agent still finishes the work.
 - **A chat is held like a call.** The `hold` capability offers it; the command is `hold`, then `resume`.

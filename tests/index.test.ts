@@ -232,7 +232,7 @@ describe("localizedText", () => {
           refused: () => undefined,
           disconnect,
           // A chat provider pages back through each conversation.
-          getChatMessages: async () => ({ status: "page" as const, messages: [] }),
+          getTaskMessages: async () => ({ status: "page" as const, messages: [] }),
         };
       },
     });

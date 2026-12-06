@@ -327,7 +327,7 @@ describe("assertAudioFollowsTheTask", () => {
     expect(rulesOf(() => assertAudioFollowsTheTask([chatOffered({ completionMode: "agent-command" }), chatUpdated("in-progress", { completionMode: "agent-command" }), chatEnded({ type: "completed", by: "agent" })]))).toEqual([]);
     expect(rulesOf(() => assertAudioFollowsTheTask([chatOffered(), chatUpdated("in-progress"), chatEnded({ type: "cancelled", by: "party" })]))).toEqual([]);
     // A message lands on the chat it names: one open, never one ended or never seen.
-    const message = (id: string, assignmentId: string) => env(id, { type: "chat-message", assignmentId, message: { id: "m-1", from: { role: "party" }, sentAt: at, text: "Hello" } });
+    const message = (id: string, assignmentId: string) => env(id, { type: "task-message", assignmentId, message: { id: "m-1", from: { role: "party" }, sentAt: at, text: "Hello" } });
     expect(rulesOf(() => assertAudioFollowsTheTask([chatOffered(), chatUpdated("in-progress"), message("c4", "alloc-c7"), chatUpdated("completing", {}, "c5"), chatEnded(completed)]))).toEqual([]);
     expect(rulesOf(() => assertAudioFollowsTheTask([chatOffered(), message("c4", "alloc-c8"), chatUpdated("in-progress"), chatUpdated("completing", {}, "c5"), chatEnded(completed)]))).toEqual(["stream.assignment.unknown"]);
     expect(rulesOf(() => assertAudioFollowsTheTask([chatOffered(), chatUpdated("in-progress"), chatUpdated("completing", {}, "c5"), chatEnded(completed), message("c10", "alloc-c7")]))).toEqual(["stream.assignment.ended"]);
@@ -995,7 +995,7 @@ function makeAdapter(overrides: AdapterOverrides = {}) {
         execute: async () => ({ status: "applied" }),
         disconnect,
         getUserDetails: async ids => ids.map(id => ({ id, displayName: `User ${id}`, timeZone: "Pacific/Chatham" })),
-        getChatMessages: async () => ({ status: "page", messages: [] }),
+        getTaskMessages: async () => ({ status: "page", messages: [] }),
         dial: async ({ dialId }) => ({ status: "dialling", dialId }),
         requestBreak: async () => ({ status: "requested" }),
         commitBreak: async () => ({ status: "committed" }),
@@ -1142,7 +1142,7 @@ describe("testAdapter", () => {
       "event.task-audio-started", "event.task-audio-ended", "event.task-ended", "event.dial-outcome", "event.announcement", "event.queue-summary",
       "event.diagnostic", "event.team-updated", "event.team-member-updated", "event.team-member-removed", "event.team-policies-updated",
       "event.contacts-updated", "event.calendar-updated", "event.shift-updated", "event.phone-updated", "event.next-call", "event.lined-up",
-      "event.labels-updated", "event.chat-message", "event.colleagues-updated", "event.conversation-updated", "event.conversation-removed",
+      "event.labels-updated", "event.task-message", "event.colleagues-updated", "event.conversation-updated", "event.conversation-removed",
     ];
     // The rich task lacks attributes, people on the call, a lead request and assistance.
     const rich = await run({});
@@ -2065,9 +2065,9 @@ describe("testAdapter requires each method the declarations call for", () => {
     expect(await rules({ manifest: declaring, snapshot, connection: failing })).toEqual(["connection.getColleagueMessages.rejected"]);
   });
 
-  it("getChatMessages() of every chat adapter, and on a chat call one reply, one page back and a read", async () => {
-    expect(await rules({ manifest: chatManifest, snapshot: chatSnapshot, connection: { getChatMessages: undefined } })).toEqual(["connection.getChatMessages.required"]);
-    expect(await rules({ connection: { getChatMessages: undefined } })).not.toContain("connection.getChatMessages.required");
+  it("getTaskMessages() of every chat adapter, and on a chat call one reply, one page back and a read", async () => {
+    expect(await rules({ manifest: chatManifest, snapshot: chatSnapshot, connection: { getTaskMessages: undefined } })).toEqual(["connection.getTaskMessages.required"]);
+    expect(await rules({ connection: { getTaskMessages: undefined } })).not.toContain("connection.getTaskMessages.required");
     const party = { id: "m-1", from: { role: "party" as const }, sentAt: "2026-08-21T09:01:00Z", text: "Where is my order?" };
     const chatTask = {
       assignmentId: "chat-7", title: "Order question", channel: "chat" as const, taskType: "Web chat", capabilities: {}, capabilitySource: "queue" as const,
@@ -2080,7 +2080,7 @@ describe("testAdapter requires each method the declarations call for", () => {
       const { adapter } = makeAdapter({
         manifest: chatManifest, snapshot: { ...chatSnapshot, tasks: [chatTask] } as unknown as Snapshot<"voice">, emit: on => { listener = on; },
         connection: {
-          getChatMessages: page as never,
+          getTaskMessages: page as never,
           execute: (async ({ command }: { command: { type: string; sendId: string; text: string; upTo?: string } }) => {
             commands.push(command.upTo === undefined ? command.type : `${command.type} ${command.upTo}`);
             if (command.type === "send") return sent(command);
@@ -2095,17 +2095,17 @@ describe("testAdapter requires each method the declarations call for", () => {
     const stored = (command: { sendId: string; text: string }) => ({ status: "sent", message: { id: "m-2", from: { role: "agent", userId: "1042" }, sentAt: "2026-08-21T09:02:00Z", text: command.text, sendId: command.sendId } });
     expect(await run(stored)).toEqual({ rules: [], commands: ["send", "mark-read m-1", "complete"] });
     // The message sent comes back without its sendId, from someone else, or as a note nobody asked for.
-    expect((await run(command => ({ ...stored(command), message: { ...stored(command).message, sendId: undefined } }))).rules).toEqual(["chat.send.sendId"]);
-    expect((await run(command => ({ ...stored(command), message: { ...stored(command).message, from: { role: "agent", userId: "A-9" } } }))).rules).toEqual(["chat.send.from"]);
-    expect((await run(command => ({ ...stored(command), message: { ...stored(command).message, internal: true } }))).rules).toEqual(["chat.send.internal"]);
-    expect((await run(() => ({ status: "applied" }))).rules).toEqual(["chat.send.result"]);
+    expect((await run(command => ({ ...stored(command), message: { ...stored(command).message, sendId: undefined } }))).rules).toEqual(["message.send.sendId"]);
+    expect((await run(command => ({ ...stored(command), message: { ...stored(command).message, from: { role: "agent", userId: "A-9" } } }))).rules).toEqual(["message.send.from"]);
+    expect((await run(command => ({ ...stored(command), message: { ...stored(command).message, internal: true } }))).rules).toEqual(["message.send.internal"]);
+    expect((await run(() => ({ status: "applied" }))).rules).toEqual(["message.send.result"]);
     // A page that is not newest first, and one that rejects.
     const older = { ...party, id: "m-0", sentAt: "2026-08-21T08:59:00Z" };
-    expect((await run(stored, async () => ({ status: "page", messages: [older, party] }))).rules).toEqual(["chat.page.order"]);
-    expect((await run(stored, async () => { throw new Error("chat down"); })).rules).toEqual(["connection.getChatMessages.rejected"]);
+    expect((await run(stored, async () => ({ status: "page", messages: [older, party] }))).rules).toEqual(["message.page.order"]);
+    expect((await run(stored, async () => { throw new Error("chat down"); })).rules).toEqual(["connection.getTaskMessages.rejected"]);
     // A chat with files owes the methods that fetch and send them.
     chatTask.capabilities = { attachments: { send: true } } as never;
-    expect((await run(stored)).rules).toEqual(["connection.getChatAttachment.required", "connection.uploadChatAttachment.required"]);
+    expect((await run(stored)).rules).toEqual(["connection.getAttachment.required", "connection.uploadAttachment.required"]);
   });
 
   it("openAudio(), of every voice adapter", async () => {

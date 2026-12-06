@@ -688,11 +688,11 @@ export type TaskCapabilities<C extends Channel = Channel> =
           typing?: Lockable<true>;
           /** Write internal notes: messages agents see and the party never does. */
           internalNotes?: Lockable<true>;
-          attachments?: Lockable<ChatAttachmentsCapability>;
+          attachments?: Lockable<AttachmentsCapability>;
           /** Hand the chat to another agent or queue; this agent's task ends `transferred`. */
-          transfer?: Lockable<ChatContactsCapability>;
+          transfer?: Lockable<TaskContactsCapability>;
           /** Bring another agent into the chat; this agent stays. */
-          invite?: Lockable<ChatContactsCapability>;
+          invite?: Lockable<TaskContactsCapability>;
           /** What the queue provides: content, never locked. */
           savedReplies?: SavedReply[];
         }
@@ -1054,7 +1054,7 @@ export interface ChatSendCommand {
   sendId: SendId;
   text: string;
   internal?: true;
-  /** Files uploaded for this task with `uploadChatAttachment`. */
+  /** Files uploaded for this task with `uploadAttachment`. */
   attachmentIds?: string[];
   /** The saved reply the text came from, as sent or edited. */
   savedReplyId?: string;
@@ -1177,6 +1177,71 @@ export type MessagesPage<M> =
   | { status: "page"; messages: M[]; next?: string }
   | { status: "failed"; failure: ProtocolFailure };
 
+/** Who wrote a message on a task. An agent, this one included, is named by user id. */
+export type MessageSender =
+  | { role: "party" }
+  | { role: "agent"; userId: UserId }
+  | { role: "bot"; name?: string }
+  | { role: "system" };
+
+/** A file on a message. Its contents are fetched through `getAttachment`. */
+export interface MessageAttachment {
+  id: string;
+  name: string;
+  /** The file's size in bytes, where the provider knows it. */
+  bytes?: number;
+  /** The file's media type, such as `image/png`, where the provider knows it. */
+  mediaType?: string;
+}
+
+/** Wording the provider publishes for the agent to send as it stands or edited. */
+export interface SavedReply {
+  id: string;
+  label: string;
+  text: string;
+  group?: string;
+}
+
+/** Files on a task. Present, the party's files arrive; `send` lets the agent send them too. */
+export interface AttachmentsCapability {
+  send?: true;
+  /** The largest file the agent may send, in bytes. */
+  maxBytes?: number;
+  /** The media types the agent may send. Absent, any. */
+  mediaTypes?: string[];
+}
+
+/** Whom the agent may hand a task to, or bring into it, by the provider's contact ids. */
+export interface TaskContactsCapability {
+  contactIds: string[];
+}
+
+export interface TaskMessagesRequest extends MessagesPageRequest {
+  assignmentId: AssignmentId;
+}
+
+export interface AttachmentRequest {
+  assignmentId: AssignmentId;
+  attachmentId: string;
+}
+
+/** `url` is short-lived: fetched when the agent opens the file, never stored. */
+export type AttachmentResult =
+  | { status: "ready"; url: string; expiresAt?: IsoTimestamp }
+  | { status: "failed"; failure: ProtocolFailure };
+
+export interface UploadRequest {
+  assignmentId: AssignmentId;
+  name: string;
+  mediaType: string;
+  data: ArrayBuffer;
+}
+
+/** `attachmentId` goes on the `send` that carries the file. */
+export type UploadResult =
+  | { status: "uploaded"; attachmentId: string }
+  | { status: "failed"; failure: ProtocolFailure };
+
 // ---------------------------------------------------------------------------
 // Colleague chat.
 // ---------------------------------------------------------------------------
@@ -1277,28 +1342,11 @@ export type ColleagueReadResult =
 // Customer chat: the conversation on a chat task.
 // ---------------------------------------------------------------------------
 
-/** Who wrote a message on a chat task. An agent, this one included, is named by user id. */
-export type ChatSender =
-  | { role: "party" }
-  | { role: "agent"; userId: UserId }
-  | { role: "bot"; name?: string }
-  | { role: "system" };
-
-/** A file on a message. Its contents are fetched through `getChatAttachment`. */
-export interface ChatAttachment {
-  id: string;
-  name: string;
-  /** The file's size in bytes, where the provider knows it. */
-  bytes?: number;
-  /** The file's media type, such as `image/png`, where the provider knows it. */
-  mediaType?: string;
-}
-
 export interface ChatMessage extends MessageBase {
-  from: ChatSender;
+  from: MessageSender;
   /** An internal note: seen by agents and never by the party. */
   internal?: true;
-  attachments?: ChatAttachment[];
+  attachments?: MessageAttachment[];
 }
 
 /** Whether the party is in the conversation: `idle` is there and quiet, `left` has gone. */
@@ -1309,7 +1357,7 @@ export interface ChatPartyPresence {
   since: IsoTimestamp;
 }
 
-/** The conversation on a chat task, as it stands. Its messages travel apart, on `chat-message` and `getChatMessages`. */
+/** The conversation on a chat task, as it stands. Its messages travel apart, on `task-message` and `getTaskMessages`. */
 export interface ChatConversation {
   presence: ChatPartyPresence;
   /** Since when the party's latest message has waited for an agent's reply. Absent when nothing waits. */
@@ -1324,54 +1372,6 @@ export interface ChatConversation {
   /** The id of the newest agent message the party has read. */
   readUpTo?: string;
 }
-
-/** Wording the provider publishes for the agent to send as it stands or edited. */
-export interface SavedReply {
-  id: string;
-  label: string;
-  text: string;
-  group?: string;
-}
-
-/** Files on a chat. Present, the party's files arrive; `send` lets the agent send them too. */
-export interface ChatAttachmentsCapability {
-  send?: true;
-  /** The largest file the agent may send, in bytes. */
-  maxBytes?: number;
-  /** The media types the agent may send. Absent, any. */
-  mediaTypes?: string[];
-}
-
-/** Whom the agent may hand a chat to, or bring into it, by the provider's contact ids. */
-export interface ChatContactsCapability {
-  contactIds: string[];
-}
-
-export interface ChatMessagesRequest extends MessagesPageRequest {
-  assignmentId: AssignmentId;
-}
-
-export interface ChatAttachmentRequest {
-  assignmentId: AssignmentId;
-  attachmentId: string;
-}
-
-/** `url` is short-lived: fetched when the agent opens the file, never stored. */
-export type ChatAttachmentResult =
-  | { status: "ready"; url: string; expiresAt?: IsoTimestamp }
-  | { status: "failed"; failure: ProtocolFailure };
-
-export interface ChatUploadRequest {
-  assignmentId: AssignmentId;
-  name: string;
-  mediaType: string;
-  data: ArrayBuffer;
-}
-
-/** `attachmentId` goes on the `send` that carries the file. */
-export type ChatUploadResult =
-  | { status: "uploaded"; attachmentId: string }
-  | { status: "failed"; failure: ProtocolFailure };
 
 // ---------------------------------------------------------------------------
 // Breaks.
@@ -1900,7 +1900,7 @@ export type ProviderEvent<C extends Channel = Channel> =
   | { type: "contacts-updated"; contacts: ContactEntry[] }
   | { type: "calendar-updated"; calendar: ScheduledActivity[] }
   /** One message on a chat task, whole: it replaces the message of that id, or adds it. */
-  | { type: "chat-message"; assignmentId: AssignmentId; message: ChatMessage }
+  | { type: "task-message"; assignmentId: AssignmentId; message: ChatMessage }
   /** Who the agent may message, whole. */
   | { type: "colleagues-updated"; colleagues: UserId[] }
   /** One conversation, whole: replaces the one of that id, or adds it. `message`, whole, is the message that changed it: it replaces the message of that id, or adds it. */
@@ -2004,10 +2004,10 @@ export interface Connection<C extends Channel = Channel> {
   /** Required when the manifest declares `idleCapabilities.callHistory`. */
   getCallHistory?(request: CallHistoryRequest): Promise<CallHistoryResult>;
   /** Required of every chat provider. */
-  getChatMessages?(request: ChatMessagesRequest): Promise<MessagesPage<ChatMessage>>;
-  /** Required where a chat task declares `attachments`; `uploadChatAttachment` where it declares `attachments.send`. */
-  getChatAttachment?(request: ChatAttachmentRequest): Promise<ChatAttachmentResult>;
-  uploadChatAttachment?(request: ChatUploadRequest): Promise<ChatUploadResult>;
+  getTaskMessages?(request: TaskMessagesRequest): Promise<MessagesPage<ChatMessage>>;
+  /** Required where a chat task declares `attachments`; `uploadAttachment` where it declares `attachments.send`. */
+  getAttachment?(request: AttachmentRequest): Promise<AttachmentResult>;
+  uploadAttachment?(request: UploadRequest): Promise<UploadResult>;
   /** Required together when the manifest declares `idleCapabilities.colleagueChat`; `getColleagueMessages` only with `history`. */
   findColleagues?(request: ColleagueSearchRequest): Promise<ColleagueSearchResult>;
   sendColleagueMessage?(request: ColleagueSendRequest): Promise<ColleagueSendResult>;

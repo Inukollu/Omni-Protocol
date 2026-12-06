@@ -25,27 +25,14 @@ policy on it.
 ## The conversation
 
 A chat task carries its conversation with the party: who is there, what waits, what is unread.
-Its messages travel apart from the task, one at a time on `chat-message` and a page at a time from
-`getChatMessages`, so a task republished on every change never carries the transcript.
+Its messages travel apart from the task, one at a time on `task-message` and a page at a time from
+`getTaskMessages`, so a task republished on every change never carries the transcript.
 
 ```ts
-type ChatSender =
-  | { role: "party" }
-  | { role: "agent"; userId: UserId }
-  | { role: "bot"; name?: string }
-  | { role: "system" };
-
-type ChatAttachment = {
-  id: string;
-  name: string;
-  bytes?: number;
-  mediaType?: string;
-};
-
 type ChatMessage = MessageBase & {
-  from: ChatSender;
+  from: MessageSender;
   internal?: true;
-  attachments?: ChatAttachment[];
+  attachments?: MessageAttachment[];
 };
 
 type ChatPresence = "present" | "idle" | "left";
@@ -64,47 +51,6 @@ type ChatConversation = {
   deliveredUpTo?: string;
   readUpTo?: string;
 };
-
-type SavedReply = {
-  id: string;
-  label: string;
-  text: string;
-  group?: string;
-};
-
-type ChatAttachmentsCapability = {
-  send?: true;
-  maxBytes?: number;
-  mediaTypes?: string[];
-};
-
-type ChatContactsCapability = {
-  contactIds: string[];
-};
-
-type ChatMessagesRequest = MessagesPageRequest & {
-  assignmentId: AssignmentId;
-};
-
-type ChatAttachmentRequest = {
-  assignmentId: AssignmentId;
-  attachmentId: string;
-};
-
-type ChatAttachmentResult =
-  | { status: "ready"; url: string; expiresAt?: IsoTimestamp }
-  | { status: "failed"; failure: ProtocolFailure };
-
-type ChatUploadRequest = {
-  assignmentId: AssignmentId;
-  name: string;
-  mediaType: string;
-  data: ArrayBuffer;
-};
-
-type ChatUploadResult =
-  | { status: "uploaded"; attachmentId: string }
-  | { status: "failed"; failure: ProtocolFailure };
 ```
 
 Every chat task the agent holds carries `conversation` (`chat.conversation.required`), and no
@@ -122,8 +68,8 @@ is restated whole on every `task-updated`, like everything on the task.
 
 ## Messages
 
-A message says who wrote it, when, and what (`chat.message.from`, `chat.message.sentAt`,
-`chat.message.text`):
+A message says who wrote it, when, and what (`message.from`, `message.sentAt`,
+`message.text`):
 
 - `party` is the customer.
 - `agent` is any agent, by user id: this agent, another one invited in, or a lead. Every such id
@@ -132,18 +78,18 @@ A message says who wrote it, when, and what (`chat.message.from`, `chat.message.
 - `system` is the platform's own line: the party joined, the chat was transferred.
 
 A message has text. One that carries files may have empty text. `internal` marks an internal
-note, which only an agent writes (`chat.message.internal`) and the party never sees. A message the
+note, which only an agent writes (`message.internal`) and the party never sees. A message the
 agent application sent carries its `sendId`.
 
-`chat-message` carries one message whole: it replaces the message of that id, or adds it. A
+`task-message` carries one message whole: it replaces the message of that id, or adds it. A
 message the provider changes -- a correction, a file now ready -- arrives again the same way.
 
 ## Reading and paging back
 
-`getChatMessages` reads one chat task's conversation a page at a time, answering a `MessagesPage`
-of `ChatMessage`: newest first (`chat.page.order`), at most `limit` (`chat.limit`), each message
-once (`chat.message.id.unique`). Every chat provider implements it
-(`connection.getChatMessages.required`).
+`getTaskMessages` reads one chat task's conversation a page at a time, answering a `MessagesPage`
+of `ChatMessage`: newest first (`message.page.order`), at most `limit` (`message.limit`), each message
+once (`message.id.unique`). Every chat provider implements it
+(`connection.getTaskMessages.required`).
 
 A snapshot carries no messages. After any snapshot, the agent application reloads the newest page
 of each chat it holds and merges by message id. A message missed while the transport was down,
@@ -166,8 +112,8 @@ transcript.
 - `savedReplyId` names the saved reply the text came from (`command.send.savedReply`).
 
 `send` is the one command answered `sent`, with the message as stored. The message carries the
-`sendId` back (`chat.send.sendId`), is from this agent (`chat.send.from`), and is internal exactly
-when the send was (`chat.send.internal`). `validateChatSendResult` holds the answer to the
+`sendId` back (`message.send.sendId`), is from this agent (`message.send.from`), and is internal exactly
+when the send was (`message.send.internal`). `validateChatSendResult` holds the answer to the
 command. A send whose result is unknown is not retried; the snapshot that follows, and the page
 reloaded after it, show whether it went.
 
@@ -181,20 +127,20 @@ its own. The party's typing and receipts arrive on the conversation as `partyTyp
 ## Files
 
 `attachments` declares files on this chat. Present, the party's files arrive on messages, and a
-message with files on a task without it is refused (`chat.attachment.capability`). With `send`,
+message with files on a task without it is refused (`message.attachment.capability`). With `send`,
 the agent may send files too, within `maxBytes` and `mediaTypes` where stated; both limit what the
 agent sends, so they come only with `send` (`task.attachments.send`).
 
 A file on a message is `{ id, name, bytes?, mediaType? }`, each id once on the message
-(`chat.attachment`, `chat.attachment.id.unique`). Its contents are fetched when the agent opens it:
-`getChatAttachment` answers a short-lived `url`, http or https (`chat.attachment.url`), with
+(`message.attachment`, `message.attachment.id.unique`). Its contents are fetched when the agent opens it:
+`getAttachment` answers a short-lived `url`, http or https (`message.attachment.url`), with
 `expiresAt` where it has one. The agent application never stores the link and asks again when it
 needs the file again.
 
-To send a file, the agent application uploads it with `uploadChatAttachment`, held to the task
-first with `validateChatUpload` (`chat.upload.capability`, `chat.upload.maxBytes`,
-`chat.upload.mediaType`), and sends the `attachmentId` it answers on a `send`. A chat task that
-declares `attachments` obliges `getChatAttachment`, and with `send`, `uploadChatAttachment`.
+To send a file, the agent application uploads it with `uploadAttachment`, held to the task
+first with `validateUpload` (`message.upload.capability`, `message.upload.maxBytes`,
+`message.upload.mediaType`), and sends the `attachmentId` it answers on a `send`. A chat task that
+declares `attachments` obliges `getAttachment`, and with `send`, `uploadAttachment`.
 
 ## Ending a chat
 
@@ -211,7 +157,7 @@ The conversation and the task end separately, as a call and its task do.
 ## Transfer and invite
 
 `transfer` hands the chat to a contact and `invite` brings one in. Each capability lists the
-contact ids the agent may pick (`task.chatContacts.contactIds`), each once; the command names one
+contact ids the agent may pick (`task.contacts.contactIds`), each once; the command names one
 of them (`command.transfer.contactId.unlisted`, `command.invite.contactId.unlisted`), in
 `in-progress`. A transfer may carry a `note` for whoever takes it.
 
@@ -231,5 +177,5 @@ Each method answers `failed` with a `ProtocolFailure`: `omni.unavailable` where 
 reach the chat now, `omni.assignment-not-found` where the task has ended.
 
 On a chat in `in-progress`, the harness sends one reply and holds its answer, reads the newest page
-(`validateChatMessages`), and marks the conversation read up to the newest message.
-`validateChatAttachment` holds a file's link, and `validateChatUpload` an upload.
+(`validateTaskMessages`), and marks the conversation read up to the newest message.
+`validateAttachment` holds a file's link, and `validateUpload` an upload.

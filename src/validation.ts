@@ -3,7 +3,7 @@
 
 import {
   type ChatPresence,
-  type ChatSender,
+  type MessageSender,
   RECORDING_ACTIONS,
   LEAD_COMMAND_CAPABILITY,
   SHIFT_EVENT_KINDS,
@@ -2408,9 +2408,9 @@ export function validateEventEnvelope(envelope: unknown, manifest: unknown, path
         validateContactEntriesInto(event.contacts, `${at}.contacts`, into, levels);
       }
       break;
-    case "chat-message":
-      into.require(channel === "chat", "event.chatMessage.channel", `${at}.type`, "only a chat provider publishes a chat's messages");
-      into.require(isAssignmentId(event.assignmentId), "event.chatMessage.assignmentId", `${at}.assignmentId`, "a message names the chat task it belongs to, by assignment");
+    case "task-message":
+      into.require(channel === "chat", "event.taskMessage.channel", `${at}.type`, "only a chat provider publishes a chat's messages");
+      into.require(isAssignmentId(event.assignmentId), "event.taskMessage.assignmentId", `${at}.assignmentId`, "a message names the chat task it belongs to, by assignment");
       validateChatMessageInto(event.message, `${at}.message`, into);
       break;
     case "colleagues-updated":
@@ -3421,7 +3421,7 @@ export function validateCallHistory(result: unknown, request: { since: string; l
 // ---------------------------------------------------------------------------
 
 const CHAT_PRESENCES = membersOf<ChatPresence>({ present: true, idle: true, left: true });
-const CHAT_SENDER_ROLES = membersOf<ChatSender["role"]>({ party: true, agent: true, bot: true, system: true });
+const SENDER_ROLES = membersOf<MessageSender["role"]>({ party: true, agent: true, bot: true, system: true });
 
 function validateChatAttachmentsCapability(value: unknown, path: string, into: Collector): void {
   if (!isPlainObject(value)) {
@@ -3442,10 +3442,10 @@ function validateChatAttachmentsCapability(value: unknown, path: string, into: C
 function validateChatContactsCapability(value: unknown, path: string, into: Collector): void {
   const ids = isPlainObject(value) ? value.contactIds : undefined;
   if (!Array.isArray(ids) || ids.length === 0 || !ids.every(isFilled)) {
-    into.add("task.chatContacts.contactIds", `${path}.contactIds`, "contactIds lists the contacts the agent may pick, by id: at least one");
+    into.add("task.contacts.contactIds", `${path}.contactIds`, "contactIds lists the contacts the agent may pick, by id: at least one");
     return;
   }
-  into.require(new Set(ids).size === ids.length, "task.chatContacts.contactIds.unique", `${path}.contactIds`, "each contact is listed once");
+  into.require(new Set(ids).size === ids.length, "task.contacts.contactIds.unique", `${path}.contactIds`, "each contact is listed once");
 }
 
 function validateSavedReplies(value: unknown, path: string, into: Collector): void {
@@ -3471,45 +3471,45 @@ function validateSavedReplies(value: unknown, path: string, into: Collector): vo
 }
 
 function validateChatSenderInto(value: unknown, path: string, into: Collector): void {
-  if (!isPlainObject(value) || !into.oneOf(value.role, CHAT_SENDER_ROLES, "chat.message.from", `${path}.role`)) return;
-  if (value.role === "agent") into.require(isUserId(value.userId), "chat.message.from", `${path}.userId`, "an agent is named by user id");
-  else into.require(value.userId === undefined, "chat.message.from", `${path}.userId`, `a ${String(value.role)} is not a user`);
-  if (value.name !== undefined) into.require(value.role === "bot" && isFilled(value.name), "chat.message.from", `${path}.name`, "only a bot carries a name, and not an empty one");
+  if (!isPlainObject(value) || !into.oneOf(value.role, SENDER_ROLES, "message.from", `${path}.role`)) return;
+  if (value.role === "agent") into.require(isUserId(value.userId), "message.from", `${path}.userId`, "an agent is named by user id");
+  else into.require(value.userId === undefined, "message.from", `${path}.userId`, `a ${String(value.role)} is not a user`);
+  if (value.name !== undefined) into.require(value.role === "bot" && isFilled(value.name), "message.from", `${path}.name`, "only a bot carries a name, and not an empty one");
 }
 
 function validateChatMessageInto(value: unknown, path: string, into: Collector): void {
   if (!isPlainObject(value)) {
-    into.add("chat.message.shape", path, "a message must be an object");
+    into.add("message.shape", path, "a message must be an object");
     return;
   }
-  into.filled(value.id, "chat.message.id", `${path}.id`, "a message needs the provider's id");
+  into.filled(value.id, "message.id", `${path}.id`, "a message needs the provider's id");
   validateChatSenderInto(value.from, `${path}.from`, into);
-  into.timestamp(value.sentAt, "chat.message.sentAt", `${path}.sentAt`);
+  into.timestamp(value.sentAt, "message.sentAt", `${path}.sentAt`);
   const files = Array.isArray(value.attachments) ? value.attachments : [];
-  into.require(typeof value.text === "string" && (value.text.trim().length > 0 || files.length > 0), "chat.message.text", `${path}.text`,
+  into.require(typeof value.text === "string" && (value.text.trim().length > 0 || files.length > 0), "message.text", `${path}.text`,
     "a message has text; one that carries files may have empty text");
-  if (value.sendId !== undefined) into.filled(value.sendId, "chat.message.sendId", `${path}.sendId`, "sendId, when present, is the agent application's id for the send");
+  if (value.sendId !== undefined) into.filled(value.sendId, "message.sendId", `${path}.sendId`, "sendId, when present, is the agent application's id for the send");
   if (value.internal !== undefined) {
-    into.require(value.internal === true && isPlainObject(value.from) && value.from.role === "agent", "chat.message.internal", `${path}.internal`,
+    into.require(value.internal === true && isPlainObject(value.from) && value.from.role === "agent", "message.internal", `${path}.internal`,
       "internal is declared by presence, and only an agent writes an internal note");
   }
   if (value.attachments === undefined) return;
-  if (!into.require(Array.isArray(value.attachments) && value.attachments.length > 0, "chat.attachment", `${path}.attachments`,
+  if (!into.require(Array.isArray(value.attachments) && value.attachments.length > 0, "message.attachment", `${path}.attachments`,
     "attachments lists the message's files: at least one, or omit it")) return;
   const seen = new Set<string>();
   files.forEach((file: unknown, index: number) => {
     const at = `${path}.attachments[${index}]`;
     if (!isPlainObject(file)) {
-      into.add("chat.attachment", at, "an attachment is { id, name, bytes?, mediaType? }");
+      into.add("message.attachment", at, "an attachment is { id, name, bytes?, mediaType? }");
       return;
     }
-    if (into.filled(file.id, "chat.attachment", `${at}.id`, "an attachment needs the provider's id")) {
-      into.require(!seen.has(file.id as string), "chat.attachment.id.unique", `${at}.id`, `${file.id} appears twice`);
+    if (into.filled(file.id, "message.attachment", `${at}.id`, "an attachment needs the provider's id")) {
+      into.require(!seen.has(file.id as string), "message.attachment.id.unique", `${at}.id`, `${file.id} appears twice`);
       seen.add(file.id as string);
     }
-    into.filled(file.name, "chat.attachment", `${at}.name`, "an attachment needs the file's name");
-    if (file.bytes !== undefined) into.require(Number.isInteger(file.bytes) && (file.bytes as number) >= 0, "chat.attachment", `${at}.bytes`, "bytes is a whole number, 0 or more");
-    if (file.mediaType !== undefined) into.filled(file.mediaType, "chat.attachment", `${at}.mediaType`, "a media type, when present, is not empty");
+    into.filled(file.name, "message.attachment", `${at}.name`, "an attachment needs the file's name");
+    if (file.bytes !== undefined) into.require(Number.isInteger(file.bytes) && (file.bytes as number) >= 0, "message.attachment", `${at}.bytes`, "bytes is a whole number, 0 or more");
+    if (file.mediaType !== undefined) into.filled(file.mediaType, "message.attachment", `${at}.mediaType`, "a media type, when present, is not empty");
   });
 }
 
@@ -3540,10 +3540,10 @@ function validateChatConversationInto(value: unknown, path: string, capabilities
   }
 }
 
-/** A message with files needs the task's attachments capability, which is what obliges getChatAttachment. */
+/** A message with files needs the task's attachments capability, which is what obliges getAttachment. */
 function validateFilesOfferedInto(message: unknown, capabilities: unknown, path: string, into: Collector): void {
   if (!isPlainObject(message) || message.attachments === undefined || !isPlainObject(capabilities)) return;
-  into.require(capabilities.attachments !== undefined, "chat.attachment.capability", path,
+  into.require(capabilities.attachments !== undefined, "message.attachment.capability", path,
     "a message carries files and the task declares no attachments: the agent application could not open them");
 }
 
@@ -3551,7 +3551,7 @@ function validateFilesOfferedInto(message: unknown, capabilities: unknown, path:
 export function validateChatSendResult(result: unknown, command: { sendId: string; internal?: true }, self?: UserId, path = "send"): ProtocolViolation[] {
   const into = new Collector();
   if (!isPlainObject(result) || (result.status !== "sent" && result.status !== "failed")) {
-    into.add("chat.send.result", path, "a send answers { status: \"sent\", message } or { status: \"failed\", failure }");
+    into.add("message.send.result", path, "a send answers { status: \"sent\", message } or { status: \"failed\", failure }");
     return into.violations;
   }
   if (result.status === "failed") {
@@ -3560,27 +3560,27 @@ export function validateChatSendResult(result: unknown, command: { sendId: strin
   }
   validateChatMessageInto(result.message, `${path}.message`, into);
   if (!isPlainObject(result.message)) return into.violations;
-  into.require(result.message.sendId === command.sendId, "chat.send.sendId", `${path}.message.sendId`, `the message sent under ${command.sendId} carries it back`);
+  into.require(result.message.sendId === command.sendId, "message.send.sendId", `${path}.message.sendId`, `the message sent under ${command.sendId} carries it back`);
   const from = result.message.from;
-  into.require(isPlainObject(from) && from.role === "agent" && (self === undefined || from.userId === self), "chat.send.from", `${path}.message.from`,
+  into.require(isPlainObject(from) && from.role === "agent" && (self === undefined || from.userId === self), "message.send.from", `${path}.message.from`,
     "the agent's own message is from the agent, by their user id");
-  into.require((result.message.internal === true) === (command.internal === true), "chat.send.internal", `${path}.message.internal`,
+  into.require((result.message.internal === true) === (command.internal === true), "message.send.internal", `${path}.message.internal`,
     command.internal === true ? "a note sent internal is stored internal" : "a reply to the party is not stored as an internal note");
   return into.violations;
 }
 
 /** One page of a chat task's conversation, held to its request. */
-export function validateChatMessages(result: unknown, request: { limit: number }, path = "getChatMessages"): ProtocolViolation[] {
+export function validateTaskMessages(result: unknown, request: { limit: number }, path = "getTaskMessages"): ProtocolViolation[] {
   const into = new Collector();
-  validatePageInto(result, request, path, "chat", into, (message, at) => validateChatMessageInto(message, at, into));
+  validatePageInto(result, request, path, "message", into, (message, at) => validateChatMessageInto(message, at, into));
   return into.violations;
 }
 
-/** What `getChatAttachment()` answered: a link to open now, never one to keep. */
-export function validateChatAttachment(result: unknown, path = "getChatAttachment"): ProtocolViolation[] {
+/** What `getAttachment()` answered: a link to open now, never one to keep. */
+export function validateAttachment(result: unknown, path = "getAttachment"): ProtocolViolation[] {
   const into = new Collector();
   if (!isPlainObject(result) || (result.status !== "ready" && result.status !== "failed")) {
-    into.add("chat.attachment.result", path, "getChatAttachment answers { status: \"ready\", url, expiresAt? } or { status: \"failed\", failure }");
+    into.add("message.attachment.result", path, "getAttachment answers { status: \"ready\", url, expiresAt? } or { status: \"failed\", failure }");
     return into.violations;
   }
   if (result.status === "failed") {
@@ -3589,42 +3589,42 @@ export function validateChatAttachment(result: unknown, path = "getChatAttachmen
   }
   let scheme: string | undefined;
   try { scheme = typeof result.url === "string" ? new URL(result.url).protocol : undefined; } catch { scheme = undefined; }
-  into.require(scheme !== undefined && (ALLOWED_BROWSER_URL_SCHEMES as readonly string[]).includes(scheme), "chat.attachment.url", `${path}.url`,
+  into.require(scheme !== undefined && (ALLOWED_BROWSER_URL_SCHEMES as readonly string[]).includes(scheme), "message.attachment.url", `${path}.url`,
     "url is an absolute http or https link to the file");
-  if (result.expiresAt !== undefined) into.timestamp(result.expiresAt, "chat.attachment.expiresAt", `${path}.expiresAt`);
+  if (result.expiresAt !== undefined) into.timestamp(result.expiresAt, "message.attachment.expiresAt", `${path}.expiresAt`);
   return into.violations;
 }
 
 /** The agent application's upload, held to the task as published; with the answer, the answer too. */
-export function validateChatUpload(request: unknown, task: unknown, result?: unknown, path = "uploadChatAttachment"): ProtocolViolation[] {
+export function validateUpload(request: unknown, task: unknown, result?: unknown, path = "uploadAttachment"): ProtocolViolation[] {
   const into = new Collector();
   const asked = isPlainObject(request) ? request : {};
   const capabilities = isPlainObject(task) && isPlainObject(task.capabilities) ? task.capabilities : {};
   const files = capabilities.attachments;
-  into.require(isPlainObject(files) && files.send === true, "chat.upload.capability", path, "the task does not let the agent send files: it declares no attachments.send");
-  into.filled(asked.name, "chat.upload.name", `${path}.name`, "an upload names the file");
-  if (into.filled(asked.mediaType, "chat.upload.mediaType", `${path}.mediaType`, "an upload states its media type") && isPlainObject(files) && Array.isArray(files.mediaTypes)) {
-    into.require(files.mediaTypes.includes(asked.mediaType), "chat.upload.mediaType", `${path}.mediaType`, `${describeValue(asked.mediaType)} is not a media type the task lets the agent send`);
+  into.require(isPlainObject(files) && files.send === true, "message.upload.capability", path, "the task does not let the agent send files: it declares no attachments.send");
+  into.filled(asked.name, "message.upload.name", `${path}.name`, "an upload names the file");
+  if (into.filled(asked.mediaType, "message.upload.mediaType", `${path}.mediaType`, "an upload states its media type") && isPlainObject(files) && Array.isArray(files.mediaTypes)) {
+    into.require(files.mediaTypes.includes(asked.mediaType), "message.upload.mediaType", `${path}.mediaType`, `${describeValue(asked.mediaType)} is not a media type the task lets the agent send`);
   }
   const size = asked.data instanceof ArrayBuffer ? asked.data.byteLength : undefined;
-  if (into.require(size !== undefined, "chat.upload.data", `${path}.data`, "data is the file's bytes, as an ArrayBuffer") && isPlainObject(files) && typeof files.maxBytes === "number") {
-    into.require(size! <= files.maxBytes, "chat.upload.maxBytes", `${path}.data`, `${size} bytes is over the ${files.maxBytes} the task allows`);
+  if (into.require(size !== undefined, "message.upload.data", `${path}.data`, "data is the file's bytes, as an ArrayBuffer") && isPlainObject(files) && typeof files.maxBytes === "number") {
+    into.require(size! <= files.maxBytes, "message.upload.maxBytes", `${path}.data`, `${size} bytes is over the ${files.maxBytes} the task allows`);
   }
   if (result === undefined) return into.violations;
   if (!isPlainObject(result) || (result.status !== "uploaded" && result.status !== "failed")) {
-    into.add("chat.upload.result", `${path}.result`, "uploadChatAttachment answers { status: \"uploaded\", attachmentId } or { status: \"failed\", failure }");
+    into.add("message.upload.result", `${path}.result`, "uploadAttachment answers { status: \"uploaded\", attachmentId } or { status: \"failed\", failure }");
   } else if (result.status === "failed") {
     validateFailureInto(result.failure, `${path}.result.failure`, into);
   } else {
-    into.filled(result.attachmentId, "chat.upload.attachmentId", `${path}.result.attachmentId`, "uploaded names the file for the send that carries it");
+    into.filled(result.attachmentId, "message.upload.attachmentId", `${path}.result.attachmentId`, "uploaded names the file for the send that carries it");
   }
   return into.violations;
 }
 
 /** One page of messages, newest first, held to its request. Colleague chat and a customer chat page alike. */
-function validatePageInto(result: unknown, request: { limit: number }, path: string, prefix: "chat" | "colleagueChat", into: Collector,
+function validatePageInto(result: unknown, request: { limit: number }, path: string, prefix: "message" | "colleagueChat", into: Collector,
   each: (message: unknown, at: string) => void): void {
-  const method = prefix === "chat" ? "getChatMessages" : "getColleagueMessages";
+  const method = prefix === "message" ? "getTaskMessages" : "getColleagueMessages";
   if (!isPlainObject(result) || (result.status !== "page" && result.status !== "failed")) {
     into.add(`${prefix}.page.shape`, path, `${method} answers { status: "page", messages, next? } or { status: "failed", failure }`);
     return;
@@ -3647,7 +3647,7 @@ function validatePageInto(result: unknown, request: { limit: number }, path: str
     each(message, at);
     if (!isPlainObject(message)) return;
     if (isFilled(message.id)) {
-      into.require(!ids.has(message.id as string), `${prefix}.message.id.unique`, `${at}.id`, `${message.id} appears twice`);
+      into.require(!ids.has(message.id as string), prefix === "message" ? "message.id.unique" : "colleagueChat.message.id.unique", `${at}.id`, `${message.id} appears twice`);
       ids.add(message.id as string);
     }
     if (isIsoTimestamp(message.sentAt)) {

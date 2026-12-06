@@ -658,9 +658,9 @@ type TaskCapabilities<C extends Channel = Channel> =
           endChat?: Lockable<true>;
           typing?: Lockable<true>;
           internalNotes?: Lockable<true>;
-          attachments?: Lockable<ChatAttachmentsCapability>;
-          transfer?: Lockable<ChatContactsCapability>;
-          invite?: Lockable<ChatContactsCapability>;
+          attachments?: Lockable<AttachmentsCapability>;
+          transfer?: Lockable<TaskContactsCapability>;
+          invite?: Lockable<TaskContactsCapability>;
           savedReplies?: SavedReply[];
         }
       : SharedTaskCapabilities & { decline?: Lockable<true>; schedule?: Lockable<true> };
@@ -1326,7 +1326,10 @@ type OpenAudioRequest = {
 ### Messages
 
 Colleague chat and a chat task carry messages the same way: one message shape, one send
-identity, one way back through the past.
+identity, one way back through the past. A task's messages share the rest too: who wrote them
+(`MessageSender`), their files (`MessageAttachment`, `getAttachment`, `uploadAttachment`), saved
+replies, and whom the work may go to (`TaskContactsCapability`). `guide/chat.md` says how a chat
+uses them.
 
 ```ts
 type SendId = string;
@@ -1345,6 +1348,60 @@ type MessagesPageRequest = {
 
 type MessagesPage<M> =
   | { status: "page"; messages: M[]; next?: string }
+  | { status: "failed"; failure: ProtocolFailure };
+
+type MessageSender =
+  | { role: "party" }
+  | { role: "agent"; userId: UserId }
+  | { role: "bot"; name?: string }
+  | { role: "system" };
+
+type MessageAttachment = {
+  id: string;
+  name: string;
+  bytes?: number;
+  mediaType?: string;
+};
+
+type SavedReply = {
+  id: string;
+  label: string;
+  text: string;
+  group?: string;
+};
+
+type AttachmentsCapability = {
+  send?: true;
+  maxBytes?: number;
+  mediaTypes?: string[];
+};
+
+type TaskContactsCapability = {
+  contactIds: string[];
+};
+
+type TaskMessagesRequest = MessagesPageRequest & {
+  assignmentId: AssignmentId;
+};
+
+type AttachmentRequest = {
+  assignmentId: AssignmentId;
+  attachmentId: string;
+};
+
+type AttachmentResult =
+  | { status: "ready"; url: string; expiresAt?: IsoTimestamp }
+  | { status: "failed"; failure: ProtocolFailure };
+
+type UploadRequest = {
+  assignmentId: AssignmentId;
+  name: string;
+  mediaType: string;
+  data: ArrayBuffer;
+};
+
+type UploadResult =
+  | { status: "uploaded"; attachmentId: string }
   | { status: "failed"; failure: ProtocolFailure };
 ```
 
@@ -1392,7 +1449,7 @@ type ProviderEvent<C extends Channel = Channel> =
   | { type: "team-policies-updated"; policies: TeamPolicies }
   | { type: "contacts-updated"; contacts: ContactEntry[] }
   | { type: "calendar-updated"; calendar: ScheduledActivity[] }
-  | { type: "chat-message"; assignmentId: AssignmentId; message: ChatMessage }
+  | { type: "task-message"; assignmentId: AssignmentId; message: ChatMessage }
   | { type: "colleagues-updated"; colleagues: UserId[] }
   | { type: "conversation-updated"; conversation: Conversation; message?: ColleagueMessage }
   | { type: "conversation-removed"; conversationId: ConversationId }
@@ -1445,9 +1502,9 @@ type Connection<C extends Channel = Channel> = {
   getUserDetails?(ids: UserId[]): Promise<User[]>;
   dial?(request: DialRequest): Promise<DialResult>;
   getCallHistory?(request: CallHistoryRequest): Promise<CallHistoryResult>;
-  getChatMessages?(request: ChatMessagesRequest): Promise<MessagesPage<ChatMessage>>;
-  getChatAttachment?(request: ChatAttachmentRequest): Promise<ChatAttachmentResult>;
-  uploadChatAttachment?(request: ChatUploadRequest): Promise<ChatUploadResult>;
+  getTaskMessages?(request: TaskMessagesRequest): Promise<MessagesPage<ChatMessage>>;
+  getAttachment?(request: AttachmentRequest): Promise<AttachmentResult>;
+  uploadAttachment?(request: UploadRequest): Promise<UploadResult>;
   findColleagues?(request: ColleagueSearchRequest): Promise<ColleagueSearchResult>;
   sendColleagueMessage?(request: ColleagueSendRequest): Promise<ColleagueSendResult>;
   getColleagueMessages?(request: ColleagueMessagesRequest): Promise<MessagesPage<ColleagueMessage>>;
@@ -2536,9 +2593,9 @@ surface in one place, and what obliges an adapter to implement each one.
 | `getCallHistory(request)` | The manifest declares `idleCapabilities.callHistory`. See **The agent's call history** in `guide/voice.md`. |
 | `findColleagues(request)`, `sendColleagueMessage(request)`, `markColleagueRead(request)`, `setColleagueTyping(request)` | The manifest declares `idleCapabilities.colleagueChat`. The four stand together. |
 | `getColleagueMessages(request)` | The manifest declares `idleCapabilities.colleagueChat` with `history`. See `guide/colleague-chat.md`. |
-| `getChatMessages(request)` | The manifest's `channel` is `chat`. See `guide/chat.md`. |
-| `getChatAttachment(request)` | A chat task declares `attachments`. |
-| `uploadChatAttachment(request)` | A chat task declares `attachments` with `send`. |
+| `getTaskMessages(request)` | The manifest's `channel` is `chat`. See `guide/chat.md`. |
+| `getAttachment(request)` | A chat task declares `attachments`. |
+| `uploadAttachment(request)` | A chat task declares `attachments` with `send`. |
 | `requestBreak(request)` | The user's capabilities include `breaks`. |
 | `commitBreak()` | The user's capabilities include `breaks`. Commit and cancel are not optional halves of it. |
 | `cancelBreak()` | The user's capabilities include `breaks`. |
@@ -2565,7 +2622,7 @@ Returns the provider's complete authoritative state at one point in time.
   `contacts-updated`, `calendar-updated`, `colleagues-updated`, `conversation-updated`,
   `conversation-removed`, `transport-status`, `snapshot` -- is dropped, because the
   snapshot accounts for it. An event that reports a transaction no snapshot carries --
-  `dial-outcome`, `diagnostic`, `announcement`, `queue-summary`, `chat-message` -- is applied after the snapshot,
+  `dial-outcome`, `diagnostic`, `announcement`, `queue-summary`, `task-message` -- is applied after the snapshot,
   in order: a dial's outcome delivered during a resync still ends the dial, and **Every dial has an
   outcome** holds through a snapshot. Events after it are applied in order.
 - `tasks` must contain every task currently owned by this agent for this provider.
@@ -3125,11 +3182,11 @@ change to a message's receipts arrives this way. See `guide/colleague-chat.md`.
 
 Takes one conversation off the agent's list, by id.
 
-### `chat-message`
+### `task-message`
 
 One message on a chat task, whole: it replaces the message of that id, or adds it. Only a chat
-provider publishes it (`event.chatMessage.channel`), naming the task's assignment
-(`event.chatMessage.assignmentId`); one naming an assignment that has ended, or one never seen, is
+provider publishes it (`event.taskMessage.channel`), naming the task's assignment
+(`event.taskMessage.assignmentId`); one naming an assignment that has ended, or one never seen, is
 refused (`stream.assignment.ended`, `stream.assignment.unknown`). A snapshot does not carry
 messages, so it is applied after one; see **Messages** in `guide/chat.md`.
 
