@@ -492,7 +492,7 @@ export interface HostRecording {
   execute(request: HostRecordingRequest): Promise<RecordingCommandResult>;
 }
 /** Recording applies or fails; it never dials. Rejection without result means unknown. */
-export type RecordingCommandResult = Exclude<TaskCommandResult, { status: "dialling" }>;
+export type RecordingCommandResult = Exclude<TaskCommandResult, { status: "dialling" } | { status: "sent" }>;
 export interface HostRecordingRequest {
   assignmentId: AssignmentId;
   command: RecordingCommand & { source: "host" };
@@ -678,7 +678,24 @@ export type TaskCapabilities<C extends Channel = Channel> =
         recording?: Lockable<TaskRecordingPolicy>;
       }
     : C extends "chat"
-      ? SharedTaskCapabilities & { decline?: Lockable<true>; hold?: Lockable<true>; schedule?: Lockable<true> }
+      ? SharedTaskCapabilities & {
+          decline?: Lockable<true>;
+          hold?: Lockable<true>;
+          schedule?: Lockable<true>;
+          /** Close the conversation for the party; the task moves to `completing`. Completion stays separate. */
+          endChat?: Lockable<true>;
+          /** Tell the party the agent is typing. */
+          typing?: Lockable<true>;
+          /** Write internal notes: messages agents see and the party never does. */
+          internalNotes?: Lockable<true>;
+          attachments?: Lockable<AttachmentsCapability>;
+          /** Hand the chat to another agent or queue; this agent's task ends `transferred`. */
+          transfer?: Lockable<TaskContactsCapability>;
+          /** Bring another agent into the chat; this agent stays. */
+          invite?: Lockable<TaskContactsCapability>;
+          /** What the queue provides: content, never locked. */
+          savedReplies?: SavedReply[];
+        }
       : SharedTaskCapabilities & { decline?: Lockable<true>; schedule?: Lockable<true> };
 
 // ---------------------------------------------------------------------------
@@ -929,8 +946,11 @@ export type Task<C extends Channel = Channel> = {
 } & TaskCompletion
   // onCall is this interaction's current room. Voice only.
   & (C extends "voice"
-    ? { recordings?: Recording[]; onCall?: OnCall[]; leadAssist?: TaskLeadAssist; takenOver?: TaskTakenOver; audio?: TaskAudioState }
-    : { recordings?: never; onCall?: never; leadAssist?: never; takenOver?: never; audio?: never });
+    ? { recordings?: Recording[]; onCall?: OnCall[]; leadAssist?: TaskLeadAssist; takenOver?: TaskTakenOver; audio?: TaskAudioState; conversation?: never }
+    : C extends "chat"
+      // The conversation with the party. Chat only.
+      ? { recordings?: never; onCall?: never; leadAssist?: never; takenOver?: never; audio?: never; conversation: ChatConversation }
+      : { recordings?: never; onCall?: never; leadAssist?: never; takenOver?: never; audio?: never; conversation?: never });
 
 /** The group a borrowed task came from, by the name agents know it by. */
 export interface LentFrom {
@@ -953,6 +973,8 @@ export type TaskOutcome =
   | { type: "cancelled"; by: "agent" | "provider" | "party"; reason?: string }
   /** An offer that ran out names `pending`; accepted work the platform gave up on names `confirmed`. */
   | { type: "expired"; phase: "pending" | "confirmed" }
+  /** The agent handed the work on; `contactId` is whom to, where the provider names it. */
+  | { type: "transferred"; contactId?: string }
   | { type: "failed"; failure: ProtocolFailure };
 
 // ---------------------------------------------------------------------------
@@ -962,7 +984,7 @@ export type TaskOutcome =
 export const TASK_COMMAND_NAMES = {
   voice: ["accept", "decline", "dial", "hold", "resume", "end-call", "terminate-call",
           "connect-back", "lead-assist", "add-to-call", "remove-from-call", "recording", "schedule", "complete"],
-  chat: ["accept", "decline", "hold", "resume", "schedule", "complete"],
+  chat: ["accept", "decline", "hold", "resume", "schedule", "send", "typing", "mark-read", "end-chat", "transfer", "invite", "complete"],
   email: ["accept", "decline", "schedule", "complete"],
 } as const;
 
@@ -1013,7 +1035,30 @@ export type ChatTaskCommand =
   | { type: "hold" }
   | { type: "resume" }
   | ScheduleCommand
+  | ChatSendCommand
+  /** Tell the party the agent started or stopped typing. Gated by `typing`. */
+  | { type: "typing"; typing: boolean }
+  /** Mark the conversation read up to the newest message the agent has seen. */
+  | { type: "mark-read"; upTo: string }
+  /** Close the conversation for the party. Gated by `endChat`. */
+  | { type: "end-chat" }
+  /** Hand the chat to a contact the `transfer` capability lists. */
+  | { type: "transfer"; contactId: string; note?: string }
+  /** Bring in a contact the `invite` capability lists. */
+  | { type: "invite"; contactId: string }
   | ({ type: "complete" } & OutcomePayload);
+
+/** A reply, or with `internal` a note. Answered `sent` with the message as stored. */
+export interface ChatSendCommand {
+  type: "send";
+  sendId: SendId;
+  text: string;
+  internal?: true;
+  /** Files uploaded for this task with `uploadAttachment`. */
+  attachmentIds?: string[];
+  /** The saved reply the text came from, as sent or edited. */
+  savedReplyId?: string;
+}
 
 export type EmailTaskCommand =
   | { type: "accept" }
@@ -1043,6 +1088,8 @@ export interface TaskCommandRequest<C extends Channel = Channel> {
 export type TaskCommandResult =
   | { status: "applied" }
   | { status: "dialling"; dialId: DialId }
+  /** A chat `send`: the message as stored, `sendId` echoed. */
+  | { status: "sent"; message: ChatMessage }
   | { status: "failed"; failure: ProtocolFailure };
 
 /** The dial a command places, by the host's identity for it; `undefined` for a command that dials nothing. */
@@ -1101,14 +1148,106 @@ export type CallHistoryResult =
   | { status: "failed"; failure: ProtocolFailure };
 
 // ---------------------------------------------------------------------------
+// Messages: what colleague chat and a customer chat share.
+// ---------------------------------------------------------------------------
+
+/** The agent application's id for one send, fresh for each. */
+export type SendId = string;
+
+/** One message, on either kind of chat. */
+export interface MessageBase {
+  /** The provider's id for the message, unique within its conversation. */
+  id: string;
+  sentAt: IsoTimestamp;
+  text: string;
+  /** On a message this agent application sent: the `sendId` it sent it under. */
+  sendId?: SendId;
+}
+
+/** One page back through a conversation. */
+export interface MessagesPageRequest {
+  /** The `next` of the page before, passed back untouched. Absent for the newest page. */
+  before?: string;
+  /** The most messages to return: a whole number, 1 or more. */
+  limit: number;
+}
+
+export type MessagesPage<M> =
+  /** Newest first. `next` is absent on the last page. */
+  | { status: "page"; messages: M[]; next?: string }
+  | { status: "failed"; failure: ProtocolFailure };
+
+/** Who wrote a message on a task. An agent, this one included, is named by user id. */
+export type MessageSender =
+  | { role: "party" }
+  | { role: "agent"; userId: UserId }
+  | { role: "bot"; name?: string }
+  | { role: "system" };
+
+/** A file on a message. Its contents are fetched through `getAttachment`. */
+export interface MessageAttachment {
+  id: string;
+  name: string;
+  /** The file's size in bytes, where the provider knows it. */
+  bytes?: number;
+  /** The file's media type, such as `image/png`, where the provider knows it. */
+  mediaType?: string;
+}
+
+/** Wording the provider publishes for the agent to send as it stands or edited. */
+export interface SavedReply {
+  id: string;
+  label: string;
+  text: string;
+  group?: string;
+}
+
+/** Files on a task. Present, the party's files arrive; `send` lets the agent send them too. */
+export interface AttachmentsCapability {
+  send?: true;
+  /** The largest file the agent may send, in bytes. */
+  maxBytes?: number;
+  /** The media types the agent may send. Absent, any. */
+  mediaTypes?: string[];
+}
+
+/** Whom the agent may hand a task to, or bring into it, by the provider's contact ids. */
+export interface TaskContactsCapability {
+  contactIds: string[];
+}
+
+export interface TaskMessagesRequest extends MessagesPageRequest {
+  assignmentId: AssignmentId;
+}
+
+export interface AttachmentRequest {
+  assignmentId: AssignmentId;
+  attachmentId: string;
+}
+
+/** `url` is short-lived: fetched when the agent opens the file, never stored. */
+export type AttachmentResult =
+  | { status: "ready"; url: string; expiresAt?: IsoTimestamp }
+  | { status: "failed"; failure: ProtocolFailure };
+
+export interface UploadRequest {
+  assignmentId: AssignmentId;
+  name: string;
+  mediaType: string;
+  data: ArrayBuffer;
+}
+
+/** `attachmentId` goes on the `send` that carries the file. */
+export type UploadResult =
+  | { status: "uploaded"; attachmentId: string }
+  | { status: "failed"; failure: ProtocolFailure };
+
+// ---------------------------------------------------------------------------
 // Colleague chat.
 // ---------------------------------------------------------------------------
 
 /** The provider's id for one conversation. */
 export type ConversationId = string;
-
-/** The agent application's id for one send, fresh for each. */
-export type ColleagueSendId = string;
 
 /** Declared by presence, `{}` included. `history` says the provider keeps past messages and pages them back. */
 export interface ColleagueChatCapability {
@@ -1120,15 +1259,9 @@ export type ColleagueReceipt =
   | { userId: UserId; state: "delivered" | "read"; reason?: never }
   | { userId: UserId; state: "not-delivered"; reason?: string };
 
-export interface ColleagueMessage {
-  /** The provider's id for the message, unique within its conversation. */
-  id: string;
+export interface ColleagueMessage extends MessageBase {
   /** A member of the conversation, or the signed-in user. */
   from: UserId;
-  sentAt: IsoTimestamp;
-  text: string;
-  /** On a message this agent application sent: the `sendId` it sent it under. */
-  sendId?: ColleagueSendId;
   /** Only on the signed-in user's own message: one entry per recipient that has a state. */
   receipts?: ColleagueReceipt[];
 }
@@ -1181,7 +1314,7 @@ export type ColleagueTarget =
   | { userId: UserId; conversationId?: never };
 
 export interface ColleagueSendRequest {
-  sendId: ColleagueSendId;
+  sendId: SendId;
   to: ColleagueTarget;
   text: string;
 }
@@ -1191,18 +1324,9 @@ export type ColleagueSendResult =
   | { status: "sent"; conversationId: ConversationId; message: ColleagueMessage }
   | { status: "failed"; failure: ProtocolFailure };
 
-export interface ColleagueMessagesRequest {
+export interface ColleagueMessagesRequest extends MessagesPageRequest {
   conversationId: ConversationId;
-  /** The `next` of the page before, passed back untouched. Absent for the newest page. */
-  before?: string;
-  /** The most messages to return: a whole number, 1 or more. */
-  limit: number;
 }
-
-export type ColleagueMessagesResult =
-  /** Newest first. `next` is absent on the last page. */
-  | { status: "page"; messages: ColleagueMessage[]; next?: string }
-  | { status: "failed"; failure: ProtocolFailure };
 
 export interface ColleagueReadRequest {
   conversationId: ConversationId;
@@ -1213,6 +1337,41 @@ export interface ColleagueReadRequest {
 export type ColleagueReadResult =
   | { status: "marked" }
   | { status: "failed"; failure: ProtocolFailure };
+
+// ---------------------------------------------------------------------------
+// Customer chat: the conversation on a chat task.
+// ---------------------------------------------------------------------------
+
+export interface ChatMessage extends MessageBase {
+  from: MessageSender;
+  /** An internal note: seen by agents and never by the party. */
+  internal?: true;
+  attachments?: MessageAttachment[];
+}
+
+/** Whether the party is in the conversation: `idle` is there and quiet, `left` has gone. */
+export type ChatPresence = "present" | "idle" | "left";
+
+export interface ChatPartyPresence {
+  state: ChatPresence;
+  since: IsoTimestamp;
+}
+
+/** The conversation on a chat task, as it stands. Its messages travel apart, on `task-message` and `getTaskMessages`. */
+export interface ChatConversation {
+  presence: ChatPartyPresence;
+  /** Since when the party's latest message has waited for an agent's reply. Absent when nothing waits. */
+  waitingSince?: IsoTimestamp;
+  /** Messages this agent has not read: a whole number, 0 or more. */
+  unread: number;
+  lastMessage?: ChatMessage;
+  /** The party is typing now. */
+  partyTyping?: true;
+  /** The id of the newest agent message the party's side has received. */
+  deliveredUpTo?: string;
+  /** The id of the newest agent message the party has read. */
+  readUpTo?: string;
+}
 
 // ---------------------------------------------------------------------------
 // Breaks.
@@ -1534,7 +1693,7 @@ export interface TeamMembers {
 /** A capability a team policy can name: any task control, new call, or a skill by its provider id. */
 export type PolicyKey =
   | Exclude<keyof TaskCapabilities<"voice">, keyof SharedTaskCapabilities>
-  | Exclude<keyof TaskCapabilities<"chat">, keyof SharedTaskCapabilities>
+  | Exclude<keyof TaskCapabilities<"chat">, keyof SharedTaskCapabilities | "savedReplies">
   | Exclude<keyof TaskCapabilities<"email">, keyof SharedTaskCapabilities>
   | "dial"
   | `skill:${string}`;
@@ -1740,6 +1899,8 @@ export type ProviderEvent<C extends Channel = Channel> =
   | { type: "team-policies-updated"; policies: TeamPolicies }
   | { type: "contacts-updated"; contacts: ContactEntry[] }
   | { type: "calendar-updated"; calendar: ScheduledActivity[] }
+  /** One message on a chat task, whole: it replaces the message of that id, or adds it. */
+  | { type: "task-message"; assignmentId: AssignmentId; message: ChatMessage }
   /** Who the agent may message, whole. */
   | { type: "colleagues-updated"; colleagues: UserId[] }
   /** One conversation, whole: replaces the one of that id, or adds it. `message`, whole, is the message that changed it: it replaces the message of that id, or adds it. */
@@ -1842,10 +2003,15 @@ export interface Connection<C extends Channel = Channel> {
   dial?(request: DialRequest): Promise<DialResult>;
   /** Required when the manifest declares `idleCapabilities.callHistory`. */
   getCallHistory?(request: CallHistoryRequest): Promise<CallHistoryResult>;
+  /** Required of every chat provider. */
+  getTaskMessages?(request: TaskMessagesRequest): Promise<MessagesPage<ChatMessage>>;
+  /** Required where a chat task declares `attachments`; `uploadAttachment` where it declares `attachments.send`. */
+  getAttachment?(request: AttachmentRequest): Promise<AttachmentResult>;
+  uploadAttachment?(request: UploadRequest): Promise<UploadResult>;
   /** Required together when the manifest declares `idleCapabilities.colleagueChat`; `getColleagueMessages` only with `history`. */
   findColleagues?(request: ColleagueSearchRequest): Promise<ColleagueSearchResult>;
   sendColleagueMessage?(request: ColleagueSendRequest): Promise<ColleagueSendResult>;
-  getColleagueMessages?(request: ColleagueMessagesRequest): Promise<ColleagueMessagesResult>;
+  getColleagueMessages?(request: ColleagueMessagesRequest): Promise<MessagesPage<ColleagueMessage>>;
   markColleagueRead?(request: ColleagueReadRequest): Promise<ColleagueReadResult>;
   setColleagueTyping?(request: ColleagueTypingRequest): Promise<ColleagueTypingResult>;
 

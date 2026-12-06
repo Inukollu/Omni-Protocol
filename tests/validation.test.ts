@@ -7,6 +7,10 @@ import {
   validateAuthenticationFailure,
   validateAuthenticationResult,
   validateCallHistory,
+  validateAttachment,
+  validateTaskMessages,
+  validateChatSendResult,
+  validateUpload,
   validateColleagueMessages,
   validateColleagueRead,
   validateColleagueSend,
@@ -146,9 +150,13 @@ const task = (over: Record<string, unknown> = {}) => {
     ...((over.phase ?? "in-progress") === "in-progress" || over.phase === "paused" ? { history: { steps: [{ step: "answered", at: "2026-08-21T09:00:00Z", by: "A-12" }] } } : {}),
     // A completing task with an allowance says how much is left; the fixture's wrap has just begun.
     ...(over.phase === "completing" && (over.wrapAllowance !== undefined || !("wrapAllowance" in over)) && !("wrapEndsInSeconds" in over) ? { wrapEndsInSeconds: (over.wrapAllowance as number | undefined) ?? 15 } : {}),
+    // A chat carries its conversation.
+    ...(over.channel === "chat" ? { conversation: chatConversation } : {}),
     ...over,
   };
 };
+
+const chatConversation = { presence: { state: "present", since: "2026-08-21T09:00:00Z" }, unread: 0 };
 
 const snapshot = (over: Record<string, unknown> = {}) => ({
   transport: "active",
@@ -677,6 +685,9 @@ describe("validateTeamMembers", () => {
     expect(policies({ telepathy: { setting: "on", setBy: "team" } })).toEqual(["team.policy.key"]);
     // Mute is the host's: no team sets a policy on it.
     expect(policies({ mute: { setting: "off", setBy: "team" } })).toEqual(["team.policy.key"]);
+    // A chat control is a policy; saved replies are the queue's content, and are not.
+    expect(policies({ endChat: { setting: "off", setBy: "team" } })).toEqual([]);
+    expect(policies({ savedReplies: { setting: "off", setBy: "team" } })).toEqual(["team.policy.key"]);
     expect(policies({ hold: "off" })).toEqual(["team.policy.shape"]);
     expect(policies({ hold: { setting: "maybe", setBy: "team" } })).toEqual(["team.policy.setting"]);
     expect(policies({ connectBack: { setting: "person", setBy: "team" } })).toEqual(["team.policy.person"]);
@@ -3144,5 +3155,164 @@ describe("colleague chat", () => {
     expect(of({ conversationId: "dm-1", upTo: "" }, { status: "marked" })).toEqual(["colleagueChat.read.upTo"]);
     expect(of({ conversationId: "", upTo: "m-2" }, { status: "marked" })).toEqual(["colleagueChat.conversation.id"]);
     expect(of({ conversationId: "dm-1", upTo: "m-2" }, { status: "read" })).toEqual(["colleagueChat.read.result"]);
+  });
+});
+
+describe("customer chat", () => {
+  const at = "2026-08-21T09:00:00Z";
+  const chat = (over: Record<string, unknown> = {}) => task({ channel: "chat", capabilities: {}, ...over });
+  const check = (over: Record<string, unknown> = {}) => rules(validateTask(chat(over), { levels: LEVELS, channel: "chat" }));
+  const conversation = (over: Record<string, unknown> = {}) => ({ conversation: { ...chatConversation, ...over } });
+  const party = { id: "m-1", from: { role: "party" }, sentAt: at, text: "Where is my order?" };
+
+  it("carries the conversation on a chat task and on no other", () => {
+    expect(check()).toEqual([]);
+    expect(check({ conversation: undefined })).toEqual(["chat.conversation.required"]);
+    expect(rules(validateTask(chat({ conversation: undefined }), { levels: LEVELS, channel: "chat", member: true }))).not.toContain("chat.conversation.required");
+    expect(rules(validateTask(task({ conversation: chatConversation }), { levels: LEVELS, channel: "voice" }))).toEqual(["chat.conversation.channel"]);
+    expect(check({ conversation: "open" })).toEqual(["chat.conversation.shape"]);
+  });
+
+  it("states the party's presence, what waits, what is unread, typing and receipts", () => {
+    expect(check(conversation({ presence: { state: "away", since: at } }))).toEqual(["chat.presence"]);
+    expect(check(conversation({ unread: -1 }))).toEqual(["chat.unread"]);
+    expect(check(conversation({ waitingSince: "soon" }))).toEqual(["chat.waitingSince"]);
+    expect(check(conversation({ waitingSince: at, partyTyping: true, deliveredUpTo: "m-2", readUpTo: "m-2", lastMessage: party }))).toEqual([]);
+    expect(check(conversation({ presence: { state: "left", since: at }, partyTyping: true }))).toEqual(["chat.partyTyping"]);
+    expect(check(conversation({ readUpTo: "m-2" }))).toEqual(["chat.readUpTo.delivered"]);
+    expect(check(conversation({ deliveredUpTo: "" }))).toEqual(["chat.receipt.upTo"]);
+  });
+
+  it("names who wrote each message, and lets only an agent write a note", () => {
+    const last = (message: Record<string, unknown>) => check(conversation({ lastMessage: { ...party, ...message } }));
+    expect(last({ from: { role: "agent", userId: "A-2" }, internal: true })).toEqual([]);
+    expect(last({ from: { role: "bot", name: "Helper" } })).toEqual([]);
+    expect(last({ from: { role: "system" } })).toEqual([]);
+    expect(last({ from: { role: "agent" } })).toEqual(["message.from"]);
+    expect(last({ from: { role: "party", name: "Lee" } })).toEqual(["message.from"]);
+    expect(last({ from: { role: "customer" } })).toEqual(["message.from"]);
+    expect(last({ internal: true })).toEqual(["message.internal"]);
+    expect(last({ text: "" })).toEqual(["message.text"]);
+    expect(last({ sentAt: "now" })).toEqual(["message.sentAt"]);
+    expect(last({ sendId: "" })).toEqual(["message.sendId"]);
+    expect(check(conversation({ lastMessage: "Hello" }))).toEqual(["message.shape"]);
+  });
+
+  it("lets a message carry files only on a task that declares attachments", () => {
+    const file = { id: "f-1", name: "receipt.png", bytes: 2048, mediaType: "image/png" };
+    const last = (message: Record<string, unknown>, capabilities: Record<string, unknown> = { attachments: {} }) =>
+      check({ capabilities, ...conversation({ lastMessage: { ...party, ...message } }) });
+    expect(last({ text: "", attachments: [file] })).toEqual([]);
+    expect(last({ attachments: [file] }, {})).toEqual(["message.attachment.capability"]);
+    expect(last({ attachments: [file, file] })).toEqual(["message.attachment.id.unique"]);
+    expect(last({ attachments: [{ ...file, bytes: -1 }] })).toEqual(["message.attachment"]);
+  });
+
+  it("declares the chat controls, and never locks saved replies", () => {
+    const capabilities = (over: Record<string, unknown>) => check({ capabilities: over });
+    expect(capabilities({ endChat: true, typing: true, internalNotes: { lockedBy: "team" }, attachments: { send: true, maxBytes: 1000, mediaTypes: ["image/png"] },
+      transfer: { contactIds: ["billing"] }, invite: { contactIds: ["A-2"] }, savedReplies: [{ id: "hi", label: "Greeting", text: "Hello!", group: "Openers" }] })).toEqual([]);
+    expect(capabilities({ attachments: { maxBytes: 1000 } })).toEqual(["task.attachments.send"]);
+    expect(capabilities({ attachments: { send: true, maxBytes: 0 } })).toEqual(["task.attachments.maxBytes"]);
+    expect(capabilities({ attachments: { send: true, mediaTypes: [] } })).toEqual(["task.attachments.mediaTypes"]);
+    expect(capabilities({ attachments: true })).toEqual(["task.attachments.shape"]);
+    expect(capabilities({ transfer: { contactIds: [] } })).toEqual(["task.contacts.contactIds"]);
+    expect(capabilities({ invite: { contactIds: ["A-2", "A-2"] } })).toEqual(["task.contacts.contactIds.unique"]);
+    expect(capabilities({ savedReplies: [{ id: "hi", label: "Greeting", text: "" }] })).toEqual(["task.savedReplies"]);
+    expect(capabilities({ savedReplies: [{ id: "hi", label: "A", text: "a" }, { id: "hi", label: "B", text: "b" }] })).toEqual(["task.savedReplies.id.unique"]);
+    expect(capabilities({ savedReplies: { lockedBy: "team" } })).toEqual(["task.capability.locked.unexpected"]);
+    expect(rules(validateTask(task({ capabilities: { endChat: true } }), { levels: LEVELS, channel: "voice" }))).toEqual(["task.capability.channel"]);
+  });
+
+  it("holds each chat command to its shape, the conversation phase and its capability", () => {
+    const capabilities = { internalNotes: true, typing: true, endChat: true, attachments: { send: true }, transfer: { contactIds: ["billing"] }, invite: { contactIds: ["A-2"] },
+      savedReplies: [{ id: "hi", label: "Greeting", text: "Hello!" }] };
+    const cmd = (command: Record<string, unknown>, over: Record<string, unknown> = {}) =>
+      rules(validateTaskCommand(command, chat({ capabilities, ...over }), "command", { levels: LEVELS }));
+    expect(cmd({ type: "send", sendId: "s-1", text: "Hello", savedReplyId: "hi" })).toEqual([]);
+    expect(cmd({ type: "send", sendId: "s-1", text: "", attachmentIds: ["f-1"] })).toEqual([]);
+    expect(cmd({ type: "send", sendId: "s-1", text: "Checked the order", internal: true })).toEqual([]);
+    expect(cmd({ type: "send", text: "Hello" })).toEqual(["command.send.sendId"]);
+    expect(cmd({ type: "send", sendId: "s-1", text: " " })).toEqual(["command.send.text"]);
+    expect(cmd({ type: "send", sendId: "s-1", text: "Hi", attachmentIds: [] })).toEqual(["command.send.attachmentIds"]);
+    expect(cmd({ type: "send", sendId: "s-1", text: "Hi", savedReplyId: "bye" })).toEqual(["command.send.savedReply"]);
+    expect(cmd({ type: "send", sendId: "s-1", text: "Hi", internal: false })).toEqual(["command.send.internal"]);
+    expect(rules(validateTaskCommand({ type: "transfer" }))).toEqual(["command.transfer.contactId"]);
+    expect(rules(validateTaskCommand({ type: "invite" }))).toEqual(["command.invite.contactId"]);
+    expect(rules(validateTaskCommand({ type: "transfer", contactId: "billing", note: "" }))).toEqual(["command.transfer.note"]);
+    expect(cmd({ type: "send", sendId: "s-1", text: "Hi", internal: true }, { capabilities: {} })).toEqual(["command.capability.internalNotes"]);
+    expect(cmd({ type: "send", sendId: "s-1", text: "Hi", attachmentIds: ["f-1"] }, { capabilities: { attachments: {} } })).toEqual(["command.send.attachments"]);
+    expect(cmd({ type: "send", sendId: "s-1", text: "Hi" }, { phase: "paused" })).toEqual(["command.phase.conversation"]);
+    expect(cmd({ type: "send", sendId: "s-1", text: "Hi" }, { phase: "completing" })).toEqual(["command.phase.conversation"]);
+    expect(cmd({ type: "typing", typing: true })).toEqual([]);
+    expect(cmd({ type: "typing", typing: "yes" })).toEqual(["command.typing.typing"]);
+    expect(cmd({ type: "typing", typing: false }, { capabilities: {} })).toEqual(["command.capability.typing"]);
+    expect(cmd({ type: "mark-read", upTo: "m-1" }, { phase: "completing" })).toEqual([]);
+    expect(cmd({ type: "mark-read" })).toEqual(["command.markRead.upTo"]);
+    expect(cmd({ type: "end-chat" })).toEqual([]);
+    expect(cmd({ type: "end-chat" }, { capabilities: { endChat: { lockedBy: "team" } } })).toEqual(["command.capability.locked"]);
+    expect(cmd({ type: "transfer", contactId: "billing", note: "Refund over limit" })).toEqual([]);
+    expect(cmd({ type: "transfer", contactId: "sales" })).toEqual(["command.transfer.contactId.unlisted"]);
+    expect(cmd({ type: "invite", contactId: "A-2" })).toEqual([]);
+    expect(cmd({ type: "invite", contactId: "A-3" })).toEqual(["command.invite.contactId.unlisted"]);
+    expect(cmd({ type: "invite", contactId: "A-2", note: "Help" })).toEqual(["command.field"]);
+    expect(cmd({ type: "invite", contactId: "A-2" }, { capabilities: {} })).toEqual(["command.capability.invite"]);
+    expect(rules(validateTaskCommand({ type: "send", sendId: "s-1", text: "Hi" }, task(), "command", { levels: LEVELS }))).toEqual(["command.type"]);
+  });
+
+  it("answers a send with the message as stored, its sendId and its sender", () => {
+    const stored = { status: "sent", message: { id: "m-2", from: { role: "agent", userId: "A-1" }, sentAt: at, text: "Hello", sendId: "s-1" } };
+    expect(rules(validateChatSendResult(stored, { sendId: "s-1" }, "A-1"))).toEqual([]);
+    expect(rules(validateChatSendResult(stored, { sendId: "s-2" }, "A-1"))).toEqual(["message.send.sendId"]);
+    expect(rules(validateChatSendResult(stored, { sendId: "s-1" }, "A-9"))).toEqual(["message.send.from"]);
+    expect(rules(validateChatSendResult(stored, { sendId: "s-1", internal: true }, "A-1"))).toEqual(["message.send.internal"]);
+    expect(rules(validateChatSendResult({ status: "applied" }, { sendId: "s-1" }))).toEqual(["message.send.result"]);
+    expect(rules(validateChatSendResult({ status: "failed", failure: { code: "omni.unavailable", message: "Down", retryable: true } }, { sendId: "s-1" }))).toEqual([]);
+  });
+
+  it("pages back newest first, within the limit", () => {
+    const older = { ...party, id: "m-0", sentAt: "2026-08-21T08:59:00Z" };
+    expect(rules(validateTaskMessages({ status: "page", messages: [party, older], next: "c-2" }, { limit: 2 }))).toEqual([]);
+    expect(rules(validateTaskMessages({ status: "page", messages: [older, party] }, { limit: 2 }))).toEqual(["message.page.order"]);
+    expect(rules(validateTaskMessages({ status: "page", messages: [party, older] }, { limit: 1 }))).toEqual(["message.limit"]);
+    expect(rules(validateTaskMessages({ status: "page", messages: [party, party] }, { limit: 2 }))).toEqual(["message.id.unique"]);
+    expect(rules(validateTaskMessages({ status: "page", messages: [party], next: "" }, { limit: 2 }))).toEqual(["message.page.next"]);
+    expect(rules(validateTaskMessages({ messages: [] }, { limit: 2 }))).toEqual(["message.page.shape"]);
+    expect(rules(validateTaskMessages({ status: "page" }, { limit: 2 }))).toEqual(["message.page.messages"]);
+  });
+
+  it("fetches a file through a short-lived link, and holds an upload to the task", () => {
+    expect(rules(validateAttachment({ status: "ready", url: "https://files.example.com/f-1?sig=x", expiresAt: at }))).toEqual([]);
+    expect(rules(validateAttachment({ status: "ready", url: "file:///tmp/f-1" }))).toEqual(["message.attachment.url"]);
+    expect(rules(validateAttachment({ status: "ready", url: "https://files.example.com/f-1", expiresAt: "later" }))).toEqual(["message.attachment.expiresAt"]);
+    expect(rules(validateAttachment({ url: "https://files.example.com/f-1" }))).toEqual(["message.attachment.result"]);
+    const sending = chat({ capabilities: { attachments: { send: true, maxBytes: 4, mediaTypes: ["image/png"] } } });
+    const upload = (over: Record<string, unknown> = {}) => ({ assignmentId: "alloc-42", name: "receipt.png", mediaType: "image/png", data: new ArrayBuffer(4), ...over });
+    expect(rules(validateUpload(upload(), sending, { status: "uploaded", attachmentId: "f-9" }))).toEqual([]);
+    expect(rules(validateUpload(upload({ data: new ArrayBuffer(5) }), sending))).toEqual(["message.upload.maxBytes"]);
+    expect(rules(validateUpload(upload({ mediaType: "application/pdf" }), sending))).toEqual(["message.upload.mediaType"]);
+    expect(rules(validateUpload(upload({ data: "bytes" }), sending))).toEqual(["message.upload.data"]);
+    expect(rules(validateUpload(upload({ name: "" }), sending))).toEqual(["message.upload.name"]);
+    expect(rules(validateUpload(upload(), chat({ capabilities: { attachments: {} } })))).toEqual(["message.upload.capability"]);
+    expect(rules(validateUpload(upload(), sending, { status: "uploaded" }))).toEqual(["message.upload.attachmentId"]);
+    expect(rules(validateUpload(upload(), sending, { status: "done" }))).toEqual(["message.upload.result"]);
+  });
+
+  it("publishes a message on a task-message event, only on a chat provider, and counts a wait on the provider's clock", () => {
+    const chatManifest = manifest({ channel: "chat" });
+    expect(rules(validateEventEnvelope(envelope({ type: "task-message", assignmentId: "alloc-42", message: party }), chatManifest))).toEqual([]);
+    expect(rules(validateEventEnvelope(envelope({ type: "task-message", assignmentId: "alloc-42", message: party }), manifest()))).toEqual(["event.taskMessage.channel"]);
+    expect(rules(validateEventEnvelope(envelope({ type: "task-message", message: party }), chatManifest))).toEqual(["event.taskMessage.assignmentId"]);
+    expect(rules(validateEventEnvelope(envelope({ type: "task-message", assignmentId: "alloc-42", message: { ...party, id: "" } }), chatManifest))).toEqual(["message.id"]);
+    const waiting = chat(conversation({ waitingSince: at }));
+    expect(rules(validateEventEnvelope(envelope({ type: "task-updated", task: waiting }), chatManifest))).toEqual(["manifest.timeCheck.required"]);
+    expect(rules(validateEventEnvelope(envelope({ type: "task-updated", task: waiting }), { ...chatManifest, timeCheck: true }))).toEqual([]);
+  });
+
+  it("ends a transferred task naming whom to, where the provider knows", () => {
+    const ended = (outcome: Record<string, unknown>) => rules(validateEventEnvelope(envelope({ type: "task-ended", assignmentId: "alloc-42", outcome }), manifest({ channel: "chat" })));
+    expect(ended({ type: "transferred", contactId: "billing" })).toEqual([]);
+    expect(ended({ type: "transferred" })).toEqual([]);
+    expect(ended({ type: "transferred", contactId: "" })).toEqual(["event.taskEnded.outcome.transferred"]);
   });
 });

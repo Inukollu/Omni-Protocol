@@ -15,9 +15,9 @@ stateDiagram-v2
   confirmed --> in_progress: chat begins
   in_progress --> paused: pause
   paused --> in_progress: resume
-  in_progress --> completing: the conversation ends and follow-up work remains
+  in_progress --> completing: the conversation ends (end chat, or the provider closes it) and follow-up work remains
   paused --> completing: the conversation ends while paused
-  in_progress --> [*]: complete (task-ended)
+  in_progress --> [*]: complete or transfer (task-ended)
   completing --> [*]: complete (task-ended)
 
   state "in-progress" as in_progress
@@ -42,6 +42,11 @@ sequenceDiagram
   G->>A: Accept
   A->>P: execute accept
   P->>A: task-updated (in-progress)
+  A->>P: getTaskMessages (newest page)
+  P->>A: task-message (from the party)
+  G->>A: Reply
+  A->>P: execute send (sendId)
+  P->>A: sent (the message, sendId echoed)
   G->>A: Hold
   A->>P: execute hold
   P->>A: task-updated (paused)
@@ -56,6 +61,9 @@ sequenceDiagram
 ## Rules worth knowing
 
 - **One agent can hold several chats at once.** How many is the agent's capacity on this provider.
-- **A chat is completed from where it stands.** There is no call to end, so the agent completes from `in-progress`, or from `completing` where the provider moved it there.
+- **A chat is completed from where it stands.** The agent completes from `in-progress`, or from `completing` where the provider, or the agent's End chat, moved it there.
+- **Messages travel beside the task.** The task carries who is there, what waits and what is unread; messages arrive one at a time on `task-message` and a page at a time from `getTaskMessages`, which the agent application reloads after every snapshot.
+- **A reply is sent once.** Each send carries a fresh `sendId`; one whose answer is lost is never sent again by itself.
+- **The customer leaving does not end the task.** The conversation says `left`; the agent still finishes the work.
 - **A chat is held like a call.** The `hold` capability offers it; the command is `hold`, then `resume`.
 - **Every offer is owed an ending.** Whatever happens to the chat, the provider sends `task-ended`.

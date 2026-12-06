@@ -22,7 +22,6 @@ idleCapabilities: { colleagueChat: { history: true } }  // keeps past messages a
 
 ```ts
 type ConversationId = string;
-type ColleagueSendId = string;
 
 type ColleagueChatCapability = {
   history?: true;
@@ -32,12 +31,8 @@ type ColleagueReceipt =
   | { userId: UserId; state: "delivered" | "read"; reason?: never }
   | { userId: UserId; state: "not-delivered"; reason?: string };
 
-type ColleagueMessage = {
-  id: string;
+type ColleagueMessage = MessageBase & {
   from: UserId;
-  sentAt: IsoTimestamp;
-  text: string;
-  sendId?: ColleagueSendId;
   receipts?: ColleagueReceipt[];
 };
 
@@ -71,7 +66,7 @@ type ColleagueTarget =
   | { userId: UserId; conversationId?: never };
 
 type ColleagueSendRequest = {
-  sendId: ColleagueSendId;
+  sendId: SendId;
   to: ColleagueTarget;
   text: string;
 };
@@ -80,15 +75,9 @@ type ColleagueSendResult =
   | { status: "sent"; conversationId: ConversationId; message: ColleagueMessage }
   | { status: "failed"; failure: ProtocolFailure };
 
-type ColleagueMessagesRequest = {
+type ColleagueMessagesRequest = MessagesPageRequest & {
   conversationId: ConversationId;
-  before?: string;
-  limit: number;
 };
-
-type ColleagueMessagesResult =
-  | { status: "page"; messages: ColleagueMessage[]; next?: string }
-  | { status: "failed"; failure: ProtocolFailure };
 
 type ColleagueReadRequest = {
   conversationId: ConversationId;
@@ -183,7 +172,8 @@ seen (`colleagueChat.read.upTo`), and answers `marked`. The `unread` that follow
 `conversation-updated`.
 
 With `history`, `getColleagueMessages` reads one conversation a page at a time, newest first
-(`colleagueChat.page.order`).
+(`colleagueChat.page.order`), answering a `MessagesPage` of `ColleagueMessage`; see **Messages** in
+`guide.md`.
 
 - `limit` is the most messages to return, 1 or more (`colleagueChat.limit`).
 - `before` is the previous page's `next`, passed back untouched. The newest page has none.

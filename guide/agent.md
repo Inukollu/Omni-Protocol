@@ -273,7 +273,7 @@ audio:
 | Channel | Wrap allowance starts at |
 | --- | --- |
 | Voice and any channel with real-time audio | The `task-audio-ended` event |
-| Chat | The `task-updated` that moves the task to `completing`: the provider's word that the conversation is closed on its side; what is left arrives on that publication as `wrapEndsInSeconds` and is counted down from receipt |
+| Chat | The `task-updated` that moves the task to `completing`: the provider's word that the conversation is closed on its side, whether the provider closed it or the agent's `end-chat` did; what is left arrives on that publication as `wrapEndsInSeconds` and is counted down from receipt |
 | Email | The `task-updated` that moves the task to `completing`: the provider's word that the platform has accepted the outgoing message; what is left arrives on that publication as `wrapEndsInSeconds` and is counted down from receipt |
 | Other non-audio channels | The `task-updated` that moves the task to `completing` |
 
@@ -931,6 +931,10 @@ is authorized by what the provider declared, or by the phase it is issued in:
 | `lead-assist` with `action: "request"` or `"cancel"` | The `leadAssist` capability. `cancel` needs a request standing -- `Task.leadAssist` with `stage: "requested"`. |
 | `add-to-call` | The `addToCall` capability, and a `contactId` from the provider's contacts, or a typed `number` where the capability says `any-number` (`command.addToCall.number.contactsOnly`), never both (`command.addToCall.number.both`). |
 | `custom` | A control the task published under `capabilities.custom`, by its `id` (`command.capability.custom`), carrying a non-empty string for each `required` prompt field and strings for any optional fields supplied (`command.custom.prompt`). A toggle carries its target `on` boolean (`command.custom.on`). |
+| `send` | Nothing, in `in-progress` (`command.phase.conversation`): a chat is there to be answered. A note needs `internalNotes`, a file `attachments` with `send`, and a `savedReplyId` a reply the task published. See **Sending** in `guide/chat.md`. |
+| `mark-read` | Nothing, in any phase. |
+| `typing`, `end-chat` | The `typing` or `endChat` capability, in `in-progress`. |
+| `transfer`, `invite` | The capability of that name, in `in-progress`, and a `contactId` it lists. |
 | Everything else | Its own named capability. |
 
 **A control on the contact belongs to the interaction phases**, `in-progress` and `paused`:
