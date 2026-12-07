@@ -62,7 +62,7 @@ are used precisely throughout and mean nothing looser here.
 | **Dial** | One outbound call the agent application asks a provider to place — from the idle dialpad, a preview's Call, an add to the call, or a connect-back. Identified by the agent application's `dialId`, accepted as `dialling`, and ended by exactly one `dial-outcome`. See **Every dial has an outcome** in `guide/voice.md`. |
 | **Listen** | A lead's channel in a member's call, unasked, from the team member list: `listen` in silence, `coach` heard by the agent alone, `join-call` heard by everyone. It is a team act naming the member, never a task on the lead's computer; `listen` and `coach` leave no trace on the member's task, while a lead heard by everyone is on its `onCall` as an `agent`. Every lead sees every lead on the call. A lead who wants the call takes it over. See **Listening to a call** in `guide/lead.md`. |
 | **Colleague chat** | Agents and leads messaging each other inside the desk, from a provider that declares `colleagueChat`. It is not a task and not the `chat` channel: nothing in it is assigned, offered or wrapped. See `guide/colleague-chat.md`. |
-| **Conversation** | One thread of messages. In colleague chat, `direct` with one colleague, a `group`, or a `team`: a lead's team, with its members. On a chat task, the task's `conversation` with the party. |
+| **Conversation** | One thread of messages. In colleague chat, `direct` with one colleague, a `group`, or a `team`: a lead's team, with its members. On a chat or an email task, the task's `conversation` with the party: a chat, or an email thread. |
 | **Message** | One entry in a conversation, from someone, at a time, with text: `MessageBase`, which colleague chat and a chat task share. A message the agent application sent carries its `sendId`. |
 | **On the call** | Who a voice task's audio joins, or is bringing in, as the provider states it on the task's `onCall`: the party, the agents, and anyone added from the moment their dial is placed. |
 
@@ -663,7 +663,16 @@ type TaskCapabilities<C extends Channel = Channel> =
           invite?: Lockable<TaskContactsCapability>;
           savedReplies?: SavedReply[];
         }
-      : SharedTaskCapabilities & { decline?: Lockable<true>; schedule?: Lockable<true> };
+      : SharedTaskCapabilities & {
+          decline?: Lockable<true>;
+          schedule?: Lockable<true>;
+          replyAll?: Lockable<true>;
+          forward?: Lockable<ForwardCapability>;
+          internalNotes?: Lockable<true>;
+          attachments?: Lockable<AttachmentsCapability>;
+          transfer?: Lockable<TaskContactsCapability>;
+          savedReplies?: SavedReply[];
+        };
 ```
 
 The channel arms are why `Task<"email">` rejects `hold` at compile time rather than at runtime.
@@ -849,7 +858,7 @@ type Task<C extends Channel = Channel> = {
     ? { recordings?: Recording[]; onCall?: OnCall[]; leadAssist?: TaskLeadAssist; takenOver?: TaskTakenOver; audio?: TaskAudioState; conversation?: never }
     : C extends "chat"
       ? { recordings?: never; onCall?: never; leadAssist?: never; takenOver?: never; audio?: never; conversation: ChatConversation }
-      : { recordings?: never; onCall?: never; leadAssist?: never; takenOver?: never; audio?: never; conversation?: never }
+      : { recordings?: never; onCall?: never; leadAssist?: never; takenOver?: never; audio?: never; conversation: EmailConversation }
 );
 
 type PreviewDeadline = "provider-dials" | "host-dials" | "waits";
@@ -890,7 +899,7 @@ const TASK_COMMAND_NAMES = {
     "complete",
   ],
   chat: ["accept", "decline", "hold", "resume", "schedule", "send", "typing", "mark-read", "end-chat", "transfer", "invite", "complete"],
-  email: ["accept", "decline", "schedule", "complete"],
+  email: ["accept", "decline", "schedule", "send", "mark-read", "transfer", "complete"],
 } as const;
 
 type TaskCommandName<C extends keyof typeof TASK_COMMAND_NAMES> =
@@ -946,7 +955,23 @@ type EmailTaskCommand =
   | { type: "accept" }
   | { type: "decline" }
   | ScheduleCommand
+  | EmailSendCommand
+  | { type: "mark-read"; upTo: string }
+  | { type: "transfer"; contactId: string; note?: string }
   | ({ type: "complete" } & OutcomePayload);
+
+type EmailSendCommand = {
+  type: "send";
+  sendId: SendId;
+  text: string;
+  html?: string;
+  attachmentIds?: string[];
+  savedReplyId?: string;
+} & (
+  | { internal: true; mode?: never; inReplyTo?: never; to?: never; cc?: never }
+  | { mode: "reply" | "reply-all"; inReplyTo: string; cc?: EmailAddress[]; internal?: never; to?: never }
+  | { mode: "forward"; inReplyTo: string; to: EmailAddress[]; cc?: EmailAddress[]; internal?: never }
+);
 
 type CustomTaskCommand = { type: "custom"; name: string; [key: string]: unknown };
 
@@ -962,13 +987,13 @@ type TaskCommandRequest<C extends Channel = Channel> = {
 type TaskCommandResult =
   | { status: "applied" }
   | { status: "dialling"; dialId: DialId }
-  | { status: "sent"; message: ChatMessage }
+  | { status: "sent"; message: TaskMessage }
   | { status: "failed"; failure: ProtocolFailure };
 ```
 
-A chat `send` is the one command answered `sent`, with the message as stored; see **Sending** in
-`guide/chat.md`. Its answer is held with `validateChatSendResult`, every other command's with
-`validateResult`.
+A `send`, on a chat or an email, is the one command answered `sent`, with the message as stored;
+see **Sending** in `guide/chat.md` and **Replying and forwarding** in `guide/email.md`. Its answer
+is held with `validateSendResult`, every other command's with `validateResult`.
 
 ### Who decides what an agent may do
 
@@ -1260,7 +1285,7 @@ type TeamMembers = {
 type PolicyKey =
   | Exclude<keyof TaskCapabilities<"voice">, keyof SharedTaskCapabilities>
   | Exclude<keyof TaskCapabilities<"chat">, keyof SharedTaskCapabilities | "savedReplies">
-  | Exclude<keyof TaskCapabilities<"email">, keyof SharedTaskCapabilities>
+  | Exclude<keyof TaskCapabilities<"email">, keyof SharedTaskCapabilities | "savedReplies">
   | "dial"
   | `skill:${string}`;
 
@@ -1325,11 +1350,14 @@ type OpenAudioRequest = {
 
 ### Messages
 
-Colleague chat and a chat task carry messages the same way: one message shape, one send
-identity, one way back through the past. A task's messages share the rest too: who wrote them
-(`MessageSender`), their files (`MessageAttachment`, `getAttachment`, `uploadAttachment`), saved
-replies, and whom the work may go to (`TaskContactsCapability`). `guide/chat.md` says how a chat
-uses them.
+Colleague chat, a chat task and an email task carry messages the same way: one message shape,
+one send identity, one way back through the past. A task's messages share the rest too: who wrote
+them (`MessageSender`), their files (`MessageAttachment`, `getAttachment`, `uploadAttachment`),
+saved replies, whom the work may go to (`TaskContactsCapability`), and what every conversation
+states (`ConversationBase`): `unread`, a whole number, 0 or more (`conversation.unread`), and
+`waitingSince`, since when the party's latest message has waited for a reply
+(`conversation.waitingSince`), counted on the provider's clock. `guide/chat.md` and
+`guide/email.md` say how each channel uses them.
 
 ```ts
 type SendId = string;
@@ -1403,7 +1431,18 @@ type UploadRequest = {
 type UploadResult =
   | { status: "uploaded"; attachmentId: string }
   | { status: "failed"; failure: ProtocolFailure };
+
+type ConversationBase = {
+  unread: number;
+  waitingSince?: IsoTimestamp;
+};
+
+type TaskMessage<C extends Channel = Channel> =
+  C extends "chat" ? ChatMessage : C extends "email" ? EmailMessage : never;
 ```
+
+Every chat and email task the agent holds carries its `conversation` (`conversation.required`),
+and no voice task does (`conversation.channel`). A lead's copy of a member's task leaves it out.
 
 A page is newest first. `limit` is the most messages to return, 1 or more. `before` is the
 previous page's `next`, passed back untouched, and the newest page has none. `next` is absent on
@@ -1449,7 +1488,7 @@ type ProviderEvent<C extends Channel = Channel> =
   | { type: "team-policies-updated"; policies: TeamPolicies }
   | { type: "contacts-updated"; contacts: ContactEntry[] }
   | { type: "calendar-updated"; calendar: ScheduledActivity[] }
-  | { type: "task-message"; assignmentId: AssignmentId; message: ChatMessage }
+  | { type: "task-message"; assignmentId: AssignmentId; message: TaskMessage<C> }
   | { type: "colleagues-updated"; colleagues: UserId[] }
   | { type: "conversation-updated"; conversation: Conversation; message?: ColleagueMessage }
   | { type: "conversation-removed"; conversationId: ConversationId }
@@ -1502,7 +1541,7 @@ type Connection<C extends Channel = Channel> = {
   getUserDetails?(ids: UserId[]): Promise<User[]>;
   dial?(request: DialRequest): Promise<DialResult>;
   getCallHistory?(request: CallHistoryRequest): Promise<CallHistoryResult>;
-  getTaskMessages?(request: TaskMessagesRequest): Promise<MessagesPage<ChatMessage>>;
+  getTaskMessages?(request: TaskMessagesRequest): Promise<MessagesPage<TaskMessage<C>>>;
   getAttachment?(request: AttachmentRequest): Promise<AttachmentResult>;
   uploadAttachment?(request: UploadRequest): Promise<UploadResult>;
   findColleagues?(request: ColleagueSearchRequest): Promise<ColleagueSearchResult>;
@@ -2593,9 +2632,9 @@ surface in one place, and what obliges an adapter to implement each one.
 | `getCallHistory(request)` | The manifest declares `idleCapabilities.callHistory`. See **The agent's call history** in `guide/voice.md`. |
 | `findColleagues(request)`, `sendColleagueMessage(request)`, `markColleagueRead(request)`, `setColleagueTyping(request)` | The manifest declares `idleCapabilities.colleagueChat`. The four stand together. |
 | `getColleagueMessages(request)` | The manifest declares `idleCapabilities.colleagueChat` with `history`. See `guide/colleague-chat.md`. |
-| `getTaskMessages(request)` | The manifest's `channel` is `chat`. See `guide/chat.md`. |
-| `getAttachment(request)` | A chat task declares `attachments`. |
-| `uploadAttachment(request)` | A chat task declares `attachments` with `send`. |
+| `getTaskMessages(request)` | The manifest's `channel` is `chat` or `email`. See `guide/chat.md` and `guide/email.md`. |
+| `getAttachment(request)` | A task declares `attachments`. |
+| `uploadAttachment(request)` | A task declares `attachments` with `send`. |
 | `requestBreak(request)` | The user's capabilities include `breaks`. |
 | `commitBreak()` | The user's capabilities include `breaks`. Commit and cancel are not optional halves of it. |
 | `cancelBreak()` | The user's capabilities include `breaks`. |
@@ -3184,11 +3223,12 @@ Takes one conversation off the agent's list, by id.
 
 ### `task-message`
 
-One message on a chat task, whole: it replaces the message of that id, or adds it. Only a chat
-provider publishes it (`event.taskMessage.channel`), naming the task's assignment
+One message on a chat or an email task, whole: it replaces the message of that id, or adds it.
+Only a chat or an email provider publishes it (`event.taskMessage.channel`), naming the task's assignment
 (`event.taskMessage.assignmentId`); one naming an assignment that has ended, or one never seen, is
 refused (`stream.assignment.ended`, `stream.assignment.unknown`). A snapshot does not carry
-messages, so it is applied after one; see **Messages** in `guide/chat.md`.
+messages, so it is applied after one; see **Messages** in `guide/chat.md` and **The thread** in
+`guide/email.md`.
 
 ### `next-call`
 

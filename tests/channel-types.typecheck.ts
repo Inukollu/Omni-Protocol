@@ -91,6 +91,7 @@ export const emailTask = {
   browsers: [],
   completionMode: "agent-command",
   wrapAllowance: 60,
+  conversation: { subject: "Refund", unread: 0 },
 } satisfies Task<"email">;
 
 export const invalidEmailTask = {
@@ -108,6 +109,7 @@ export const invalidEmailTask = {
   browsers: [],
   completionMode: "agent-command",
   wrapAllowance: 60,
+  conversation: { subject: "Refund", unread: 0 },
 } satisfies Task<"email">;
 
 // A reusing browser declares its scheme; a browser that does not reuse declares none.
@@ -144,7 +146,7 @@ export const timedProviderAutomaticTask = { ...emailTask, assignmentId: "email-4
 export const untimedProviderAutomaticTask: Task<"email"> = { ...emailTask, assignmentId: "email-5", completionMode: "provider-automatic", wrapAllowance: undefined };
 
 // Connecting back is voice only.
-export const connectBackCapableVoiceTask = { ...emailTask, assignmentId: "call-9", channel: "voice", capabilities: { connectBack: true, outcomes: true } } satisfies Task<"voice">;
+export const connectBackCapableVoiceTask = { ...emailTask, conversation: undefined, assignmentId: "call-9", channel: "voice", capabilities: { connectBack: true, outcomes: true } } satisfies Task<"voice">;
 export const voiceConnectBack: TaskCommand<"voice"> = { type: "connect-back", dialId: "dial-1" };
 // @ts-expect-error Connecting back dials, and every dial carries the host's dialId.
 export const unplacedConnectBack: TaskCommand<"voice"> = { type: "connect-back" };
@@ -158,8 +160,18 @@ export const chatReply: TaskCommand<"chat"> = { type: "send", sendId: "s-1", tex
 export const chatControls: Task<"chat">["capabilities"] = { endChat: true, typing: true, internalNotes: true, attachments: { send: true }, transfer: { contactIds: ["billing"] }, savedReplies: [] };
 // @ts-expect-error Every send carries the agent application's sendId.
 export const unnamedReply: TaskCommand<"chat"> = { type: "send", text: "Hello" };
-// @ts-expect-error Email has no conversation to reply into.
+// @ts-expect-error An email send is a reply, a reply to all, a forward, or a note.
 export const emailReply: TaskCommand<"email"> = { type: "send", sendId: "s-1", text: "Hello" };
+export const emailAnswer: TaskCommand<"email"> = { type: "send", sendId: "s-1", text: "Hello", mode: "reply", inReplyTo: "m-1", cc: [{ address: "lee@example.com" }] };
+export const emailForward: TaskCommand<"email"> = { type: "send", sendId: "s-2", text: "FYI", mode: "forward", inReplyTo: "m-1", to: [{ address: "billing@example.com", name: "Billing" }] };
+export const emailNote: TaskCommand<"email"> = { type: "send", sendId: "s-3", text: "Refund approved", internal: true };
+// @ts-expect-error A forward names whom it goes to.
+export const unaddressedForward: TaskCommand<"email"> = { type: "send", sendId: "s-2", text: "FYI", mode: "forward", inReplyTo: "m-1" };
+// @ts-expect-error A note goes to nobody.
+export const addressedNote: TaskCommand<"email"> = { type: "send", sendId: "s-3", text: "x", internal: true, to: [{ address: "a@example.com" }] };
+export const emailControls: Task<"email">["capabilities"] = { replyAll: true, forward: { addresses: [{ address: "billing@example.com" }] }, internalNotes: true, attachments: {}, transfer: { contactIds: ["billing"] }, savedReplies: [] };
+// @ts-expect-error An email has no conversation to end: it is answered and completed.
+export const emailEndChat: TaskCommand<"email"> = { type: "end-chat" };
 // @ts-expect-error A voice task has no conversation.
 export const voiceConversation: Task<"voice">["conversation"] = { presence: { state: "present", since: "2026-08-21T09:00:00Z" }, unread: 0 };
 // @ts-expect-error Saved replies are the queue's content: nobody locks them.
@@ -178,7 +190,7 @@ export const expiringOffer = { ...emailTask, assignmentId: "email-9", phase: "pe
 export const expiredPreview: TaskOutcome = { type: "expired", phase: "preview" };
 export const expiredConfirmed: TaskOutcome = { type: "expired", phase: "confirmed" };
 // Who is on the call is voice only.
-export const addingVoiceTask = { ...emailTask, assignmentId: "call-10", channel: "voice", capabilities: { addToCall: { destinations: "contacts-only" } }, phase: "paused", onCall: [{ role: "added", contactId: "tier2", dialId: "dial-3", stage: "ringing", since: "2026-08-21T09:05:00Z" }] } satisfies Task<"voice">;
+export const addingVoiceTask = { ...emailTask, conversation: undefined, assignmentId: "call-10", channel: "voice", capabilities: { addToCall: { destinations: "contacts-only" } }, phase: "paused", onCall: [{ role: "added", contactId: "tier2", dialId: "dial-3", stage: "ringing", since: "2026-08-21T09:05:00Z" }] } satisfies Task<"voice">;
 // @ts-expect-error A dialled entry says where it stands: ringing or joined.
 export const unstagedAdded: OnCall = { role: "added", contactId: "tier2", since: "2026-08-21T09:05:00Z" };
 // @ts-expect-error Email has nobody on a call.
@@ -210,7 +222,7 @@ export const voiceDialOutcomes: Manifest<"voice">["dialOutcomes"] = ["answered",
 export const chatDialOutcomes: Manifest<"chat">["dialOutcomes"] = ["answered", "no-answer"];
 
 // Preview is voice only.
-export const previewTask = { ...emailTask, assignmentId: "call-13", channel: "voice", capabilities: {}, phase: "preview", previewEndsInSeconds: 120, atDeadline: "provider-dials" } satisfies Task<"voice">;
+export const previewTask = { ...emailTask, conversation: undefined, assignmentId: "call-13", channel: "voice", capabilities: {}, phase: "preview", previewEndsInSeconds: 120, atDeadline: "provider-dials" } satisfies Task<"voice">;
 export const pressCall: TaskCommand<"voice"> = { type: "dial", dialId: "dial-6" };
 // @ts-expect-error Pressing Call dials, and every dial carries the host's dialId.
 export const unplacedCall: TaskCommand<"voice"> = { type: "dial" };
@@ -229,7 +241,7 @@ export const unnamedCoach: TeamCommand = { type: "coach" };
 // @ts-expect-error Unknown listening mode.
 export const eavesdropper: TeamCommand = { type: "monitor", memberId: "A-1" };
 // @ts-expect-error A task carries no listening state.
-export const listeningLeadTask: Task<"voice"> = { ...emailTask, assignmentId: "call-12", channel: "voice", capabilities: {}, listening: { memberId: "A-1", assignmentId: "alloc-42", mode: "coach", since: "2026-08-21T09:04:00Z" } };
+export const listeningLeadTask: Task<"voice"> = { ...emailTask, conversation: undefined, assignmentId: "call-12", channel: "voice", capabilities: {}, listening: { memberId: "A-1", assignmentId: "alloc-42", mode: "coach", since: "2026-08-21T09:04:00Z" } };
 
 // Lead assist on the task is voice only.
 export const askLead: TaskCommand<"voice"> = { type: "lead-assist", action: "request", note: "Refund dispute" };
@@ -238,14 +250,14 @@ export const withdrawLead: TaskCommand<"voice"> = { type: "lead-assist", action:
 export const leadTakesOver: TaskCommand<"voice"> = { type: "lead-assist", action: "take-over-call" };
 // @ts-expect-error A chat has no call for a lead to join.
 export const chatAskLead: TaskCommand<"chat"> = { type: "lead-assist", action: "request" };
-export const leadRequestedTask = { ...emailTask, assignmentId: "call-11", channel: "voice", capabilities: { leadAssist: true }, leadAssist: { stage: "requested", since: "2026-08-21T09:04:00Z" } } satisfies Task<"voice">;
-export const takenOverTask = { ...emailTask, assignmentId: "call-11", channel: "voice", capabilities: {}, takenOver: { memberId: "A-1", since: "2026-08-21T09:05:00Z" } } satisfies Task<"voice">;
+export const leadRequestedTask = { ...emailTask, conversation: undefined, assignmentId: "call-11", channel: "voice", capabilities: { leadAssist: true }, leadAssist: { stage: "requested", since: "2026-08-21T09:04:00Z" } } satisfies Task<"voice">;
+export const takenOverTask = { ...emailTask, conversation: undefined, assignmentId: "call-11", channel: "voice", capabilities: {}, takenOver: { memberId: "A-1", since: "2026-08-21T09:05:00Z" } } satisfies Task<"voice">;
 export const endMyPart: TaskCommand<"voice"> = { type: "end-call" };
 export const terminateCaller: TaskCommand<"voice"> = { type: "terminate-call" };
-export const terminable = { ...emailTask, assignmentId: "call-14", channel: "voice", capabilities: { endCall: true, terminateCall: true } } satisfies Task<"voice">;
+export const terminable = { ...emailTask, conversation: undefined, assignmentId: "call-14", channel: "voice", capabilities: { endCall: true, terminateCall: true } } satisfies Task<"voice">;
 // @ts-expect-error A chat has no caller channel to terminate.
 export const chatTerminate: TaskCommand<"chat"> = { type: "terminate-call" };
-export const liveAudioTask = { ...emailTask, assignmentId: "call-12", channel: "voice", capabilities: {}, audio: "started" } satisfies Task<"voice">;
+export const liveAudioTask = { ...emailTask, conversation: undefined, assignmentId: "call-12", channel: "voice", capabilities: {}, audio: "started" } satisfies Task<"voice">;
 export const audiolessEmailTask = { ...emailTask, assignmentId: "email-9",
   // @ts-expect-error An email task carries no audio state.
   audio: "started" } satisfies Task<"email">;
@@ -351,7 +363,7 @@ export const leadsCopy: MemberTask<"voice"> = { assignmentId: "alloc-7", title: 
 // @ts-expect-error A lead's copy of a task has no browsers.
 export const leadsWorkspace: MemberTask<"voice"> = { ...leadsCopy, browsers: [] };
 export const displaced: ProviderEvent<"voice"> = { type: "transport-status", status: "error", recovery: "displaced", message: "Signed in from another agent computer" };
-export const wrapping: Task<"voice"> = { ...emailTask, assignmentId: "call-15", channel: "voice", capabilities: {}, phase: "completing", completionMode: "provider-automatic", wrapAllowance: 60, wrapEndsInSeconds: 20 };
+export const wrapping: Task<"voice"> = { ...emailTask, conversation: undefined, assignmentId: "call-15", channel: "voice", capabilities: {}, phase: "completing", completionMode: "provider-automatic", wrapAllowance: 60, wrapEndsInSeconds: 20 };
 // @ts-expect-error A ban names who placed it.
 export const anonymousBlock: Ban = {};
 // @ts-expect-error Lead capabilities are on the session.
@@ -369,11 +381,11 @@ export const noAudioHere: HostReport = { online: true };
 export const readyWithoutAudio: HostReport = { online: true, audio: { input: { status: "available" }, output: { status: "available" } } };
 
 // A control may be locked by a level; only hold and skills are the person's.
-export const lockedRecording: Task<"voice"> = { ...emailTask, assignmentId: "call-12", channel: "voice", capabilities: { hold: true, recording: { lockedBy: "team", reason: "Nobody on this team records" } }, party: { name: "Asha", number: { lockedBy: "org" }, email: { lockedBy: "site" } } };
+export const lockedRecording: Task<"voice"> = { ...emailTask, conversation: undefined, assignmentId: "call-12", channel: "voice", capabilities: { hold: true, recording: { lockedBy: "team", reason: "Nobody on this team records" } }, party: { name: "Asha", number: { lockedBy: "org" }, email: { lockedBy: "site" } } };
 // @ts-expect-error An email task has no recording to lock.
 export const emailLockedRecording: Task<"email"> = { ...emailTask, capabilities: { recording: { lockedBy: "team" } } };
 // @ts-expect-error Mute is not a capability.
-export const lockedMute: Task<"voice"> = { ...emailTask, assignmentId: "call-13", channel: "voice", capabilities: { mute: { lockedBy: "team" } } };
+export const lockedMute: Task<"voice"> = { ...emailTask, conversation: undefined, assignmentId: "call-13", channel: "voice", capabilities: { mute: { lockedBy: "team" } } };
 export const skillChoice: AgentPreference = { id: "skill:billing", label: "Billing", enabled: true, setBy: "person" };
 // @ts-expect-error Connect back is not the person's.
 export const connectBackChoice: AgentPreference = { id: "connectBack", label: "Connect back", enabled: false, setBy: "team" };

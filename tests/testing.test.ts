@@ -2108,6 +2108,45 @@ describe("testAdapter requires each method the declarations call for", () => {
     expect((await run(stored)).rules).toEqual(["connection.getAttachment.required", "connection.uploadAttachment.required"]);
   });
 
+  it("getTaskMessages() of every email adapter, and on an email under way one reply that moves it to completing, one page back and a read", async () => {
+    const emailManifest = { ...conformingManifest, id: "acme-mail", channel: "email", dialOutcomes: undefined, phones: undefined, idleCapabilities: { contacts: true } } satisfies Manifest<"email">;
+    expect(await rules({ manifest: emailManifest, snapshot: chatSnapshot, connection: { getTaskMessages: undefined } })).toEqual(["connection.getTaskMessages.required"]);
+    const lee = { address: "lee@example.com" };
+    const inbound = { id: "m-1", from: { role: "party" as const }, sentAt: "2026-08-21T09:01:00Z", text: "Where is my refund?", envelope: { from: lee, to: [{ address: "help@example.com" }], subject: "Refund" } };
+    const emailTask = {
+      assignmentId: "mail-7", title: "Refund", channel: "email" as const, taskType: "Support inbox", capabilities: {}, capabilitySource: "queue" as const,
+      browsers: [], phase: "in-progress" as const, completionMode: "agent-command" as const, conversation: { subject: "Refund", unread: 1, lastMessage: inbound },
+    };
+    const run = async (completes: boolean, sent: (command: { sendId: string; text: string }) => unknown) => {
+      const commands: string[] = [];
+      let listener: ((envelope: ProviderEventEnvelope<"voice">) => void) | undefined;
+      const emit = (id: string, event: unknown) => setTimeout(() => listener?.({ id, sessionId: "session-1", occurredAt: "2026-08-21T09:05:00Z", event } as ProviderEventEnvelope<"voice">), 0);
+      const { adapter } = makeAdapter({
+        manifest: emailManifest as unknown as Manifest<"voice">, snapshot: { ...chatSnapshot, tasks: [emailTask] } as unknown as Snapshot<"voice">, emit: on => { listener = on; },
+        connection: {
+          getTaskMessages: (async () => ({ status: "page", messages: [inbound] })) as never,
+          execute: (async ({ command }: { command: { type: string; sendId: string; text: string; mode?: string; inReplyTo?: string; upTo?: string } }) => {
+            commands.push([command.type, command.mode, command.inReplyTo ?? command.upTo].filter(part => part !== undefined).join(" "));
+            if (command.type === "send") {
+              if (completes) emit("mail-done", { type: "task-updated", task: { ...emailTask, phase: "completing", conversation: { ...emailTask.conversation, unread: 0 } } });
+              return sent(command);
+            }
+            if (command.type === "complete") emit("mail-end", { type: "task-ended", assignmentId: "mail-7", outcome: { type: "completed", by: "agent" } });
+            return { status: "applied" };
+          }) as never,
+        },
+      });
+      const result = await testAdapter(adapter as unknown as Adapter<"email">, contextFor(emailManifest), { collectOnly: true, withCall: true, timeoutMs: 400 });
+      return { rules: result.violations.map(violation => violation.rule), commands };
+    };
+    const stored = (command: { sendId: string; text: string }) => ({ status: "sent", message: { id: "m-2", from: { role: "agent", userId: "1042" }, sentAt: "2026-08-21T09:02:00Z", text: command.text, sendId: command.sendId,
+      envelope: { from: { address: "help@example.com" }, to: [lee], subject: "Re: Refund" } } });
+    expect(await run(true, stored)).toEqual({ rules: [], commands: ["send reply m-1", "mark-read m-1", "complete"] });
+    // A reply the platform took that leaves the email under way, and a reply stored with no envelope.
+    expect((await run(false, stored)).rules).toEqual(["test.email.reply.completing"]);
+    expect((await run(true, command => ({ ...stored(command), message: { ...stored(command).message, envelope: undefined } }))).rules).toEqual(["email.envelope"]);
+  });
+
   it("openAudio(), of every voice adapter", async () => {
     expect(await rules({ connection: { openAudio: undefined } })).toContain("connection.openAudio.required");
     expect(await rules({ manifest: chatManifest, snapshot: chatSnapshot, connection: { openAudio: undefined, dial: undefined } }))

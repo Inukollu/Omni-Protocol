@@ -696,7 +696,26 @@ export type TaskCapabilities<C extends Channel = Channel> =
           /** What the queue provides: content, never locked. */
           savedReplies?: SavedReply[];
         }
-      : SharedTaskCapabilities & { decline?: Lockable<true>; schedule?: Lockable<true> };
+      : SharedTaskCapabilities & {
+          decline?: Lockable<true>;
+          schedule?: Lockable<true>;
+          /** Reply to everyone on the message, not only its sender. */
+          replyAll?: Lockable<true>;
+          /** Forward a message of the thread to an address. */
+          forward?: Lockable<ForwardCapability>;
+          /** Write internal notes: messages agents see and the party never does. */
+          internalNotes?: Lockable<true>;
+          attachments?: Lockable<AttachmentsCapability>;
+          /** Hand the email to another agent or queue; this agent's task ends `transferred`. */
+          transfer?: Lockable<TaskContactsCapability>;
+          /** What the queue provides: content, never locked. */
+          savedReplies?: SavedReply[];
+        };
+
+/** Where a forward may go. `addresses` lists the only ones; absent, any address. */
+export interface ForwardCapability {
+  addresses?: EmailAddress[];
+}
 
 // ---------------------------------------------------------------------------
 // Task workspace.
@@ -950,7 +969,8 @@ export type Task<C extends Channel = Channel> = {
     : C extends "chat"
       // The conversation with the party. Chat only.
       ? { recordings?: never; onCall?: never; leadAssist?: never; takenOver?: never; audio?: never; conversation: ChatConversation }
-      : { recordings?: never; onCall?: never; leadAssist?: never; takenOver?: never; audio?: never; conversation?: never });
+      // The thread with the party. Email only.
+      : { recordings?: never; onCall?: never; leadAssist?: never; takenOver?: never; audio?: never; conversation: EmailConversation });
 
 /** The group a borrowed task came from, by the name agents know it by. */
 export interface LentFrom {
@@ -985,7 +1005,7 @@ export const TASK_COMMAND_NAMES = {
   voice: ["accept", "decline", "dial", "hold", "resume", "end-call", "terminate-call",
           "connect-back", "lead-assist", "add-to-call", "remove-from-call", "recording", "schedule", "complete"],
   chat: ["accept", "decline", "hold", "resume", "schedule", "send", "typing", "mark-read", "end-chat", "transfer", "invite", "complete"],
-  email: ["accept", "decline", "schedule", "complete"],
+  email: ["accept", "decline", "schedule", "send", "mark-read", "transfer", "complete"],
 } as const;
 
 export type TaskCommandName<C extends keyof typeof TASK_COMMAND_NAMES> =
@@ -1064,7 +1084,34 @@ export type EmailTaskCommand =
   | { type: "accept" }
   | { type: "decline" }
   | ScheduleCommand
+  | EmailSendCommand
+  /** Mark the thread read up to the newest message the agent has seen. */
+  | { type: "mark-read"; upTo: string }
+  /** Hand the email to a contact the `transfer` capability lists. */
+  | { type: "transfer"; contactId: string; note?: string }
   | ({ type: "complete" } & OutcomePayload);
+
+/**
+ * A reply, a reply to all, a forward, or with `internal` a note. Answered `sent` with the message as
+ * stored. A reply the platform accepts moves the task to `completing`.
+ */
+export type EmailSendCommand = {
+  type: "send";
+  sendId: SendId;
+  /** The body as plain text. */
+  text: string;
+  /** The body as HTML, where the agent application composed one. */
+  html?: string;
+  /** Files uploaded for this task with `uploadAttachment`, or on the message forwarded. */
+  attachmentIds?: string[];
+  /** The saved reply the text came from, as sent or edited. */
+  savedReplyId?: string;
+} & (
+  | { internal: true; mode?: never; inReplyTo?: never; to?: never; cc?: never }
+  /** Recipients follow the message replied to; the agent may add `cc`. */
+  | { mode: "reply" | "reply-all"; inReplyTo: string; cc?: EmailAddress[]; internal?: never; to?: never }
+  | { mode: "forward"; inReplyTo: string; to: EmailAddress[]; cc?: EmailAddress[]; internal?: never }
+);
 
 export interface CustomTaskCommand {
   type: "custom";
@@ -1088,8 +1135,8 @@ export interface TaskCommandRequest<C extends Channel = Channel> {
 export type TaskCommandResult =
   | { status: "applied" }
   | { status: "dialling"; dialId: DialId }
-  /** A chat `send`: the message as stored, `sendId` echoed. */
-  | { status: "sent"; message: ChatMessage }
+  /** A `send`: the message as stored, `sendId` echoed. */
+  | { status: "sent"; message: TaskMessage }
   | { status: "failed"; failure: ProtocolFailure };
 
 /** The dial a command places, by the host's identity for it; `undefined` for a command that dials nothing. */
@@ -1242,6 +1289,18 @@ export type UploadResult =
   | { status: "uploaded"; attachmentId: string }
   | { status: "failed"; failure: ProtocolFailure };
 
+/** What every task's conversation states, chat or email. */
+export interface ConversationBase {
+  /** Messages this agent has not read: a whole number, 0 or more. */
+  unread: number;
+  /** Since when the party's latest message has waited for an agent's reply. Absent when nothing waits. */
+  waitingSince?: IsoTimestamp;
+}
+
+/** A message on a task: a chat's, or an email's. */
+export type TaskMessage<C extends Channel = Channel> =
+  C extends "chat" ? ChatMessage : C extends "email" ? EmailMessage : never;
+
 // ---------------------------------------------------------------------------
 // Colleague chat.
 // ---------------------------------------------------------------------------
@@ -1358,12 +1417,8 @@ export interface ChatPartyPresence {
 }
 
 /** The conversation on a chat task, as it stands. Its messages travel apart, on `task-message` and `getTaskMessages`. */
-export interface ChatConversation {
+export interface ChatConversation extends ConversationBase {
   presence: ChatPartyPresence;
-  /** Since when the party's latest message has waited for an agent's reply. Absent when nothing waits. */
-  waitingSince?: IsoTimestamp;
-  /** Messages this agent has not read: a whole number, 0 or more. */
-  unread: number;
   lastMessage?: ChatMessage;
   /** The party is typing now. */
   partyTyping?: true;
@@ -1371,6 +1426,51 @@ export interface ChatConversation {
   deliveredUpTo?: string;
   /** The id of the newest agent message the party has read. */
   readUpTo?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Customer email: the thread on an email task.
+// ---------------------------------------------------------------------------
+
+export interface EmailAddress {
+  /** The address itself, `local@domain`. */
+  address: string;
+  /** The display name, where the message carries one. */
+  name?: string;
+}
+
+/** Who a message was from and to, and its subject, as the mail carried them. */
+export interface EmailEnvelope {
+  from: EmailAddress;
+  to: EmailAddress[];
+  cc?: EmailAddress[];
+  /** The subject line; empty where the mail had none. */
+  subject: string;
+}
+
+export interface EmailAttachment extends MessageAttachment {
+  /** The id an inline image is referred to by in the HTML body, as `cid:`. */
+  contentId?: string;
+}
+
+export interface EmailMessage extends MessageBase {
+  from: MessageSender;
+  /** On every message but an internal note. */
+  envelope?: EmailEnvelope;
+  /** The body as HTML, as the mail carried it. `text` is always the plain-text body. */
+  html?: string;
+  /** An internal note: seen by agents and never by the party. */
+  internal?: true;
+  attachments?: EmailAttachment[];
+}
+
+/** The thread on an email task, as it stands. Its messages travel apart, on `task-message` and `getTaskMessages`. */
+export interface EmailConversation extends ConversationBase {
+  /** The thread's subject. */
+  subject: string;
+  lastMessage?: EmailMessage;
+  /** When the provider wants this email answered by. */
+  dueBy?: IsoTimestamp;
 }
 
 // ---------------------------------------------------------------------------
@@ -1694,7 +1794,7 @@ export interface TeamMembers {
 export type PolicyKey =
   | Exclude<keyof TaskCapabilities<"voice">, keyof SharedTaskCapabilities>
   | Exclude<keyof TaskCapabilities<"chat">, keyof SharedTaskCapabilities | "savedReplies">
-  | Exclude<keyof TaskCapabilities<"email">, keyof SharedTaskCapabilities>
+  | Exclude<keyof TaskCapabilities<"email">, keyof SharedTaskCapabilities | "savedReplies">
   | "dial"
   | `skill:${string}`;
 
@@ -1900,7 +2000,7 @@ export type ProviderEvent<C extends Channel = Channel> =
   | { type: "contacts-updated"; contacts: ContactEntry[] }
   | { type: "calendar-updated"; calendar: ScheduledActivity[] }
   /** One message on a chat task, whole: it replaces the message of that id, or adds it. */
-  | { type: "task-message"; assignmentId: AssignmentId; message: ChatMessage }
+  | { type: "task-message"; assignmentId: AssignmentId; message: TaskMessage<C> }
   /** Who the agent may message, whole. */
   | { type: "colleagues-updated"; colleagues: UserId[] }
   /** One conversation, whole: replaces the one of that id, or adds it. `message`, whole, is the message that changed it: it replaces the message of that id, or adds it. */
@@ -2003,9 +2103,9 @@ export interface Connection<C extends Channel = Channel> {
   dial?(request: DialRequest): Promise<DialResult>;
   /** Required when the manifest declares `idleCapabilities.callHistory`. */
   getCallHistory?(request: CallHistoryRequest): Promise<CallHistoryResult>;
-  /** Required of every chat provider. */
-  getTaskMessages?(request: TaskMessagesRequest): Promise<MessagesPage<ChatMessage>>;
-  /** Required where a chat task declares `attachments`; `uploadAttachment` where it declares `attachments.send`. */
+  /** Required of every chat and email provider. */
+  getTaskMessages?(request: TaskMessagesRequest): Promise<MessagesPage<TaskMessage<C>>>;
+  /** Required where a task declares `attachments`; `uploadAttachment` where it declares `attachments.send`. */
   getAttachment?(request: AttachmentRequest): Promise<AttachmentResult>;
   uploadAttachment?(request: UploadRequest): Promise<UploadResult>;
   /** Required together when the manifest declares `idleCapabilities.colleagueChat`; `getColleagueMessages` only with `history`. */

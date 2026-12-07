@@ -38,6 +38,12 @@ sequenceDiagram
   G->>A: Accept
   A->>P: execute accept
   P->>A: task-updated (in-progress)
+  A->>P: getTaskMessages (newest page)
+  G->>A: Reply
+  A->>P: execute send (mode reply, sendId)
+  P->>A: sent (the message as stored)
+  P->>A: task-message
+  P->>A: task-updated (completing, wrapEndsInSeconds)
   G->>A: may Schedule a follow-up
   A->>P: execute schedule
   P->>A: calendar-updated
@@ -48,6 +54,9 @@ sequenceDiagram
 
 ## Rules worth knowing
 
+- **One reply answers the email.** A reply the platform accepts moves the task to `completing`. A forward or an internal note leaves it where it is.
+- **No parking.** Where the agent needs the customer to write back, the agent replies and completes; the answer comes back as a new email task.
+- **HTML is sanitised by the agent application.** Every message has plain `text`; `html` is shown only through the agent application's own sanitiser.
 - **No hold, no pause.** An email waits on its own; there is no `hold` capability on email.
 - **An email is completed from where it stands.** The agent completes from `in-progress`, or from `completing` where the provider moved it there.
 - **A follow-up goes on the calendar.** `schedule` puts it there, from the email or from its wrap, where the provider declares a calendar.

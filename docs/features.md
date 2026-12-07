@@ -88,6 +88,9 @@ The unit of work on every channel: one assignment, from offer through wrap.
 | Typing and read receipts in a chat | `typing` chat command, `ChatConversation.partyTyping`, `deliveredUpTo`, `readUpTo` (src/index.ts; guide/chat.md **Typing and receipts**) | typing indicator, seen, delivered |
 | End, transfer or invite on a chat | `end-chat`, `transfer`, `invite` chat commands, `TaskContactsCapability`, `transferred` outcome (src/index.ts; guide/chat.md **Ending a chat**, **Transfer and invite**) | close chat, end conversation, chat transfer, conference, consult |
 | Email work | `EmailTaskCommand` (src/index.ts; guide/email.md) | email routing, mailbox queue |
+| An email's thread with the customer | `Task.conversation`, `EmailConversation`, `EmailMessage`, `EmailEnvelope`, `EmailAddress`, `ConversationBase`, `dueBy` (src/index.ts; guide/email.md **The thread**, **Messages**) | email thread, mail history, SLA due time, unread mail |
+| Reply, reply to all, forward, internal note on an email | `send` email command, `EmailSendCommand`, `replyAll`, `forward`, `ForwardCapability` (src/index.ts; guide/email.md **Replying and forwarding**) | respond, reply all, forward mail, private note |
+| Files and inline images in an email | `attachments`, `EmailAttachment`, `contentId` (src/index.ts; guide/email.md **Messages**) | email attachments, embedded images |
 | Kind of work and its label | `Task.taskType`, `Labels.taskTypes` (src/index.ts) | queue, skill, mailbox folder, chat source, line of business |
 
 ## Voice calls

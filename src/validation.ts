@@ -171,7 +171,10 @@ const TASK_CAPABILITIES: Readonly<Record<Channel, readonly string[]>> = {
     browsers: true, outcomes: true, custom: true, decline: true, hold: true, schedule: true,
     endChat: true, typing: true, internalNotes: true, attachments: true, transfer: true, invite: true, savedReplies: true,
   }),
-  email: membersOf<keyof TaskCapabilities<"email">>({ browsers: true, outcomes: true, custom: true, decline: true, schedule: true }),
+  email: membersOf<keyof TaskCapabilities<"email">>({
+    browsers: true, outcomes: true, custom: true, decline: true, schedule: true,
+    replyAll: true, forward: true, internalNotes: true, attachments: true, transfer: true, savedReplies: true,
+  }),
 };
 
 // The published list and the type's keys must be the same set.
@@ -1024,7 +1027,10 @@ function validateTaskAttributes(value: unknown, path: string, into: Collector, l
   });
 }
 
-function validateHistory(value: unknown, path: string, into: Collector, task: { phase?: unknown; audio?: unknown } = {}): void {
+/** Steps that belong to a call or a chat, and never to an email. */
+const NOT_EMAIL_STEPS: readonly HistoryStep[] = ["held", "muted", "added", "unanswered", "connected-back", "callback-requested"];
+
+function validateHistory(value: unknown, path: string, into: Collector, task: { phase?: unknown; audio?: unknown; channel?: string } = {}): void {
   if (value === undefined) return;
   if (!isPlainObject(value)) {
     into.add("task.history.shape", path, "history must be an object with its steps when present");
@@ -1052,6 +1058,8 @@ function validateHistory(value: unknown, path: string, into: Collector, task: { 
       return;
     }
     into.oneOf(entry.step, HISTORY_STEPS, "task.history.step", `${at}.step`);
+    if (task.channel === "email") into.require(!(NOT_EMAIL_STEPS as readonly unknown[]).includes(entry.step), "task.history.email", `${at}.step`,
+      `${describeValue(entry.step)} belongs to a call or a chat; an email is never held, muted, dialled or called back`);
     if (entry.step === "arrived") {
       into.require(index === 0, "task.history.arrived.first", `${at}.step`,
         "arrived is when the call reached the provider: the first step, and only once");
@@ -1386,7 +1394,7 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
   }
   if (context.member !== true) validateBrowsers(task.browsers, `${path}.browsers`, into);
   validateTaskAttributes(task.attributes, `${path}.attributes`, into, context.levels);
-  validateHistory(task.history, `${path}.history`, into, { phase: task.phase, audio: task.audio });
+  validateHistory(task.history, `${path}.history`, into, { phase: task.phase, audio: task.audio, channel: context.channel });
   if (context.channel === "voice" && (task.phase === "in-progress" || task.phase === "paused")) {
     into.require(isPlainObject(task.history) && Array.isArray(task.history.steps)
       && task.history.steps.some((entry: unknown) => isPlainObject(entry) && entry.step === "answered"),
@@ -1403,12 +1411,14 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
       `this interaction is no longer connected (${task.phase === "completing" ? "the task is completing" : "its audio ended"}); clear its onCall view without implying that other channels ended`);
   }
   validateTaskAudio(task, task.audio, context.channel, task.phase, `${path}.audio`, into);
+  const conversing = context.channel === "chat" || context.channel === "email";
   if (task.conversation !== undefined) {
-    if (into.require(context.channel === "chat", "chat.conversation.channel", `${path}.conversation`, "a conversation with the party belongs to a chat task")) {
-      validateChatConversationInto(task.conversation, `${path}.conversation`, task.capabilities, into);
+    if (into.require(conversing, "conversation.channel", `${path}.conversation`, "a conversation with the party belongs to a chat or an email task")) {
+      if (context.channel === "chat") validateChatConversationInto(task.conversation, `${path}.conversation`, task.capabilities, into);
+      else validateEmailConversationInto(task.conversation, `${path}.conversation`, task.capabilities, into);
     }
-  } else if (context.channel === "chat" && context.member !== true) {
-    into.add("chat.conversation.required", `${path}.conversation`, "a chat task carries its conversation: the party's presence, what waits, and what is unread");
+  } else if (conversing && context.member !== true) {
+    into.add("conversation.required", `${path}.conversation`, `a ${context.channel} task carries its conversation: what waits, and what is unread`);
   }
   validateLeadAssist(task.leadAssist, context.channel, `${path}.leadAssist`, into);
   validateTakenOver(task.takenOver, context.channel, `${path}.takenOver`, into);
@@ -1466,6 +1476,7 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
       case "addToCall": validateAddToCallCapability(declared, `${path}.capabilities.${name}`, into); break;
       case "attachments": validateChatAttachmentsCapability(declared, `${path}.capabilities.attachments`, into); break;
       case "transfer": case "invite": validateChatContactsCapability(declared, `${path}.capabilities.${name}`, into); break;
+      case "forward": validateForwardCapability(declared, `${path}.capabilities.forward`, into); break;
       case "savedReplies": validateSavedReplies(declared, `${path}.capabilities.savedReplies`, into); break;
       default:
         into.require(declared === true, "task.capability.value", `${path}.capabilities.${name}`,
@@ -2409,9 +2420,9 @@ export function validateEventEnvelope(envelope: unknown, manifest: unknown, path
       }
       break;
     case "task-message":
-      into.require(channel === "chat", "event.taskMessage.channel", `${at}.type`, "only a chat provider publishes a chat's messages");
-      into.require(isAssignmentId(event.assignmentId), "event.taskMessage.assignmentId", `${at}.assignmentId`, "a message names the chat task it belongs to, by assignment");
-      validateChatMessageInto(event.message, `${at}.message`, into);
+      into.require(channel === "chat" || channel === "email", "event.taskMessage.channel", `${at}.type`, "only a chat or an email provider publishes a task's messages");
+      into.require(isAssignmentId(event.assignmentId), "event.taskMessage.assignmentId", `${at}.assignmentId`, "a message names the task it belongs to, by assignment");
+      validateMessageInto(event.message, `${at}.message`, channel === "email" ? "email" : "chat", into);
       break;
     case "colleagues-updated":
       into.require(idle.colleagueChat !== undefined, "event.colleagueChat.capability", `${at}.colleagues`,
@@ -2525,7 +2536,7 @@ function carriesRunningInstant(value: unknown): boolean {
 function taskCarriesRunningInstant(task: unknown): boolean {
   if (!isPlainObject(task)) return false;
   if (Array.isArray(task.onCall) && task.onCall.some((who: unknown) => isPlainObject(who) && who.since !== undefined)) return true;
-  if (isPlainObject(task.conversation) && task.conversation.waitingSince !== undefined) return true;
+  if (isPlainObject(task.conversation) && (task.conversation.waitingSince !== undefined || task.conversation.dueBy !== undefined)) return true;
   const underWay = task.phase === "in-progress" || task.phase === "paused";
   return isPlainObject(task.history) && Array.isArray(task.history.steps) && task.history.steps.some((entry: unknown) =>
     isPlainObject(entry) && ((underWay && entry.step === "answered") || ((entry.step === "held" || entry.step === "muted") && entry.seconds === undefined)));
@@ -2987,7 +2998,10 @@ export function validateTaskCommand(command: unknown, task?: unknown, path = "co
         break;
       case "add-to-call": fields.push("dialId", "contactId", "number"); break;
       case "remove-from-call": fields.push("contactId", "party"); break;
-      case "send": fields.push("sendId", "text", "internal", "attachmentIds", "savedReplyId"); break;
+      case "send":
+        fields.push("sendId", "text", "internal", "attachmentIds", "savedReplyId");
+        if (channel !== "chat") fields.push("html", "mode", "inReplyTo", "to", "cc");
+        break;
       case "typing": fields.push("typing"); break;
       case "mark-read": fields.push("upTo"); break;
       case "transfer": fields.push("contactId", "note"); break;
@@ -3042,6 +3056,7 @@ export function validateTaskCommand(command: unknown, task?: unknown, path = "co
         "a send carries text, or files and text that may be empty");
       if (command.internal !== undefined) into.require(command.internal === true, "command.send.internal", `${path}.internal`, "internal is declared by presence: send true or omit it");
       if (command.savedReplyId !== undefined) into.filled(command.savedReplyId, "command.send.savedReply", `${path}.savedReplyId`, "savedReplyId names a saved reply; omit it rather than send it empty");
+      if (channel === "email") validateEmailSendShape(command, path, into);
       break;
     }
     case "typing":
@@ -3195,6 +3210,17 @@ export function validateTaskCommand(command: unknown, task?: unknown, path = "co
         const replies = Array.isArray(capabilities.savedReplies) ? capabilities.savedReplies : [];
         into.require(replies.some(reply => isPlainObject(reply) && reply.id === command.savedReplyId), "command.send.savedReply", `${path}.savedReplyId`,
           `${describeValue(command.savedReplyId)} is not a saved reply the task published`);
+      }
+      if (command.mode === "reply-all") offered("replyAll");
+      if (command.mode === "forward" && offered("forward")) {
+        const listed = isPlainObject(capabilities.forward) && Array.isArray(capabilities.forward.addresses) ? capabilities.forward.addresses : undefined;
+        if (listed !== undefined && Array.isArray(command.to)) {
+          const allowed = new Set(listed.filter(isPlainObject).map(entry => String(entry.address).toLowerCase()));
+          command.to.forEach((entry: unknown, index: number) => {
+            if (isPlainObject(entry) && typeof entry.address === "string") into.require(allowed.has(entry.address.toLowerCase()), "command.send.forward.unlisted", `${path}.to[${index}]`,
+              `${entry.address} is not among the addresses this task forwards to`);
+          });
+        }
       }
       break;
     }
@@ -3477,7 +3503,7 @@ function validateChatSenderInto(value: unknown, path: string, into: Collector): 
   if (value.name !== undefined) into.require(value.role === "bot" && isFilled(value.name), "message.from", `${path}.name`, "only a bot carries a name, and not an empty one");
 }
 
-function validateChatMessageInto(value: unknown, path: string, into: Collector): void {
+function validateMessageInto(value: unknown, path: string, channel: "chat" | "email", into: Collector): void {
   if (!isPlainObject(value)) {
     into.add("message.shape", path, "a message must be an object");
     return;
@@ -3493,6 +3519,7 @@ function validateChatMessageInto(value: unknown, path: string, into: Collector):
     into.require(value.internal === true && isPlainObject(value.from) && value.from.role === "agent", "message.internal", `${path}.internal`,
       "internal is declared by presence, and only an agent writes an internal note");
   }
+  if (channel === "email") validateEmailPartsInto(value, path, into);
   if (value.attachments === undefined) return;
   if (!into.require(Array.isArray(value.attachments) && value.attachments.length > 0, "message.attachment", `${path}.attachments`,
     "attachments lists the message's files: at least one, or omit it")) return;
@@ -3515,7 +3542,7 @@ function validateChatMessageInto(value: unknown, path: string, into: Collector):
 
 function validateChatConversationInto(value: unknown, path: string, capabilities: unknown, into: Collector): void {
   if (!isPlainObject(value)) {
-    into.add("chat.conversation.shape", path, "conversation is an object: { presence, unread, ... }");
+    into.add("conversation.shape", path, "conversation is an object: { presence, unread, ... }");
     return;
   }
   const presence = value.presence;
@@ -3523,8 +3550,7 @@ function validateChatConversationInto(value: unknown, path: string, capabilities
     into.oneOf((presence as Record<string, unknown>).state, CHAT_PRESENCES, "chat.presence", `${path}.presence.state`);
     into.timestamp((presence as Record<string, unknown>).since, "chat.presence", `${path}.presence.since`);
   }
-  into.require(Number.isInteger(value.unread) && (value.unread as number) >= 0, "chat.unread", `${path}.unread`, "unread is a whole number, 0 or more");
-  if (value.waitingSince !== undefined) into.timestamp(value.waitingSince, "chat.waitingSince", `${path}.waitingSince`);
+  validateConversationBaseInto(value, path, into);
   if (value.partyTyping !== undefined) {
     into.require(value.partyTyping === true, "chat.partyTyping", `${path}.partyTyping`, "partyTyping is declared by presence: send true or omit it");
     into.require(!isPlainObject(presence) || presence.state !== "left", "chat.partyTyping", `${path}.partyTyping`, "a party who has left is not typing");
@@ -3535,8 +3561,104 @@ function validateChatConversationInto(value: unknown, path: string, capabilities
   if (value.readUpTo !== undefined) into.require(value.deliveredUpTo !== undefined, "chat.readUpTo.delivered", `${path}.readUpTo`,
     "a message read was delivered: readUpTo comes with deliveredUpTo");
   if (value.lastMessage !== undefined) {
-    validateChatMessageInto(value.lastMessage, `${path}.lastMessage`, into);
+    validateMessageInto(value.lastMessage, `${path}.lastMessage`, "chat", into);
     validateFilesOfferedInto(value.lastMessage, capabilities, `${path}.lastMessage.attachments`, into);
+  }
+}
+
+/** What every task's conversation states: what is unread, and since when the party has waited. */
+function validateConversationBaseInto(value: Record<string, unknown>, path: string, into: Collector): void {
+  into.require(Number.isInteger(value.unread) && (value.unread as number) >= 0, "conversation.unread", `${path}.unread`, "unread is a whole number, 0 or more");
+  if (value.waitingSince !== undefined) into.timestamp(value.waitingSince, "conversation.waitingSince", `${path}.waitingSince`);
+}
+
+function validateEmailConversationInto(value: unknown, path: string, capabilities: unknown, into: Collector): void {
+  if (!isPlainObject(value)) {
+    into.add("conversation.shape", path, "conversation is an object: { subject, unread, ... }");
+    return;
+  }
+  validateConversationBaseInto(value, path, into);
+  into.require(typeof value.subject === "string", "email.subject", `${path}.subject`, "subject is the thread's subject: a string, empty where the mail had none");
+  if (value.dueBy !== undefined) into.timestamp(value.dueBy, "email.dueBy", `${path}.dueBy`);
+  if (value.lastMessage !== undefined) {
+    validateMessageInto(value.lastMessage, `${path}.lastMessage`, "email", into);
+    validateFilesOfferedInto(value.lastMessage, capabilities, `${path}.lastMessage.attachments`, into);
+  }
+}
+
+const EMAIL_ADDRESS = /^[^\s@]+@[^\s@]+$/;
+
+function validateEmailAddressesInto(value: unknown, path: string, into: Collector, atLeastOne: boolean): void {
+  if (!Array.isArray(value)) {
+    into.add("email.address", path, "addresses are an array of { address, name? }");
+    return;
+  }
+  if (atLeastOne) into.require(value.length > 0, "email.envelope.to", path, "a message goes to at least one address");
+  value.forEach((entry: unknown, index: number) => validateEmailAddressInto(entry, `${path}[${index}]`, into));
+}
+
+function validateEmailAddressInto(value: unknown, path: string, into: Collector): void {
+  if (!isPlainObject(value)) {
+    into.add("email.address", path, "an address is { address, name? }");
+    return;
+  }
+  into.require(typeof value.address === "string" && EMAIL_ADDRESS.test(value.address), "email.address", `${path}.address`, "an address is local@domain");
+  if (value.name !== undefined) into.filled(value.name, "email.address", `${path}.name`, "a display name, when present, is not empty");
+}
+
+/** The parts of a message only an email has: its envelope, its HTML body, and its inline images. */
+function validateEmailPartsInto(value: Record<string, unknown>, path: string, into: Collector): void {
+  const envelope = value.envelope;
+  if (value.internal === true) {
+    into.require(envelope === undefined, "email.envelope", `${path}.envelope`, "an internal note goes to nobody, so it has no envelope");
+  } else if (into.require(isPlainObject(envelope), "email.envelope", `${path}.envelope`, "every message but an internal note carries its envelope: from, to, cc and subject")) {
+    const mail = envelope as Record<string, unknown>;
+    validateEmailAddressInto(mail.from, `${path}.envelope.from`, into);
+    validateEmailAddressesInto(mail.to, `${path}.envelope.to`, into, true);
+    if (mail.cc !== undefined) validateEmailAddressesInto(mail.cc, `${path}.envelope.cc`, into, false);
+    into.require(typeof mail.subject === "string", "email.subject", `${path}.envelope.subject`, "subject is a string, empty where the mail had none");
+  }
+  if (value.html !== undefined) into.filled(value.html, "email.html", `${path}.html`, "html, when present, is the body as HTML; omit it where there is none");
+  const ids = new Set<string>();
+  (Array.isArray(value.attachments) ? value.attachments : []).forEach((file: unknown, index: number) => {
+    if (!isPlainObject(file) || file.contentId === undefined) return;
+    if (into.filled(file.contentId, "email.attachment.contentId", `${path}.attachments[${index}].contentId`, "contentId names an inline image; omit it rather than send it empty")) {
+      into.require(!ids.has(file.contentId as string), "email.attachment.contentId", `${path}.attachments[${index}].contentId`, `${file.contentId} names two files`);
+      ids.add(file.contentId as string);
+    }
+  });
+}
+
+/** An email send's own parts: a note, or a reply, a reply to all or a forward naming the message it answers. */
+function validateEmailSendShape(command: Record<string, unknown>, path: string, into: Collector): void {
+  const note = command.internal === true;
+  if (!into.require(note ? command.mode === undefined : ["reply", "reply-all", "forward"].includes(command.mode as string), "command.send.mode", `${path}.mode`,
+    "an email send is a reply, a reply-all or a forward, or an internal note with no mode")) return;
+  if (note) {
+    for (const key of ["inReplyTo", "to", "cc"] as const) into.require(command[key] === undefined, "command.send.mode", `${path}.${key}`, "an internal note goes to nobody");
+  } else {
+    into.filled(command.inReplyTo, "command.send.inReplyTo", `${path}.inReplyTo`, "a reply or a forward names the message it answers, by id");
+  }
+  if (command.mode === "forward") {
+    if (into.require(Array.isArray(command.to) && command.to.length > 0, "command.send.forward.to", `${path}.to`, "a forward goes to at least one address")) {
+      validateEmailAddressesInto(command.to, `${path}.to`, into, false);
+    }
+  } else {
+    into.require(command.to === undefined, "command.send.forward.to", `${path}.to`, "a reply goes to the message's own senders; only a forward names to");
+  }
+  if (command.cc !== undefined) validateEmailAddressesInto(command.cc, `${path}.cc`, into, false);
+  if (command.html !== undefined) into.filled(command.html, "email.html", `${path}.html`, "html, when present, is the body as HTML; omit it where there is none");
+}
+
+function validateForwardCapability(value: unknown, path: string, into: Collector): void {
+  if (!isPlainObject(value)) {
+    into.add("task.forward.shape", path, "forward is an object: {} for any address, { addresses } for only those");
+    return;
+  }
+  if (value.addresses === undefined) return;
+  if (into.require(Array.isArray(value.addresses) && value.addresses.length > 0, "task.forward.addresses", `${path}.addresses`,
+    "addresses lists the only addresses a forward may go to: at least one, or omit it for any")) {
+    validateEmailAddressesInto(value.addresses, `${path}.addresses`, into, false);
   }
 }
 
@@ -3547,8 +3669,8 @@ function validateFilesOfferedInto(message: unknown, capabilities: unknown, path:
     "a message carries files and the task declares no attachments: the agent application could not open them");
 }
 
-/** What `execute` answered to a chat `send`, held to the command. */
-export function validateChatSendResult(result: unknown, command: { sendId: string; internal?: true }, self?: UserId, path = "send"): ProtocolViolation[] {
+/** What `execute` answered to a `send`, held to the command and the task's channel. */
+export function validateSendResult(result: unknown, command: { sendId: string; internal?: true }, channel: "chat" | "email", self?: UserId, path = "send"): ProtocolViolation[] {
   const into = new Collector();
   if (!isPlainObject(result) || (result.status !== "sent" && result.status !== "failed")) {
     into.add("message.send.result", path, "a send answers { status: \"sent\", message } or { status: \"failed\", failure }");
@@ -3558,7 +3680,7 @@ export function validateChatSendResult(result: unknown, command: { sendId: strin
     validateFailureInto(result.failure, `${path}.failure`, into);
     return into.violations;
   }
-  validateChatMessageInto(result.message, `${path}.message`, into);
+  validateMessageInto(result.message, `${path}.message`, channel, into);
   if (!isPlainObject(result.message)) return into.violations;
   into.require(result.message.sendId === command.sendId, "message.send.sendId", `${path}.message.sendId`, `the message sent under ${command.sendId} carries it back`);
   const from = result.message.from;
@@ -3569,10 +3691,10 @@ export function validateChatSendResult(result: unknown, command: { sendId: strin
   return into.violations;
 }
 
-/** One page of a chat task's conversation, held to its request. */
-export function validateTaskMessages(result: unknown, request: { limit: number }, path = "getTaskMessages"): ProtocolViolation[] {
+/** One page of a task's conversation, held to its request and the task's channel. */
+export function validateTaskMessages(result: unknown, request: { limit: number }, channel: "chat" | "email", path = "getTaskMessages"): ProtocolViolation[] {
   const into = new Collector();
-  validatePageInto(result, request, path, "message", into, (message, at) => validateChatMessageInto(message, at, into));
+  validatePageInto(result, request, path, "message", into, (message, at) => validateMessageInto(message, at, channel, into));
   return into.violations;
 }
 
