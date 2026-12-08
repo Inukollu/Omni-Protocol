@@ -2579,9 +2579,9 @@ Creates one live provider connection for the signed-in agent.
 platform a skill is something the agent holds -- *Billing*, *Hindi* -- and a queue needs it; on
 another a skill is the bucket of work itself. Either way the agent's question is the same, so
 `Snapshot.skills` lists each skill the agent holds with the demand on that skill, and
-`skills-updated` replaces it whole. Omitted where the provider cannot say. **The demand is the
-skill's, not the agent's:** every agent holding *Billing* sees the same *Billing* figures, whatever
-queues they themselves take.
+`skills-updated` replaces it whole. Omitted where the provider cannot say. **Which work a figure
+counts is the provider's, not the protocol's:** the provider decides what is within this agent's
+reach and counts that, so two agents holding *Billing* may see different *Billing* figures.
 
 ```ts
 skills: {
@@ -2597,7 +2597,7 @@ skills: {
 | --- | --- |
 | `skills[].id` | Unique in the list (`skills.skill.id`, `skills.skill.unique`). Where the person may switch a skill on or off, the preference is `skill:` and this id. |
 | `skills[].name` | The name the administrator gave the skill, shown as it is, as an outcome code's label is (`skills.skill.name`). |
-| `skills[].waiting` | The skill's demand: work waiting now that needs this skill, wherever it waits, a whole number, zero or more (`skills.skill.waiting`). The same for every agent holding the skill. Absent where the provider cannot say. |
+| `skills[].waiting` | The skill's demand: work waiting now that needs this skill, within the reach the provider gives this agent, a whole number, zero or more (`skills.skill.waiting`). Absent where the provider cannot say. |
 | `skills[].longestWaitSeconds` | How long the longest of that work has waited, in whole seconds as of this publication (`skills.skill.longestWaitSeconds`). The agent computer counts it on from receipt, so no clock is compared. Present only while something waits (`skills.skill.longestWaitSeconds.empty`). |
 | `waiting` | The agent's own: work waiting now that could come to this agent, each item once however many of their skills it needs (`skills.waiting`). It is not derived from the skills' figures and need not agree with them either way: a skill's demand counts work this agent will not be offered, and this counts work that needs no particular skill. |
 
@@ -2678,7 +2678,7 @@ a capability it agrees with the user's capabilities: a lead's snapshot carries `
 | `labels` | The signed-in customer's own words for phases, history steps and kinds of work, per language, as its admin set them in the provider. Replaced whole by `labels-updated`. Omitted where the customer set none. See **Presentation labels**. |
 | `shift` | The agent's own day so far, as the provider counts it, cut in this session's zone -- the same instants and count their lead sees on the team member list, cut there by the lead's day. Replaced whole by `shift-updated`. Omitted only where the provider cannot say. See **The agent's day is on the wire** in `guide/lead.md`. |
 | `skills` | The agent's skills and the work waiting now that each could bring them. Replaced whole by `skills-updated`. Omitted where the provider cannot say. See **The agent's skills**. |
-| `demand` | For a lead: the overall demand at the provider, every skill with its demand and the agents holding it. Replaced whole by `demand-updated`. Omitted where the provider cannot say. See **The overall demand** in `guide/lead.md`. |
+| `demand` | For a lead: the overall demand within the reach the provider gives them, each skill with its demand and the agents holding it. Replaced whole by `demand-updated`. Omitted where the provider cannot say. See **The overall demand** in `guide/lead.md`. |
 | `team` | Required `TeamMembers` when the user's capabilities include `lead` and the lead has the team feature on, `members: []` when nobody is in it. Forbidden otherwise — the user's capabilities are the permission, and a lead who turned the feature off gets nothing of the team. |
 
 ## Live connection

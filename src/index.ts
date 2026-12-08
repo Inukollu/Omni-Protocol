@@ -1762,7 +1762,7 @@ export interface AgentSkill {
   id: string;
   /** As the administrator named it. */
   name: string;
-  /** The skill's demand: work waiting now that needs it, the same for every agent holding it. */
+  /** The skill's demand: work waiting now that needs it, within the reach the provider gives this agent. */
   waiting?: number;
   /** How long the longest of it has waited, as of this publication; counted on from receipt. */
   longestWaitSeconds?: DurationSeconds;
@@ -1778,22 +1778,22 @@ export interface Skills {
 /** Agents holding a skill, counted by where they stand now; a state nobody is in may be omitted. */
 export type SkillStaffing = Partial<Record<Exclude<TeamMemberAvailability, "signed-out">, number>>;
 
-/** One skill at the provider: its demand, and the agents holding it, across the whole centre. */
+/** One skill within the lead's reach: its demand, and the agents holding it. */
 export interface DemandSkill {
   id: string;
   /** As the administrator named it. */
   name: string;
-  /** Work waiting now that needs this skill: the same figure an agent holding it sees. */
+  /** Work waiting now that needs this skill, within the lead's reach. */
   waiting?: number;
   /** How long the longest of it has waited, as of this publication; counted on from receipt. */
   longestWaitSeconds?: DurationSeconds;
   staffing?: SkillStaffing;
 }
 
-/** The overall demand at the provider, for a lead; replaced whole by `demand-updated`. */
+/** The overall demand within a lead's reach; replaced whole by `demand-updated`. */
 export interface Demand {
   skills: DemandSkill[];
-  /** All work waiting at the provider, each item once however many skills it needs. */
+  /** All work waiting within the lead's reach, each item once however many skills it needs. */
   waiting?: number;
 }
 
@@ -1987,7 +1987,7 @@ export interface Snapshot<C extends Channel = Channel> {
   shift?: Shift;
   /** The agent's skills and the work waiting on them; replaced whole by `skills-updated`. */
   skills?: Skills;
-  /** For a lead: the overall demand at the provider; replaced whole by `demand-updated`. */
+  /** For a lead: the overall demand within their reach; replaced whole by `demand-updated`. */
   demand?: Demand;
   /** The phone as the platform sees it, from a provider that declares `phoneStatus`; replaced whole by `phone-updated`. */
   phone?: PhoneState;
