@@ -2580,7 +2580,7 @@ skills: {
 | `skills[].name` | The name the administrator gave the skill, shown as it is, as an outcome code's label is (`skills.skill.name`). |
 | `skills[].waiting` | Work waiting now that this skill could bring the agent: a whole number, zero or more (`skills.skill.waiting`). Absent where the provider cannot say. |
 | `skills[].longestWaitSeconds` | How long the longest of that work has waited, in whole seconds as of this publication (`skills.skill.longestWaitSeconds`). The agent computer counts it on from receipt, so no clock is compared. Present only while something waits (`skills.skill.longestWaitSeconds.empty`). |
-| `waiting` | Work waiting now that could come to the agent, each item once however many of their skills it needs: never less than the most on one skill, and never more than the skills' counts added up where every skill has one (`skills.waiting`, `skills.waiting.range`). One call needing *Billing* and *Hindi* counts on both skills and once here. |
+| `waiting` | Work waiting now that could come to the agent, each item once however many of their skills it needs: never less than the most on one skill (`skills.waiting`, `skills.waiting.range`). One call needing *Billing* and *Hindi* counts on both skills and once here; one needing no particular skill counts here and under no skill, so the total may exceed the skills' counts added up. |
 
 A skill the agent has switched off is still listed, so they see what they are leaving waiting. How
 the skills route work, a skill's level, and service levels are the platform's and the lead's, not

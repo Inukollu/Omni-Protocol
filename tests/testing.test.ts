@@ -2307,7 +2307,7 @@ describe("testAdapter requires each method the declarations call for", () => {
     const withoutSkills = { ...conformingSnapshot, skills: undefined };
     expect((await testAdapter(makeAdapter({ snapshot: withoutSkills }).adapter, context, { collectOnly: true })).notTested).toContain("skills");
     expect((await testAdapter(makeAdapter({ snapshot: withoutSkills, emitOnCapacity: l => l(moved) }).adapter, context, { collectOnly: true })).notTested).not.toContain("skills");
-    const wrong = teamEvent("evt-skills", { type: "skills-updated", skills: { waiting: 9, skills: [{ id: "billing", name: "Billing", waiting: 2 }] } });
+    const wrong = teamEvent("evt-skills", { type: "skills-updated", skills: { waiting: 1, skills: [{ id: "billing", name: "Billing", waiting: 2 }] } });
     expect(await rules({ emitOnCapacity: l => l(wrong) })).toEqual(["skills.waiting.range"]);
   });
 

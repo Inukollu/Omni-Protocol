@@ -940,11 +940,11 @@ describe("validateTeamMembers", () => {
     for (const wait of [-1, 1.5, "3:12"]) expect(check({ skills: [{ ...billing, longestWaitSeconds: wait }] })).toEqual(["skills.skill.longestWaitSeconds"]);
     expect(check({ skills: [{ ...billing, waiting: 0, longestWaitSeconds: 0 }] })).toEqual(["skills.skill.longestWaitSeconds.empty"]);
     expect(check({ skills: [{ id: "billing", name: "Billing", waiting: 0 }] })).toEqual([]);
-    // The total counts each item once: from the most on one skill up to their sum.
+    // The total counts each item once, and work needing no particular skill counts only in it.
     expect(check({ ...mine, waiting: 4 })).toEqual([]);
     expect(check({ ...mine, waiting: 6 })).toEqual([]);
     expect(check({ ...mine, waiting: 3 })).toEqual(["skills.waiting.range"]);
-    expect(check({ ...mine, waiting: 7 })).toEqual(["skills.waiting.range"]);
+    expect(check({ ...mine, waiting: 7 })).toEqual([]);
     expect(check({ waiting: 7, skills: [billing, { id: "hindi", name: "Hindi" }] })).toEqual([]);
     expect(check({ waiting: 1.5, skills: [] })).toEqual(["skills.waiting"]);
   });
