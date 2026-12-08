@@ -1733,15 +1733,17 @@ export interface ShiftEvent {
 }
 
 /** A day's total that can be running now: talk, hold, break, wrap, preview, or the time signed in. */
-export type ShiftFigure = "talk" | "hold" | "break" | "ban" | "tools-not-ready" | "wrap" | "preview" | "signed-in";
+export type ShiftFigure = "talk" | "hold" | "break" | "ban" | "tools-not-ready" | "wrap" | "preview" | "ring" | "signed-in";
 
-export const SHIFT_FIGURES = ["talk", "hold", "break", "ban", "tools-not-ready", "wrap", "preview", "signed-in"] as const satisfies readonly ShiftFigure[];
+export const SHIFT_FIGURES = ["talk", "hold", "break", "ban", "tools-not-ready", "wrap", "preview", "ring", "signed-in"] as const satisfies readonly ShiftFigure[];
 
 /** Today's break time on one reason, as the provider counts it. */
 export interface ShiftBreak {
   /** A `BreakReason.id` the provider published today, `providerOnly` ones included. */
   reasonId: string;
   seconds: DurationSeconds;
+  /** How many breaks for this reason began today, one under way included. */
+  count?: number;
 }
 
 /** A stretch still running, left out of its total; count it on from `since` on the provider's clock. */
@@ -1773,6 +1775,8 @@ export interface Shift {
   wrapSeconds?: DurationSeconds;
   /** Time in preview, before the agent placed an outbound call. */
   previewSeconds?: DurationSeconds;
+  /** Time with a phone ringing for the agent's own work, inbound offers and their own calls alike, before anyone talks. */
+  ringSeconds?: DurationSeconds;
   /** All time signed in today, breaks, bans, tools not ready, wrap and preview included; never signed-out time. */
   signedInSeconds?: DurationSeconds;
   tasksHandled?: number;
@@ -1780,6 +1784,8 @@ export interface Shift {
   tasksMissed?: number;
   /** Today's average handle time as the provider counts it; never derived. */
   averageHandleSeconds?: DurationSeconds;
+  /** Some totals may be off by a little, as the provider says; a screen marks the day approximate. */
+  approximate?: true;
   /** The totals still running, at most one per figure; each total above leaves its running stretch out. */
   running?: ShiftRunning[];
   events?: ShiftEvent[];

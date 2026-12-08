@@ -168,7 +168,7 @@ Time away from work, and how much work the agent takes at once.
 | Keep an agent off this provider's work | `type: "ban"`, `Ban`, `ban` and `lift-ban` lead commands, `omni.banned` (src/index.ts; guide/breaks.md **Bans**) | lockout, suspension, block, disable agent |
 | A lead prompts a break, the agent accepts or declines | `prompt-break` and `withdraw-prompt` under `promptBreak`, `answerPrompt`, `PendingPrompt`, `MemberPendingPrompt`, `omni.prompt-gone` (src/index.ts; guide/breaks.md **A lead prompts a break**) | supervisor-requested break, send to training, scheduled activity, offline work |
 | How long the agent has been on break, and their own words for it | `BreakState.since`, `BreakState.reason` (src/index.ts; guide/breaks.md) | aux duration, time in state, not-ready timer, break note |
-| Break time today | `Shift.breakSeconds`, `ShiftBreak` (src/index.ts; guide/lead.md **The agent's day is on the wire**) | aux time, not-ready time |
+| Break time and count today | `Shift.breakSeconds`, `ShiftBreak` (src/index.ts; guide/lead.md **The agent's day is on the wire**) | aux time, not-ready time |
 
 ## Team leads
 
@@ -197,7 +197,8 @@ The agent's own figures for today, the same ones their lead sees.
 | Feature | Where | Also called |
 | --- | --- | --- |
 | Today's totals as the provider counts them | `Shift`, `Snapshot.shift`, `shift-updated`, `TeamMember.shift` (src/index.ts; guide/lead.md **The agent's day is on the wire**) | agent state history, schedule adherence data, agent statistics, KPIs |
-| Talk, hold, wrap, preview, break, ban, tools-not-ready and signed-in time | `ShiftFigure`, `SHIFT_FIGURES`, `talkSeconds` and the other `*Seconds` (src/index.ts) | talk time, hold time, ACW time, aux time, logged-in time, AHT inputs |
+| Talk, hold, wrap, preview, ring, break, ban, tools-not-ready and signed-in time | `ShiftFigure`, `SHIFT_FIGURES`, `talkSeconds` and the other `*Seconds` (src/index.ts) | talk time, hold time, ACW time, aux time, logged-in time, ring time, alert time, AHT inputs |
+| The day is approximate | `Shift.approximate` (src/index.ts; guide/lead.md **The agent's day is on the wire**) | estimated stats, data not exact |
 | Offers missed today | `Shift.tasksMissed` (src/index.ts; guide/lead.md **The agent's day is on the wire**) | missed calls, ring no answer, RONA, agent non-response |
 | Sign-in, sign-out and break events | `ShiftEvent`, `Shift.events` (src/index.ts) | agent state log, login/logout history, adherence events |
 

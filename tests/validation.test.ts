@@ -934,6 +934,13 @@ describe("validateTeamMembers", () => {
     expect(check({ type: "shift-updated", shift: { ...day, tasksMissed: 3 } })).toEqual([]);
     expect(check({ type: "shift-updated", shift: { ...day, tasksMissed: 0 } })).toEqual([]);
     for (const missed of [-1, 1.5, "3"]) expect(check({ type: "shift-updated", shift: { ...day, tasksMissed: missed } })).toEqual(["shift.tasksMissed"]);
+    expect(check({ type: "shift-updated", shift: { ...day, ringSeconds: 240, approximate: true, running: [{ figure: "ring", since: at }] } })).toEqual([]);
+    expect(check({ type: "shift-updated", shift: { ...day, ringSeconds: -1 } })).toEqual(["shift.ringSeconds"]);
+    for (const approximate of [false, "yes"]) expect(check({ type: "shift-updated", shift: { ...day, approximate } })).toEqual(["shift.approximate"]);
+    const counted = (count: unknown) => check({ type: "shift-updated", shift: { ...day, breaks: [{ reasonId: "lunch", seconds: 900, count }] } });
+    expect(counted(3)).toEqual([]);
+    expect(counted(undefined)).toEqual([]);
+    for (const count of [0, 1.5, "3"]) expect(counted(count)).toEqual(["shift.breaks.count"]);
     // The member's copy on the lead's list is the same shape under its own rule prefix.
     expect(rules(validateTeamMembers({ members: [{ id: "A-2", availability: "on-task", shift: { ...day, tasksHandled: 2.5 } }] }, "team", { levels: LEVELS }))).toEqual(["team.member.shift.tasksHandled"]);
     expect(check({ type: "shift-updated", shift: { ...day, talkSeconds: -1 } })).toEqual(["shift.talkSeconds"]);

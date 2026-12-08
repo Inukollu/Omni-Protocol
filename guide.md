@@ -1247,11 +1247,12 @@ type ShiftEvent = {
   kind: ShiftEventKind;
 };
 
-type ShiftFigure = "talk" | "hold" | "break" | "ban" | "tools-not-ready" | "wrap" | "preview" | "signed-in";
+type ShiftFigure = "talk" | "hold" | "break" | "ban" | "tools-not-ready" | "wrap" | "preview" | "ring" | "signed-in";
 
 type ShiftBreak = {
   reasonId: string;
   seconds: DurationSeconds;
+  count?: number;
 };
 
 type ShiftRunning = {
@@ -1270,10 +1271,12 @@ type Shift = {
   toolsNotReadySeconds?: DurationSeconds;
   wrapSeconds?: DurationSeconds;
   previewSeconds?: DurationSeconds;
+  ringSeconds?: DurationSeconds;
   signedInSeconds?: DurationSeconds;
   tasksHandled?: number;
   tasksMissed?: number;
   averageHandleSeconds?: DurationSeconds;
+  approximate?: true;
   running?: ShiftRunning[];
   events?: ShiftEvent[];
 };
