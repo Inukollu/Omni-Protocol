@@ -2635,33 +2635,22 @@ function validateSkillsInto(value: unknown, path: string, into: Collector): void
   const waitingCount = (field: unknown, rule: string, at: string): boolean =>
     into.require(Number.isInteger(field) && (field as number) >= 0, rule, at, "a waiting count is a whole number, zero or more, or omitted when unknown");
   const ids = new Set<unknown>();
-  let most = 0;
-  let sum = 0;
-  let summable = true;
   value.skills.forEach((skill: unknown, index: number) => {
     const at = `${path}.skills[${index}]`;
-    if (!isPlainObject(skill)) { into.add("skills.skill.shape", at, "each skill must be an object"); summable = false; return; }
+    if (!isPlainObject(skill)) { into.add("skills.skill.shape", at, "each skill must be an object"); return; }
     if (into.filled(skill.id, "skills.skill.id", `${at}.id`, "a skill needs an id")) {
       into.require(!ids.has(skill.id), "skills.skill.unique", `${at}.id`, `${String(skill.id)} is already listed: each skill once`);
       ids.add(skill.id);
     }
     into.filled(skill.name, "skills.skill.name", `${at}.name`, "a skill needs the name its administrator gave it");
-    if (skill.waiting === undefined) summable = false;
-    else if (waitingCount(skill.waiting, "skills.skill.waiting", `${at}.waiting`)) {
-      most = Math.max(most, skill.waiting as number);
-      sum += skill.waiting as number;
-    } else summable = false;
+    if (skill.waiting !== undefined) waitingCount(skill.waiting, "skills.skill.waiting", `${at}.waiting`);
     if (skill.longestWaitSeconds !== undefined && into.require(isDurationSeconds(skill.longestWaitSeconds), "skills.skill.longestWaitSeconds",
       `${at}.longestWaitSeconds`, "longestWaitSeconds must be a whole number of seconds, zero or more")) {
       into.require(skill.waiting !== 0, "skills.skill.longestWaitSeconds.empty", `${at}.longestWaitSeconds`, "nothing waits for this skill, so nothing has a longest wait");
     }
   });
-  if (value.waiting !== undefined && waitingCount(value.waiting, "skills.waiting", `${path}.waiting`)) {
-    // Each item counts once, however many of the agent's skills it needs.
-    const total = value.waiting as number;
-    into.require(total >= most && (!summable || total <= sum), "skills.waiting.range", `${path}.waiting`,
-      `the work waiting for the agent is at least the most on any one skill (${most})${summable ? ` and at most their sum (${sum})` : ""}`);
-  }
+  // The agent's own total; a skill's demand is the skill's, so neither bounds the other.
+  if (value.waiting !== undefined) waitingCount(value.waiting, "skills.waiting", `${path}.waiting`);
 }
 
 function validateShiftInto(value: unknown, path: string, into: Collector, rule: string): void {
