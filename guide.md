@@ -2788,10 +2788,11 @@ wire.
 Every running duration -- the call under way from its answer, a hold or mute still running from its
 `at`, how long a member has been `on-break` from their `since`, how long a lead has been
 listening, how long since `signedInAt` -- is counted from the provider's
-clock, never the screen's. The agent computer keeps, for each connection, the latest instant that provider has sent -- a
-snapshot's `providerTime`, an envelope's `occurredAt`, a `checkTime` result -- with the monotonic
-elapsed time since receipt, and renders every such duration from that; it refreshes the sample with
-`checkTime` as often as it needs. Without a sample the agent computer shows the instant and no
+clock, never the screen's. The agent computer keeps, for each connection, the latest reading of that provider's clock now --
+a snapshot's `providerTime` or a `checkTime` result -- with the monotonic elapsed time since
+receipt. An envelope's `occurredAt` is when its fact happened, which may be earlier than its
+sending, so it is never taken as a reading. The agent computer renders every such duration from
+its reading, and refreshes it with `checkTime` as often as it needs. Without a sample the agent computer shows the instant and no
 count. A provider that publishes any of these instants therefore declares `timeCheck`
 (`manifest.timeCheck.required`) and states `providerTime` on every snapshot
 (`snapshot.providerTime`). Two screens then differ by their delay and nothing else. Nothing
