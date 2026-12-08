@@ -931,6 +931,16 @@ describe("validateTeamMembers", () => {
     const check = (event: unknown) => rules(validateEventEnvelope(envelope(event), ticking));
     expect(check({ type: "shift-updated", shift: day })).toEqual([]);
     expect(check({ type: "shift-updated", shift: { ...day, tasksHandled: 2.5 } })).toEqual(["shift.tasksHandled"]);
+    expect(check({ type: "shift-updated", shift: { ...day, tasksMissed: 3 } })).toEqual([]);
+    expect(check({ type: "shift-updated", shift: { ...day, tasksMissed: 0 } })).toEqual([]);
+    for (const missed of [-1, 1.5, "3"]) expect(check({ type: "shift-updated", shift: { ...day, tasksMissed: missed } })).toEqual(["shift.tasksMissed"]);
+    expect(check({ type: "shift-updated", shift: { ...day, ringSeconds: 240, approximate: true, running: [{ figure: "ring", since: at }] } })).toEqual([]);
+    expect(check({ type: "shift-updated", shift: { ...day, ringSeconds: -1 } })).toEqual(["shift.ringSeconds"]);
+    for (const approximate of [false, "yes"]) expect(check({ type: "shift-updated", shift: { ...day, approximate } })).toEqual(["shift.approximate"]);
+    const counted = (count: unknown) => check({ type: "shift-updated", shift: { ...day, breaks: [{ reasonId: "lunch", seconds: 900, count }] } });
+    expect(counted(3)).toEqual([]);
+    expect(counted(undefined)).toEqual([]);
+    for (const count of [0, 1.5, "3"]) expect(counted(count)).toEqual(["shift.breaks.count"]);
     // The member's copy on the lead's list is the same shape under its own rule prefix.
     expect(rules(validateTeamMembers({ members: [{ id: "A-2", availability: "on-task", shift: { ...day, tasksHandled: 2.5 } }] }, "team", { levels: LEVELS }))).toEqual(["team.member.shift.tasksHandled"]);
     expect(check({ type: "shift-updated", shift: { ...day, talkSeconds: -1 } })).toEqual(["shift.talkSeconds"]);
@@ -1228,11 +1238,18 @@ describe("validateEventEnvelope", () => {
 
   it("validates a provider summary", () => {
     const summary = (value: unknown) => check({ type: "queue-summary", summary: value });
-    expect(summary({ title: "Queue", waitingCount: 3, updatedAt: "2026-08-21T09:00:00Z" })).toEqual([]);
-    expect(summary({ title: "Queue", waitingCount: -1, updatedAt: "2026-08-21T09:00:00Z" })).toContain("event.summary.waitingCount");
-    expect(summary({ title: "", waitingCount: 0, updatedAt: "2026-08-21T09:00:00Z" })).toContain("event.summary.title");
-    expect(summary({ title: "Q", waitingCount: 0, updatedAt: "2026-08-21T09:00:00Z", metrics: [{ id: "a", label: "A", value: 7 }] }))
-      .toContain("event.summary.metric.value");
+    const base = { title: { en: "Queue", hi: "कतार" }, waitingCount: 3, updatedAt: "2026-08-21T09:00:00Z" };
+    expect(summary(base)).toEqual([]);
+    expect(summary({ ...base, waitingCount: -1 })).toContain("event.summary.waitingCount");
+    // Every word is one text per language, as the customer's labels are.
+    expect(summary({ ...base, title: "Queue" })).toEqual(["event.summary.title"]);
+    expect(summary({ ...base, title: { en: "" } })).toEqual(["event.summary.title.text"]);
+    expect(summary({ ...base, title: { "en_US": "Queue" } })).toEqual(["event.summary.title.language"]);
+    expect(summary({ ...base, subtitle: { en: "Main line" } })).toEqual([]);
+    expect(summary({ ...base, subtitle: "Main line" })).toEqual(["event.summary.subtitle"]);
+    expect(summary({ ...base, metrics: [{ id: "longest", label: { en: "Longest wait" }, value: "3:12" }] })).toEqual([]);
+    expect(summary({ ...base, metrics: [{ id: "longest", label: "Longest wait", value: "3:12" }] })).toEqual(["event.summary.metric.label"]);
+    expect(summary({ ...base, metrics: [{ id: "a", label: { en: "A" }, value: 7 }] })).toEqual(["event.summary.metric.value"]);
   });
 });
 
@@ -1731,8 +1748,8 @@ describe("the other direction, everywhere", () => {
   });
 
   it("keeps summary metric ids unique", () => {
-    const summary = (metrics: unknown[]) => rules(validateEventEnvelope(envelope({ type: "queue-summary", summary: { title: "Voice", waitingCount: 0, updatedAt: "2026-08-21T09:00:00Z", metrics } }), manifest()));
-    const waiting = { id: "waiting", label: "Waiting", value: "3" };
+    const summary = (metrics: unknown[]) => rules(validateEventEnvelope(envelope({ type: "queue-summary", summary: { title: { en: "Voice" }, waitingCount: 0, updatedAt: "2026-08-21T09:00:00Z", metrics } }), manifest()));
+    const waiting = { id: "waiting", label: { en: "Waiting" }, value: "3" };
     expect(summary([waiting, { ...waiting, id: "longest" }])).toEqual([]);
     expect(summary([waiting, waiting])).toEqual(["event.summary.metric.unique"]);
   });
@@ -2773,7 +2790,7 @@ describe("every refusal of the wrong shape names its rule", () => {
   const snap = (over: Record<string, unknown>) => validateSnapshot(snapshot(over), manifest({ idleCapabilities: { contacts: true, calendar: true } }));
   const ev = (event: Record<string, unknown>) => validateEventEnvelope(envelope(event), manifest({ idleCapabilities: { calendar: true } }));
   const at = "2026-08-21T09:00:00Z";
-  const summary = { title: "Voice", waitingCount: 0, updatedAt: at, metrics: [] };
+  const summary = { title: { en: "Voice" }, waitingCount: 0, updatedAt: at, metrics: [] };
   const breakOn = { status: "on-break", type: "break", canRequestBreak: false, activeReasonId: "lunch", reasons: [{ id: "lunch", label: "Lunch", kind: "meal" }] };
   const rows: [string, () => ProtocolViolation[], () => ProtocolViolation[], string][] = [
     ["contact attributes", () => validateContact({ name: "A", attributes: "x" }, LEVELS), () => validateContact({ name: "A", attributes: [] }, LEVELS), "attributes.shape"],
@@ -2805,7 +2822,7 @@ describe("every refusal of the wrong shape names its rule", () => {
     ["snapshot calendar", () => snap({ calendar: "x" }), () => snap({ calendar: [] }), "snapshot.calendar.shape"],
     ["task-ended outcome", () => ev({ type: "task-ended", assignmentId: "alloc-42", outcome: "x" }), () => ev({ type: "task-ended", assignmentId: "alloc-42", outcome: { type: "completed", by: "agent" } }), "event.taskEnded.outcome.shape"],
     ["queue summary", () => ev({ type: "queue-summary", summary: "x" }), () => ev({ type: "queue-summary", summary }), "event.summary.shape"],
-    ["summary subtitle", () => ev({ type: "queue-summary", summary: { ...summary, subtitle: "" } }), () => ev({ type: "queue-summary", summary: { ...summary, subtitle: "Main line" } }), "event.summary.subtitle"],
+    ["summary subtitle", () => ev({ type: "queue-summary", summary: { ...summary, subtitle: "Main line" } }), () => ev({ type: "queue-summary", summary: { ...summary, subtitle: { en: "Main line" } } }), "event.summary.subtitle"],
     ["summary metrics", () => ev({ type: "queue-summary", summary: { ...summary, metrics: "x" } }), () => ev({ type: "queue-summary", summary }), "event.summary.metrics.shape"],
     ["summary metric", () => ev({ type: "queue-summary", summary: { ...summary, metrics: ["x"] } }), () => ev({ type: "queue-summary", summary }), "event.summary.metric.shape"],
     ["announcement html", () => ev({ type: "announcement", text: "Hello", announcedAt: at, html: 5 }), () => ev({ type: "announcement", text: "Hello", announcedAt: at, html: "<p>Hello</p>" }), "event.announcement.html"],

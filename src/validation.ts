@@ -2255,10 +2255,8 @@ function validateQueueSummary(value: unknown, path: string, into: Collector): vo
     into.add("event.summary.shape", path, "a provider summary must be an object");
     return;
   }
-  into.filled(value.title, "event.summary.title", `${path}.title`, "a summary needs a title");
-  if (value.subtitle !== undefined) {
-    into.filled(value.subtitle, "event.summary.subtitle", `${path}.subtitle`, "a subtitle must not be empty when present");
-  }
+  validateLocalizedText(value.title, "event.summary.title", `${path}.title`, into);
+  if (value.subtitle !== undefined) validateLocalizedText(value.subtitle, "event.summary.subtitle", `${path}.subtitle`, into);
   into.require(typeof value.waitingCount === "number" && Number.isInteger(value.waitingCount) && value.waitingCount >= 0,
     "event.summary.waitingCount", `${path}.waitingCount`, "waitingCount must be a whole number, zero or more");
   into.timestamp(value.updatedAt, "event.summary.updatedAt", `${path}.updatedAt`);
@@ -2279,7 +2277,7 @@ function validateQueueSummary(value: unknown, path: string, into: Collector): vo
       return;
     }
     into.filled(metric.id, "event.summary.metric.id", `${at}.id`, "a metric needs an id");
-    into.filled(metric.label, "event.summary.metric.label", `${at}.label`, "a metric needs a label");
+    validateLocalizedText(metric.label, "event.summary.metric.label", `${at}.label`, into);
     into.require(typeof metric.value === "string", "event.summary.metric.value", `${at}.value`,
       "a metric value must be a string; the provider decides how it reads");
   });
@@ -2635,12 +2633,16 @@ function validateShiftInto(value: unknown, path: string, into: Collector, rule: 
     into.require(Date.parse(value.signedOutAt as string) >= Date.parse(value.signedInAt as string), `${rule}.signedOutAt.order`, `${path}.signedOutAt`,
       "a member signs out after signing in");
   }
-  for (const field of ["talkSeconds", "holdSeconds", "breakSeconds", "banSeconds", "toolsNotReadySeconds", "wrapSeconds", "previewSeconds", "signedInSeconds", "averageHandleSeconds"] as const) {
+  for (const field of ["talkSeconds", "holdSeconds", "breakSeconds", "banSeconds", "toolsNotReadySeconds", "wrapSeconds", "previewSeconds", "ringSeconds", "signedInSeconds", "averageHandleSeconds"] as const) {
     if (value[field] !== undefined) into.require(isDurationSeconds(value[field]), `${rule}.${field}`, `${path}.${field}`,
       `${field} must be a whole number of seconds, zero or more, or omitted when unknown`);
   }
   if (value.tasksHandled !== undefined) into.require(Number.isInteger(value.tasksHandled) && (value.tasksHandled as number) >= 0,
     `${rule}.tasksHandled`, `${path}.tasksHandled`, "tasksHandled must be a whole number, zero or more, or omitted when unknown");
+  if (value.tasksMissed !== undefined) into.require(Number.isInteger(value.tasksMissed) && (value.tasksMissed as number) >= 0,
+    `${rule}.tasksMissed`, `${path}.tasksMissed`, "tasksMissed must be a whole number, zero or more, or omitted when unknown");
+  if (value.approximate !== undefined) into.require(value.approximate === true, `${rule}.approximate`, `${path}.approximate`,
+    "approximate is true or omitted: an exact day says nothing");
   if (value.breaks !== undefined) {
     if (!Array.isArray(value.breaks)) {
       into.add(`${rule}.breaks.shape`, `${path}.breaks`, "breaks must be an array when present");
@@ -2658,6 +2660,8 @@ function validateShiftInto(value: unknown, path: string, into: Collector, rule: 
         if (into.require(isDurationSeconds(entry.seconds), `${rule}.breaks.seconds`, `${at}.seconds`,
           "seconds must be a whole number of seconds, zero or more")) sum += entry.seconds as number;
         else whole = false;
+        if (entry.count !== undefined) into.require(Number.isInteger(entry.count) && (entry.count as number) >= 1, `${rule}.breaks.count`, `${at}.count`,
+          "count is how many breaks for this reason began today: a whole number, one or more");
       });
       into.require(value.breakSeconds !== undefined, `${rule}.breaks.total`, `${path}.breakSeconds`,
         "breaks splits breakSeconds by reason, so breakSeconds is sent with it");
