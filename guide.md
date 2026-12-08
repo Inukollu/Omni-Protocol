@@ -230,7 +230,6 @@ type Manifest<C extends Channel = Channel> = {
   authenticationMethods: AuthenticationMethod[];
   idleCapabilities?: IdleCapabilities<C>;
   timeCheck?: true;
-  timestampAuthority?: "provider";
   orgLevels: LevelDeclaration[];
   dialOutcomes?: C extends "voice" ? DialOutcome[] : never;
   phones?: C extends "voice" ? Phone[] : never;
@@ -381,15 +380,7 @@ type HostGuarantees = {
   muteUnavailableOnHold?: true;
 };
 
-type ProviderTimeScope = { providerId: string; sessionId: string };
-type ProviderTimeEstimate = ProviderTimeScope & {
-  at: IsoTimestamp;
-  clockId: string;
-  uncertaintyMs?: number;
-};
-
 type Host = {
-  estimateProviderTime?(scope: ProviderTimeScope): ProviderTimeEstimate | undefined;
   guarantees: HostGuarantees;
   mute?: HostMute;
   report(): HostReport;
@@ -1527,12 +1518,6 @@ type Refusal = {
   violations: ProtocolViolation[];
 };
 
-type ProviderTimeCheckPolicy = {
-  intervalMs: number;
-  timeoutMs: number;
-  maxRoundTripMs: number;
-  maxSampleAgeMs: number;
-};
 type ProviderTimeCheckRequest = { requestId: string };
 type ProviderTimeCheckResult = {
   requestId: string;
@@ -2046,8 +2031,7 @@ compile time.
 | `phones` | Voice only, and required there: the phones this platform can put an agent on, `softphone` (the call's audio lands in the agent application) and/or `hardphone` (a handset the platform rings; the agent application shows the call and opens nothing). The agent application picks one per session. See **How the agent hears the call** in `guide/phone.md`. |
 | `phoneStatus` | Voice only, declared by presence as `true`: the platform sees the phone itself -- its registration, its do-not-disturb, its hook, its calls -- and publishes it as `Snapshot.phone` and `phone-updated`. A platform that cannot see the phone omits it, and then publishes no phone (`manifest.phoneStatus`). See **The phone's own view** in `guide/phone.md`. |
 | `dialOutcomes` | Voice only. How a dial can end on this platform, as it distinguishes them: `answered` and at least one way of not reaching the destination. Required of a provider that dials at all — an idle dialpad, or tasks that add to the call or call back — and a `dial-outcome` carries only a declared member. See **Every dial has an outcome** in `guide/voice.md`. |
-| `timeCheck` | `true`: implements `checkTime` and states `providerTime` on every snapshot. Required of a provider that publishes an instant the agent computer renders as a running duration -- a member's `since`, a break's `since`, a `listening[].since`, an `onCall.since`, a shift's `signedInAt`, the `answered` step of a call under way, or a hold or mute still running -- so every screen counts from the provider's clock (`manifest.timeCheck.required`); agent application polling is independently opt-in. See **Every screen counts from the provider's clock**. |
-| `timestampAuthority` | Optional `"provider"`: provider timestamps are final; agent application instants are advisory. Omission makes no trust promise. |
+| `timeCheck` | `true`: implements `checkTime` and states `providerTime` on every snapshot. Required of a provider that publishes an instant the agent computer renders as a running duration -- a member's `since`, a break's `since`, a `listening[].since`, an `onCall.since`, a shift's `signedInAt`, the `answered` step of a call under way, or a hold or mute still running -- so every screen counts from the provider's clock (`manifest.timeCheck.required`). See **Every screen counts from the provider's clock** and **`checkTime`**. |
 | `runningStepReports` | The provider takes running reports of an agent application-performed step — `recordStep` with `seconds` so far and no `ended`. Omitted, the agent application sends exactly two reports per leg, when it began and when it ended, and a running one is refused. See **The agent application records what it performs** in `guide/agent.md`. |
 | `settleMs` | Required. How long after `applied` the wire shows what the provider did: the `task-ended` after a `complete`, the `calendar-updated` after a `schedule`. A positive whole number of milliseconds (`manifest.settleMs`). Stated per provider, since platforms settle at different speeds. See **`task-ended`**. |
 
@@ -2770,35 +2754,20 @@ Stops the connection and releases adapter-owned resources.
 | `occurredAt` | Valid RFC-3339 timestamp with an explicit timezone, representing provider observation time. |
 | `event` | Typed `ProviderEvent` payload. |
 
-#### Timestamp standard and explicit exceptions
+#### Timestamps
 
 Every provider event envelope carries `occurredAt` as an ISO timestamp in the contract's RFC-3339
 form, with `Z` or an explicit numeric timezone offset. Preserve the original instant. Payloads
 carry their source event/observation instants wherever available and declared by their type;
 publication and receipt time must not be substituted for a missing source instant. A required
 instant that the source cannot establish makes that evidence unavailable, not permission to
-invent a timestamp or silently omit a required field.
+invent a timestamp or silently omit a required field. A method's result, or the time a read
+completed, is not an occurrence and bounds nothing.
 
-Clock estimation is an exception, not the standard interpretation of events. An ISO timestamp
-identifies an instant; it does not prove that the agent application and provider clocks are synchronized.
-Use an explicitly trusted clock in the relevant domain. Do not infer a general clock offset
-from event arrivals, shift source timestamps, or use an estimate to order events or create history.
-
-The exceptions are:
-
-| Case | Exception and reason |
-| --- | --- |
-| Agent application display of provider deadlines (`expiresInSeconds`, `previewEndsInSeconds`, `wrapEndsInSeconds`, and `wrapOverSeconds` past the wrap, and a skill's `longestWaitSeconds`) | Each is seconds from the publication that carried it, counted down -- or, for the overrun, on -- on the agent computer from receipt: the provider's own arithmetic, so no clock is compared and the transport delay is the only error. The countdown estimates the display only; it does not establish that the provider acted. Without usable time, show timing uncertainty. |
-| Agent application-triggered preview end | The agent computer counts `previewEndsInSeconds` down from receipt and issues `dial` when it reaches zero: the provider owns the deadline and the agent computer owns the trigger. It does not dial before the countdown has run out, and a reload restarts it from the next publication. |
-| Direct snapshot reads and method requests/results | These are reads/operations, not event envelopes, and their current types have no general event timestamp. A snapshot event still carries `occurredAt`; embedded source instants remain unchanged. Do not treat a method result or read completion time as an occurrence boundary. |
-| Agent application-provided provider-clock estimate | Best-effort ISO time may be supplied by the agent application for optional comparisons; it is not a source observation or accuracy guarantee. |
-| Provider receipt timestamps | The provider may use its own receipt instant for final records of receipt/processing; agent application timestamps are advisory input. Receipt must not be presented as an earlier action or capture boundary. |
-| Optional source instants and deadlines | Omit only where the declared type permits absence and the source has no evidence or the policy has no deadline (for example unlimited preview). Do not replace absence with agent application time. |
-
-Every additional exception must be listed with its scope and reason before adoption. Estimates
-must specify their uncertainty and validity; elapsed time should use monotonic aging, and a clock
-jump invalidates the estimate. The optional check below samples provider time without changing event timestamps. Report
-source-measured durations where required; timestamp subtraction is not a substitute.
+**There is one clock, the provider's.** Every instant on the wire is the provider's, and the
+provider's record keeps its own: an agent application instant it receives is advisory, and the
+provider may keep it or stamp its own receipt. No screen's wall clock is compared with it,
+corrected against it, or used to order events.
 
 #### Every screen counts from the provider's clock
 
@@ -2819,13 +2788,22 @@ Every running duration -- the call under way from its answer, a hold or mute sti
 listening, how long since `signedInAt` -- is counted from the provider's
 clock, never the screen's. The agent computer keeps the latest provider instant it has received -- a
 snapshot's `providerTime`, an envelope's `occurredAt`, a `checkTime` result -- with the monotonic
-elapsed time since receipt, and renders every such duration from that; a sample older than
-`maxSampleAgeMs` is refreshed with `checkTime`. Without a usable sample the agent computer shows the instant
-and no count. A provider that publishes any of these instants therefore declares `timeCheck`
+elapsed time since receipt, and renders every such duration from that; it refreshes the sample with
+`checkTime` as often as it needs. Without a sample the agent computer shows the instant and no
+count. A provider that publishes any of these instants therefore declares `timeCheck`
 (`manifest.timeCheck.required`) and states `providerTime` on every snapshot
 (`snapshot.providerTime`). Two screens then differ by their delay and nothing else. Nothing
 assumes the screen's clock is set right, by NTP or otherwise: the screen's wall clock is never
 read for a duration, only its monotonic timer since a provider sample.
+
+**A countdown is the provider's arithmetic, ticked from receipt.** `expiresInSeconds`,
+`previewEndsInSeconds`, `wrapEndsInSeconds`, `wrapOverSeconds` and a skill's `longestWaitSeconds`
+are seconds from the publication that carried them; the agent computer counts them down -- or, for
+the overrun and a wait, on -- from when it received it, so no clock is compared and the transport
+delay is the only error. The countdown is for display; it does not establish that the provider
+acted. The one exception is a preview the agent computer ends: it issues `dial` when
+`previewEndsInSeconds` reaches zero, never before, and a reload restarts the count from the next
+publication.
 
 **Seconds left are worked out at each publication.** `expiresInSeconds`, `previewEndsInSeconds`,
 `wrapEndsInSeconds` and `endsInSeconds` are each the provider's arithmetic at the instant
@@ -2847,68 +2825,19 @@ the `expired` ending within the seconds plus `settleMs`, then tests the next off
 `provider-dials` the provider dials when it runs out, under `host-dials` and `waits` the preview
 stands until the agent computer dials (`test.preview.deadline`).
 
-#### Optional periodic provider time checks and agent application estimates
+#### `checkTime`
 
-A provider may declare `Manifest.timeCheck: true` and implement `Connection.checkTime(request)`.
-Omission means unsupported. The agent application separately opts in with `ProviderTimeCheckPolicy`; these
-agent application-local settings are not task policy or a guarantee. All four durations are explicit positive
-safe integer milliseconds, with `maxRoundTripMs <= timeoutMs <= intervalMs`. No default interval
-is assumed. Validate settings with `validateProviderTimeCheckPolicy`.
+A provider that declares `Manifest.timeCheck: true` implements `Connection.checkTime(request)`.
+It samples its own clock after receiving the request and answers `providerTime` as an RFC-3339
+instant, with the request's `requestId`, the authenticated `sessionId` and a `clockId`. No cached
+sample or adapter-local time may stand in for provider time; a provider unable to sample its clock
+does not declare `timeCheck`. A change of clock, or a discontinuity in it, changes `clockId`.
+Validate both sides with `validateProviderTimeCheckRequest` and `validateProviderTimeCheckResult`.
 
-While the connection is active, the agent application checks immediately on opt-in and then at `intervalMs`
-using a monotonic scheduler. Only one check may be outstanding. Missed ticks are skipped, never
-replayed in a burst. Each request has a fresh ID. The provider samples its own event/deadline
-clock after receiving the request and before returning `providerTime` as an ISO/RFC3339 instant,
-with the request ID, authenticated session ID and `clockId`. No cached sample or adapter-local time
-may masquerade as provider time. A provider unable to sample that domain must not declare support.
-Clock authority replacement or a discontinuity changes `clockId`.
-
-Validate requests and responses with `validateProviderTimeCheckRequest` and
-`validateProviderTimeCheckResult`. The agent application also checks the outstanding request, provider/connection
-and session, monotonic elapsed time and cancellation after the await: a late successful response is
-still rejected. Reject samples at or beyond `timeoutMs`, or above `maxRoundTripMs`. Cancel local
-tracking and invalidate estimates on disconnect, sign-out, policy disable, clock change or clock
-jump; late results cannot restore them. Resume with a fresh check after reconnection. Expire a
-sample at `maxSampleAgeMs` using monotonic elapsed time. Failure is visible through the agent application's
-existing diagnostic path, with the estimate unavailable; the next scheduled check can recover.
-Checking failure alone does not assert call/recording state or require a healthy connection to close.
-This read-only check is not a task command. Protocol supplies declarations and validators; the
-agent application implements the scheduler and the provider implements the clock read.
-
-The agent application may also expose `Host.estimateProviderTime({ providerId, sessionId })`. It returns an ISO
-`at` in that provider's clock domain, the same explicit scope and `clockId`, or `undefined` when
-unavailable. Optional `uncertaintyMs` is an estimate, not a guaranteed bound. The method is optional
-at the agent application level and is absent from `HostGuarantees`. A provider declaring time
-checks does not require the agent application to expose estimates, and an estimate need not originate from
-this check if the agent application has another explicitly configured source for that provider clock.
-
-To estimate the difference, the agent application brackets the request with local send/receive instants and
-measures elapsed time monotonically. For provider sample P and local bracketing instants H0/H1,
-the offset under stable clocks lies between P-H1 and P-H0, before clock error and timestamp
-precision are considered. A midpoint is only an estimate; one-way delays need not be symmetric.
-Never treat round-trip uncertainty as proof of the source clock's accuracy. Advance a retained
-sample with monotonic elapsed time, and return unavailable after its configured validity ends.
-`validateProviderTimeEstimate` checks shape and scope, not actual accuracy or freshness.
-
-A provider may declare `Manifest.timestampAuthority: "provider"`: its own timestamps are
-used for final records, and agent application-supplied timestamps are advisory. This declaration is independent
-of time-check support and the optional agent application estimate; neither changes who owns the final record.
-Omission makes no promise that agent application timestamps will be trusted. No agent application-authoritative default
-is inferred. Successful `recordStep` responses identify the provider-selected history instant;
-see **The agent application records what it performs** in `guide/agent.md` for correlation and retained bindings.
-
-A provider need not trust or adopt any agent application-supplied timestamp. It may timestamp an incoming
-message using its own clock at receipt and use that for its own processing/accounting.
-Receipt time must be described as receipt/observation time, not relabeled as the original agent application
-action, a recording's start or stop, or proof an operation applied. An existing field with a
-specific occurrence meaning still requires that evidence; this option does not silently redefine
-it. Agent application-only instants remain advisory input; the provider owns its authoritative publication.
-
-This agent application estimate is another explicit timestamp exception: it helps optional displays and
-provider-clock comparisons when the agent application lacks that clock directly. It is not a source occurrence,
-may not replace event/history timestamps, and alone cannot authorize deadline actions. Uses requiring a trustworthy bound still need independently established
-clock accuracy/drift assumptions. It neither synchronizes the operating-system clock nor changes
-ISO timestamps already published by the provider.
+The agent application decides when to check: on connect, and as often as it needs after. It keeps
+one check outstanding, gives each a fresh `requestId`, and drops a result that arrives after it
+has given up waiting, or after a disconnect or sign-out. A failed check is shown through the
+agent application's diagnostics and leaves the last sample in use; it says nothing about the calls.
 
 #### Nothing is lost until the connection drops
 
@@ -3371,10 +3300,8 @@ same exported checks are used by Omni and adapter tests.
 | `validateContact(contact, levels)` | Contact field shapes and attribute keys, and a locked number or email locked by a level `levels` names. Every field is optional, so this checks what is present rather than what is missing. |
 | `validateScheduledActivity(activity, levels)` | Required activity fields and start/end ordering, and its party as `validateContact` holds one. |
 | `validateHostGuarantees(guarantees, path?, phone?)` | What an agent application promises: only the guarantees this contract names, each declared by presence and never `false`. Given the session's phone, the mute promise is held to it: `muteUnavailableOnHold` required of a softphone session's agent application and refused of any other (`host.guarantee.muteUnavailableOnHold.required` / `.unexpected`). The harness validates the guarantees of whatever agent application a test hands the adapter, against the phone it chose. |
-| `validateProviderTimeCheckPolicy(policy)` | Explicit optional polling settings, positive safe-integer durations and round-trip/timeout/interval ordering. |
 | `validateProviderTimeCheckRequest(request)` | Fresh-request shape; the agent application enforces actual uniqueness and outstanding-request lifetime. |
 | `validateProviderTimeCheckResult(result, request, sessionId)` | ISO timestamp, clock identity, exact request/session correlation; timing and source accuracy remain runtime checks. |
-| `validateProviderTimeEstimate(estimate, scope)` | Optional agent application estimate shape and provider/session scope; no accuracy guarantee. |
 | `validateHistoryReport(report, path?, manifest?, task?)` | What the agent application reports of a leg it performed, for an adapter to check before forwarding: a task, a step, when it began, a positive `seconds` where stated, and an explicit `ended` that carries the final duration. Given the manifest, a running report is refused unless it declares `runningStepReports`. Given the task, the agent application's own mute beginning on a `paused` task is refused (`historyReport.muted.held`): the Mute waits for resume. |
 | `validateHostReport(report)` | The agent application's own report as published to an adapter: `online`, and where there is audio, an input that is `available` with the microphone and `flowing`, or `unavailable` with a reason and the failure that says why, and an output that is `available` or `unavailable` with its failure. The harness validates whatever agent application a test hands the adapter; `stillHost(report)` builds one that never changes. |
 | `validateNextCall(value)` | The agent's standing ask for the next call, on its own as `next-call` and `Snapshot.nextCall` carry it: since when, and nothing else (`nextCall.since`, `nextCall.field`). |

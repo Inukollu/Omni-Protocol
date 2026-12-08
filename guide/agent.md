@@ -453,8 +453,7 @@ a running hold restated with its final `seconds` is the same entry.
 
 **The provider owns the timestamps in its record.** Agent application timestamps are advisory. The provider
 may retain an agent application instant it accepts or assign its own observation/receipt instant; it need not
-copy the agent application clock. A provider declaring `timestampAuthority: "provider"` uses its own timestamps
-for final records. Receipt time is an observation boundary, not a claim about when the physical
+copy the agent application clock. Receipt time is an observation boundary, not a claim about when the physical
 agent application action happened. Records are ordered by their published provider-selected instants, with no
 rewriting of an already-published entry when a later agent application report arrives.
 

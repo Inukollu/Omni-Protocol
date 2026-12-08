@@ -492,37 +492,6 @@ function manifestCalendar(manifest: unknown): boolean | undefined {
   return isPlainObject(manifest) ? isPlainObject(manifest.idleCapabilities) && manifest.idleCapabilities.calendar === true : undefined;
 }
 
-/** Undefined explicitly means unavailable; a returned estimate is not a clock guarantee. */
-export function validateProviderTimeEstimate(value: unknown, scope: unknown, path = "estimate"): ProtocolViolation[] {
-  const into = new Collector();
-  if (!isPlainObject(scope)) { into.add("timeEstimate.scope", path, "provider/session scope is required"); return into.violations; }
-  for (const key of ["providerId", "sessionId"]) into.filled(scope[key], "timeEstimate.scope", `scope.${key}`, "explicit provider/session scope is required");
-  if (value === undefined) return into.violations;
-  if (!isPlainObject(value)) { into.add("timeEstimate.shape", path, "expected a provider time estimate or undefined"); return into.violations; }
-  for (const key of ["providerId", "sessionId"]) into.require(value[key] === scope[key], "timeEstimate.scope", `${path}.${key}`, "estimate must match the requested provider/session");
-  into.timestamp(value.at, "timeEstimate.at", `${path}.at`);
-  into.filled(value.clockId, "timeEstimate.clock", `${path}.clockId`, "estimate must identify its clock domain");
-  if (value.uncertaintyMs !== undefined) into.require(typeof value.uncertaintyMs === "number" && Number.isFinite(value.uncertaintyMs) && value.uncertaintyMs >= 0,
-    "timeEstimate.uncertainty", `${path}.uncertaintyMs`, "estimated uncertainty must be finite and nonnegative");
-  for (const key of Object.keys(value)) into.require(["providerId", "sessionId", "at", "clockId", "uncertaintyMs"].includes(key), "timeEstimate.field", `${path}.${key}`, "unsupported estimate field");
-  return into.violations;
-}
-
-/** Validate host-local periodic clock-check configuration. Omission disables checking. */
-export function validateProviderTimeCheckPolicy(value: unknown, path = "timeCheck"): ProtocolViolation[] {
-  const into = new Collector();
-  if (value === undefined) return into.violations;
-  if (!isPlainObject(value)) { into.add("timeCheck.policy.shape", path, "expected an explicit clock-check policy"); return into.violations; }
-  for (const field of ["intervalMs", "timeoutMs", "maxRoundTripMs", "maxSampleAgeMs"]) {
-    into.require(typeof value[field] === "number" && Number.isSafeInteger(value[field]) && (value[field] as number) > 0,
-      "timeCheck.policy.duration", `${path}.${field}`, "expected positive safe integer milliseconds");
-  }
-  for (const key of Object.keys(value)) into.require(["intervalMs", "timeoutMs", "maxRoundTripMs", "maxSampleAgeMs"].includes(key), "timeCheck.policy.field", `${path}.${key}`, "unsupported policy field");
-  if (!into.violations.length) into.require((value.maxRoundTripMs as number) <= (value.timeoutMs as number) && (value.timeoutMs as number) <= (value.intervalMs as number),
-    "timeCheck.policy.order", path, "maxRoundTripMs <= timeoutMs <= intervalMs is required");
-  return into.violations;
-}
-
 export function validateProviderTimeCheckRequest(value: unknown, path = "request"): ProtocolViolation[] {
   const into = new Collector();
   if (!isPlainObject(value)) { into.add("timeCheck.request.shape", path, "expected a clock-check request"); return into.violations; }
@@ -587,7 +556,6 @@ export function validateManifest(manifest: unknown, path = "manifest"): Protocol
   }
 
   if (channelValid) validateIdleCapabilities(manifest.idleCapabilities, manifest.channel as string, `${path}.idleCapabilities`, into);
-  if (manifest.timestampAuthority !== undefined) into.require(manifest.timestampAuthority === "provider", "manifest.timestampAuthority", `${path}.timestampAuthority`, "provider timestamp authority must be explicit; omission makes no trust promise");
   if (manifest.timeCheck !== undefined) into.require(manifest.timeCheck === true, "manifest.timeCheck", `${path}.timeCheck`, "declare true or omit unsupported clock checks");
   validateDialOutcomes(manifest, `${path}.dialOutcomes`, into);
   validatePhones(manifest, `${path}.phones`, into);
