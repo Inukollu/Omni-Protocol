@@ -2764,10 +2764,12 @@ instant that the source cannot establish makes that evidence unavailable, not pe
 invent a timestamp or silently omit a required field. A method's result, or the time a read
 completed, is not an occurrence and bounds nothing.
 
-**There is one clock, the provider's.** Every instant on the wire is the provider's, and the
-provider's record keeps its own: an agent application instant it receives is advisory, and the
-provider may keep it or stamp its own receipt. No screen's wall clock is compared with it,
-corrected against it, or used to order events.
+**Each provider's instants are on that provider's clock.** Every instant on the wire is the
+provider's, and the provider's record keeps its own: an agent application instant it receives is
+advisory, and the provider may keep it or stamp its own receipt. No screen's wall clock is compared
+with it, corrected against it, or used to order events. An agent working several providers has
+several clocks: the agent computer keeps a sample per connection and counts each provider's
+instants from that provider's own sample, never from another's.
 
 #### Every screen counts from the provider's clock
 
@@ -2786,7 +2788,7 @@ wire.
 Every running duration -- the call under way from its answer, a hold or mute still running from its
 `at`, how long a member has been `on-break` from their `since`, how long a lead has been
 listening, how long since `signedInAt` -- is counted from the provider's
-clock, never the screen's. The agent computer keeps the latest provider instant it has received -- a
+clock, never the screen's. The agent computer keeps, for each connection, the latest instant that provider has sent -- a
 snapshot's `providerTime`, an envelope's `occurredAt`, a `checkTime` result -- with the monotonic
 elapsed time since receipt, and renders every such duration from that; it refreshes the sample with
 `checkTime` as often as it needs. Without a sample the agent computer shows the instant and no
