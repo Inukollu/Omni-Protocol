@@ -435,10 +435,9 @@ export type HostAudioOutput =
 /** What Omni's own chrome shows of a task browser's URL: nothing, the domain, or all of it. */
 export type UrlVisibility = "full" | "domain" | "hidden";
 
-/** Independent recorder owners. A command never targets both. */
-export type RecordingSource = "provider" | "host";
 export type RecordingAction = "start" | "pause" | "resume" | "stop" | "cancel";
 export const RECORDING_ACTIONS = ["start", "pause", "resume", "stop", "cancel"] as const satisfies readonly RecordingAction[];
+/** The recording actions this task permits on the provider's recorder. Absence grants nothing. */
 export interface RecordingActions {
   start?: true;
   pause?: true;
@@ -446,11 +445,6 @@ export interface RecordingActions {
   stop?: true;
   /** Abandon this recording and discard its captured audio. */
   cancel?: true;
-}
-/** Per-task permission, not a provider-wide recording switch. Absence grants nothing. */
-export interface TaskRecordingPolicy {
-  provider?: RecordingActions;
-  host?: RecordingActions & { storageId: string };
 }
 /** Whose side of the call a recording captures: the party's channel, or the agent's own. */
 export type RecordingSide = "party" | "agent";
@@ -474,34 +468,12 @@ export type Recording = { id: string; follows: RecordingSide } & (
   | { status: "unknown"; reason: RecordingUnknownReason }
 );
 /** A start names the side to record; every other action names the recording by id. */
-export type RecordingCommand = { type: "recording"; source: RecordingSource } & (
+export type RecordingCommand = { type: "recording" } & (
   | { action: "start"; follows: RecordingSide; recordingId?: never }
   | { action: "pause" | "resume" | "stop" | "cancel"; recordingId: string; follows?: never }
 );
-export interface HostRecordingReport {
-  assignmentId: AssignmentId;
-  recordings: Recording[];
-}
-/** Host declaration in ConnectContext, not the provider-owned Manifest. */
-export interface HostRecording {
-  /** Audible recording status announcements to the remote party, for host-owned capture only. */
-  announcesToCaller?: true;
-  actions: RecordingAction[];
-  /** Provisioned storage destinations; a task chooses one. */
-  storageIds: string[];
-  execute(request: HostRecordingRequest): Promise<RecordingCommandResult>;
-}
-/** Recording applies or fails; it never dials. Rejection without result means unknown. */
-export type RecordingCommandResult = Exclude<TaskCommandResult, { status: "dialling" } | { status: "sent" }>;
-export interface HostRecordingRequest {
-  assignmentId: AssignmentId;
-  command: RecordingCommand & { source: "host" };
-}
-
 /** What only the host can see about the agent's station. `audio` is present on a voice connection. */
 export interface HostReport {
-  /** Full current host-owned recording view; never provider-owned state. */
-  recordings?: HostRecordingReport[];
   /** Whether the host has a network interface up; not a reachability claim. */
   online: boolean;
   /** The host's own audio devices, and whether it has them. */
@@ -541,8 +513,6 @@ export interface ProviderTimeEstimate extends ProviderTimeScope {
 export interface Host {
   /** Optional current provider-clock estimate; undefined when no usable estimate exists. */
   estimateProviderTime?(scope: ProviderTimeScope): ProviderTimeEstimate | undefined;
-  /** Voice softphone recording support; policy and destination remain per task. */
-  recording?: HostRecording;
   guarantees: HostGuarantees;
   /** What the host's Mute does. Present on a softphone session only. */
   mute?: HostMute;
@@ -574,7 +544,7 @@ export type ConnectContext = {
 } & (
   /** A softphone host states what its Mute does; a hardphone or non-voice host states nothing. */
   | { phone: "softphone"; host: { mute: HostMute } }
-  | { phone?: "hardphone"; host: { mute?: never; recording?: never } }
+  | { phone?: "hardphone"; host: { mute?: never } }
 );
 
 export type TransportStatus = "connecting" | "active" | "error";
@@ -675,7 +645,7 @@ export type TaskCapabilities<C extends Channel = Channel> =
         /** Ask a lead to join this call, with a note. The lead's decision arrives on `Task.leadAssist`. */
         leadAssist?: Lockable<true>;
         addToCall?: Lockable<AddToCallCapability>;
-        recording?: Lockable<TaskRecordingPolicy>;
+        recording?: Lockable<RecordingActions>;
       }
     : C extends "chat"
       ? SharedTaskCapabilities & {
@@ -1043,7 +1013,7 @@ export type VoiceTaskCommand =
    */
   | { type: "remove-from-call"; contactId: string; party?: never }
   | { type: "remove-from-call"; party: true; contactId?: never }
-  | (RecordingCommand & { source: "provider" })
+  | RecordingCommand
   | ({ type: "complete" } & OutcomePayload);
 
 /** Put a time on the calendar for this party. Gated by `schedule`; `applied` means it is on the calendar. */

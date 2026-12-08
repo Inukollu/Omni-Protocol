@@ -110,8 +110,7 @@ What is true of a call and of nothing else.
 | How a dial ended | `dial-outcome`, `DialOutcome`, `Manifest.dialOutcomes` (src/index.ts; guide/voice.md **Every dial has an outcome**) | call result, SIP final response: 486 Busy Here, 480/408 no answer, 603 Decline, CANCEL / 487 |
 | Ask a lead onto the call | `lead-assist` command, `TaskLeadAssist`, `TaskCapabilities.leadAssist` (src/index.ts; guide/lead.md **Lead assist**) | raise hand, help request, supervisor assist, escalation |
 | Call handed to the lead | `Task.takenOver`, `TaskTakenOver` (src/index.ts; guide/lead.md) | takeover, intercept, supervisor takeover |
-| Record the call, by the provider or the agent application | `recording` command, `Recording`, `RecordingSource`, `RecordingSide`, `TaskRecordingPolicy`, `HostRecordingReport` (src/index.ts; guide/voice.md **Independent task recording**) | call recording, pause and resume recording, PCI pause, dual-channel recording |
-| Recording notice to the caller | guide/voice.md **Agent application recording announcements to the caller** | recording disclosure, consent announcement |
+| Control the provider's call recording | `recording` command, `Recording`, `RecordingSide`, `RecordingActions` (src/index.ts; guide/voice.md **Task recording**) | call recording, pause and resume recording, PCI pause, dual-channel recording |
 
 ## The phone and audio
 

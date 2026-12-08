@@ -2319,7 +2319,7 @@ describe("consulting a lead", () => {
 });
 
 describe("validateTaskCommand", () => {
-  const voice = task({ capabilities: { hold: true, endCall: true, recording: { provider: { start: true } }, addToCall: { destinations: "contacts-only" }, schedule: true } });
+  const voice = task({ capabilities: { hold: true, endCall: true, recording: { start: true }, addToCall: { destinations: "contacts-only" }, schedule: true } });
   const since = "2026-08-21T09:05:00Z";
   const cmd = (command: unknown, on: unknown = voice) => rules(validateTaskCommand(command, on, "command", { levels: LEVELS }));
 
@@ -2350,9 +2350,9 @@ describe("validateTaskCommand", () => {
     expect(rules(validateTaskCommand({ type: "remove-from-call", contactId: "tier2" }))).toEqual([]);
     expect(rules(validateTaskCommand({ type: "remove-from-call" }))).toEqual(["command.removeFromCall.target"]);
     expect(rules(validateTaskCommand({ type: "remove-from-call", party: true, contactId: "tier2" }))).toEqual(["command.removeFromCall.target"]);
-    expect(rules(validateTaskCommand({ type: "recording", source: "provider", recordingId: "r", action: "rewind" }))).toEqual(["recording.command.action"]);
+    expect(rules(validateTaskCommand({ type: "recording", recordingId: "r", action: "rewind" }))).toEqual(["recording.command.action"]);
     // A recording command carries no request id.
-    expect(rules(validateTaskCommand({ type: "recording", source: "provider", requestId: "q", follows: "party", action: "start" }))).toEqual(["recording.field"]);
+    expect(rules(validateTaskCommand({ type: "recording", requestId: "q", follows: "party", action: "start" }))).toEqual(["recording.field"]);
     expect(rules(validateTaskCommand({ type: "lead-assist", action: "join" }))).toEqual(["command.leadAssist.action"]);
     expect(rules(validateTaskCommand({ type: "complete", outcome: "" }))).toEqual(["command.complete.outcome"]);
   });
@@ -2883,7 +2883,7 @@ describe("every refusal of the wrong shape names its rule", () => {
     ["announcement html", () => ev({ type: "announcement", text: "Hello", announcedAt: at, html: 5 }), () => ev({ type: "announcement", text: "Hello", announcedAt: at, html: "<p>Hello</p>" }), "event.announcement.html"],
     ["calendar event", () => ev({ type: "calendar-updated", calendar: "x" }), () => ev({ type: "calendar-updated", calendar: [] }), "event.calendar.shape"],
     ["user details", () => validateUserDetails("x", []), () => validateUserDetails([], []), "getUserDetails.shape"],
-    ["recording outcome", () => validateRecordingOutcome(null, [], [], undefined), () => validateRecordingOutcome({ type: "recording", source: "provider", action: "stop", recordingId: "r" }, [], [], undefined), "recording.outcome.shape"],
+    ["recording outcome", () => validateRecordingOutcome(null, [], [], undefined), () => validateRecordingOutcome({ type: "recording", action: "stop", recordingId: "r" }, [], [], undefined), "recording.outcome.shape"],
   ];
   for (const [name, broken, whole, rule] of rows) {
     it(`${name}: ${rule}`, () => {
