@@ -99,6 +99,7 @@ const STATE_SUBJECTS = [
   "team.toolsNotReady",
   "shift",
   "skills",
+  "demand",
   "phone",
   "nextCall",
   "linedUp",
@@ -113,7 +114,7 @@ const EVENT_TYPES: Record<ProviderEvent["type"], true> = {
   snapshot: true, "transport-status": true, "break-state": true, "task-offered": true, "task-updated": true,
   "task-audio-started": true, "task-audio-ended": true, "task-ended": true, "dial-outcome": true, announcement: true, "queue-summary": true, diagnostic: true,
   "team-updated": true, "team-member-updated": true, "team-member-removed": true, "team-policies-updated": true,
-  "contacts-updated": true, "calendar-updated": true, "shift-updated": true, "skills-updated": true, "phone-updated": true, "next-call": true, "lined-up": true,
+  "contacts-updated": true, "calendar-updated": true, "shift-updated": true, "skills-updated": true, "demand-updated": true, "phone-updated": true, "next-call": true, "lined-up": true,
    "labels-updated": true, "task-message": true, "colleagues-updated": true, "conversation-updated": true, "conversation-removed": true,
 };
 export type ContractSubject = (typeof STATE_SUBJECTS)[number] | `event.${ProviderEvent["type"]}`;
@@ -193,6 +194,7 @@ function observeSnapshot(value: unknown, seen: Set<ContractSubject>): void {
   if (isRecord(value.colleagueChat) && some(value.colleagueChat.conversations)) seen.add("colleagueChat");
   if (value.shift !== undefined) seen.add("shift");
   if (value.skills !== undefined) seen.add("skills");
+  if (value.demand !== undefined) seen.add("demand");
   if (value.phone !== undefined) seen.add("phone");
   if (value.nextCall !== undefined) seen.add("nextCall");
   if (value.linedUp !== undefined) seen.add("linedUp");
@@ -215,6 +217,7 @@ function observeEvent(envelope: unknown, seen: Set<ContractSubject>): void {
     case "calendar-updated": if (some(event.calendar)) seen.add("calendar"); break;
     case "shift-updated": seen.add("shift"); break;
     case "skills-updated": seen.add("skills"); break;
+    case "demand-updated": seen.add("demand"); break;
     case "phone-updated": seen.add("phone"); break;
     case "next-call": if (event.nextCall !== undefined) seen.add("nextCall"); break;
     case "lined-up": if (event.linedUp !== undefined) seen.add("linedUp"); break;
@@ -1245,7 +1248,7 @@ const REACHABLE_PHASES: Record<string, Set<string>> = {
 export const SUPERSEDED_BY_A_SNAPSHOT: ReadonlySet<string> = new Set([
   "snapshot", "transport-status", "break-state", "task-offered", "task-updated", "task-ended",
   "task-audio-started", "task-audio-ended", "team-updated", "team-member-updated", "team-member-removed", "team-policies-updated",
-  "contacts-updated", "calendar-updated", "shift-updated", "skills-updated", "phone-updated", "next-call", "lined-up", "labels-updated",
+  "contacts-updated", "calendar-updated", "shift-updated", "skills-updated", "demand-updated", "phone-updated", "next-call", "lined-up", "labels-updated",
   "colleagues-updated", "conversation-updated", "conversation-removed",
 ]);
 

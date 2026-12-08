@@ -142,6 +142,41 @@ among their own members filters the signed-in identity out before publishing. **
 role the provider knows, never inferred from who is listed:** it is declared at sign-in, a lead
 with nobody in their team publishes `members: []`, and an agent with no such role publishes nothing.
 
+### The overall demand
+
+**A lead is the bridge between the work and the people, so they see the whole of the demand.**
+Supervisor screens on every platform show it the same way: one row per skill, with how much work
+waits and how many of the agents holding that skill stand where -- ready, on a task, on a break.
+The lead reads where the centre is short and moves people to it. `Snapshot.demand` is that view,
+for a session whose capabilities include `lead` and nobody else (`demand.unentitled`), replaced
+whole by `demand-updated`. Omitted where the provider cannot say.
+
+```ts
+demand: {
+  waiting: 9,
+  skills: [
+    { id: "billing", name: "Billing", waiting: 6, longestWaitSeconds: 240, staffing: { ready: 0, "on-task": 7, "on-break": 2 } },
+    { id: "hindi", name: "Hindi", waiting: 4, longestWaitSeconds: 95, staffing: { ready: 1, "on-task": 3 } },
+  ],
+}
+```
+
+**It is about the skill, never about a member.** Every skill at the provider is listed, whether or
+not the lead's own team holds it, and every figure counts the whole centre: the demand is the
+skill's, the same `waiting` and `longestWaitSeconds` an agent holding it sees in their own
+`Snapshot.skills`, and the staffing is every agent holding the skill. Who those agents are is not
+carried; a lead finds their own people on the team member list.
+
+| Field | Contract |
+| --- | --- |
+| `skills[].id`, `skills[].name` | Each skill once (`demand.skill.id`, `demand.skill.unique`), named as its administrator named it (`demand.skill.name`). |
+| `skills[].waiting` | Work waiting now that needs this skill, a whole number, zero or more (`demand.skill.waiting`). |
+| `skills[].longestWaitSeconds` | How long the longest of it has waited, in whole seconds as of this publication, counted on from receipt (`demand.skill.longestWaitSeconds`); present only while something waits (`.empty`). |
+| `skills[].staffing` | The agents holding the skill, counted by where each stands now: `ready`, `on-task`, `on-break`, `elsewhere`, `banned`, `tools-not-ready` (`demand.skill.staffing.state`), each a whole number (`demand.skill.staffing.count`). A signed-out agent is staffing nothing and is not counted. A state nobody is in may be omitted. The provider counts; the agent computer never derives staffing from a member list. |
+| `waiting` | All work waiting at the provider, each item once however many skills it needs (`demand.waiting`). |
+
+Every figure goes out as it changes, never gathered into a later update.
+
 ### Lead commands
 
 One method, `executeTeam`, taking a discriminated command exactly as `execute` takes a
