@@ -1060,6 +1060,7 @@ describe("validateTeamMembers", () => {
     expect(rules(validateSnapshot(snapshot({ team: member({}) }), manifest(), "snapshot", lead))).toEqual([]);
     expect(rules(validateSnapshot(snapshot({ shift: { signedInAt: at } }), manifest()))).toEqual(["manifest.timeCheck.required"]);
     expect(rules(validateSnapshot(snapshot({ tasks: [task({ onCall: [{ role: "party", since: at }] })] }), manifest()))).toEqual(["manifest.timeCheck.required"]);
+    expect(rules(validateSnapshot(snapshot({ tasks: [task({ phase: "completing", audio: "ended", onCall: [], completionMode: "agent-command", completingSince: at })] }), manifest()))).toEqual(["manifest.timeCheck.required"]);
     expect(rules(validateSnapshot(snapshot({ tasks: [task({ onCall: [{ role: "party", since: at }] })], providerTime: at }), ticking))).toEqual([]);
     const on = (event: unknown, m: unknown) => rules(validateEventEnvelope(envelope(event), m, "event", lead as never));
     expect(on({ type: "team-member-updated", member: { id: "A-2", availability: "on-task", listening: [{ leadId: "L-9", assignmentId: "alloc-7", mode: "listen", since: at }] } }, manifest())).toEqual(["manifest.timeCheck.required"]);
@@ -2976,6 +2977,16 @@ describe("every screen counts a call from the provider's answer", () => {
     expect(lent({})).toEqual(["task.lentFrom.name"]);
     expect(lent({ name: "North", id: "c-2" })).toEqual(["task.lentFrom.field"]);
     expect(lent("North")).toEqual(["task.lentFrom.shape"]);
+  });
+
+  it("says when a task entered wrap, once the provider knows it", () => {
+    const wrap = (over: Record<string, unknown>) =>
+      check({ phase: "completing", audio: "ended", onCall: [], completionMode: "agent-command", ...over });
+    expect(wrap({ completingSince: "2026-08-21T09:05:00Z" })).toEqual([]);
+    // Not yet known: no time in wrap, and nothing guessed.
+    expect(wrap({})).toEqual([]);
+    for (const bad of ["09:05", "2026-08-21T09:05:00", 1755767100]) expect(wrap({ completingSince: bad })).toEqual(["task.completingSince"]);
+    expect(check({ phase: "in-progress", completingSince: "2026-08-21T09:05:00Z" })).toEqual(["task.completingSince.unexpected"]);
   });
 
   it("says how far over the expected wrap a task is, once none is left", () => {
