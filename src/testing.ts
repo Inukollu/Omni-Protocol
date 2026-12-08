@@ -43,7 +43,6 @@ import {
   observeRules,
   ruleTested,
   validateHostMute,
-  validateHostRecording,
   validateSessionStore,
   validateHistoryReport,
   validateManifest,
@@ -380,7 +379,6 @@ export async function testAdapter<C extends Channel>(
     violations.push(...validateLanguages(context.languages, "context.languages"));
     violations.push(...validatePhone(context.phone, adapter.manifest, "context.phone"));
     const softphone = adapter.manifest.channel === "voice" && context.phone === "softphone";
-    violations.push(...validateHostRecording(context.host.recording, softphone));
     const first = context.host.report();
     violations.push(...validateHostReport(first, "context.host"));
     const hasAudio = isRecord(first) && first.audio !== undefined;
@@ -402,7 +400,6 @@ export async function testAdapter<C extends Channel>(
     const consulted = { report: false, subscribe: false };
     const host = {
       guarantees: context.host.guarantees,
-      ...(context.host.recording === undefined ? {} : { recording: context.host.recording }),
       ...(context.host.mute === undefined ? {} : { mute: context.host.mute }),
       report: () => { consulted.report = true; return context.host.report(); },
       subscribe: listener => { consulted.subscribe = true; return context.host.subscribe(listener); },
@@ -2441,7 +2438,7 @@ export function memoryStore(): SessionStore {
  * A softphone host states what its Mute does; a hardphone or conversation host has no microphone and states nothing.
  */
 export function stillHost(report: HostReport, guarantees: HostGuarantees, mute: HostMute): Host & { mute: HostMute };
-export function stillHost(report?: HostReport, guarantees?: HostGuarantees): Host & { mute?: never; recording?: never };
+export function stillHost(report?: HostReport, guarantees?: HostGuarantees): Host & { mute?: never };
 export function stillHost(report: HostReport = { online: true }, guarantees: HostGuarantees = {}, mute?: HostMute): Host {
   return { guarantees, ...(mute === undefined ? {} : { mute }), report: () => report, subscribe: () => () => undefined };
 }

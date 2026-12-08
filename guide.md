@@ -345,7 +345,6 @@ type HostAudioOutput =
 
 type UrlVisibility = "full" | "domain" | "hidden";
 
-type RecordingSource = "provider" | "host";
 type RecordingAction = "start" | "pause" | "resume" | "stop" | "cancel";
 const RECORDING_ACTIONS = ["start", "pause", "resume", "stop", "cancel"] as const satisfies readonly RecordingAction[];
 interface RecordingActions {
@@ -354,10 +353,6 @@ interface RecordingActions {
   resume?: true;
   stop?: true;
   cancel?: true;
-}
-interface TaskRecordingPolicy {
-  provider?: RecordingActions;
-  host?: RecordingActions & { storageId: string };
 }
 type RecordingSide = "party" | "agent";
 type RecordingStatus = "starting" | "recording" | "paused" | "not-recording" | "unknown";
@@ -368,28 +363,11 @@ type Recording = { id: string; follows: RecordingSide } & (
   | { status: "paused"; reason: RecordingPausedReason }
   | { status: "unknown"; reason: RecordingUnknownReason }
 );
-type RecordingCommand = { type: "recording"; source: RecordingSource } & (
+type RecordingCommand = { type: "recording" } & (
   | { action: "start"; follows: RecordingSide; recordingId?: never }
   | { action: "pause" | "resume" | "stop" | "cancel"; recordingId: string; follows?: never }
 );
-interface HostRecordingReport {
-  assignmentId: AssignmentId;
-  recordings: Recording[];
-}
-interface HostRecording {
-  announcesToCaller?: true;
-  actions: RecordingAction[];
-  storageIds: string[];
-  execute(request: HostRecordingRequest): Promise<RecordingCommandResult>;
-}
-type RecordingCommandResult = Exclude<TaskCommandResult, { status: "dialling" } | { status: "sent" }>;
-interface HostRecordingRequest {
-  assignmentId: AssignmentId;
-  command: RecordingCommand & { source: "host" };
-}
-
 type HostReport = {
-  recordings?: HostRecordingReport[];
   online: boolean;
   audio?: {
     input: HostAudioInput;
@@ -412,7 +390,6 @@ type ProviderTimeEstimate = ProviderTimeScope & {
 
 type Host = {
   estimateProviderTime?(scope: ProviderTimeScope): ProviderTimeEstimate | undefined;
-  recording?: HostRecording;
   guarantees: HostGuarantees;
   mute?: HostMute;
   report(): HostReport;
@@ -439,7 +416,7 @@ type ConnectContext = {
   transportStatus?: (update: { status: "connecting"; message?: string }) => void;
 } & (
   | { phone: "softphone"; host: { mute: HostMute } }
-  | { phone?: "hardphone"; host: { mute?: never; recording?: never } }
+  | { phone?: "hardphone"; host: { mute?: never } }
 );
 
 type TransportStatus = "connecting" | "active" | "error";
@@ -650,7 +627,7 @@ type TaskCapabilities<C extends Channel = Channel> =
         schedule?: Lockable<true>;
         leadAssist?: Lockable<true>;
         addToCall?: Lockable<AddToCallCapability>;
-        recording?: Lockable<TaskRecordingPolicy>;
+        recording?: Lockable<RecordingActions>;
       }
     : C extends "chat"
       ? SharedTaskCapabilities & {
@@ -925,7 +902,7 @@ type VoiceTaskCommand =
   | { type: "add-to-call"; dialId: DialId; number: string; contactId?: never }
   | { type: "remove-from-call"; contactId: string; party?: never }
   | { type: "remove-from-call"; party: true; contactId?: never }
-  | (RecordingCommand & { source: "provider" })
+  | RecordingCommand
   | ({ type: "complete" } & OutcomePayload);
 
 type ScheduleCommand = { type: "schedule"; at: IsoTimestamp; note?: string };

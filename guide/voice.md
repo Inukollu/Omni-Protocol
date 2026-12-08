@@ -87,8 +87,8 @@ provider is told through `refused` which rule.
 lead assist and interaction completion are executed by the provider
 through the adapter. The task's applicable capability, phase, completion mode and command-specific
 prerequisites decide which controls are offered. Caller disconnect also executes at the provider. Microphone mute is agent application-owned, never a provider
-TaskCommand or task capability. The separately declared agent application recording facility keeps
-its own recording contract, and provider call operations stay with the provider.
+TaskCommand or task capability. Recording is the provider's: the agent application controls the
+provider's recorder and has none of its own.
 
 A caller journey may revisit the same agent while an earlier interaction still wraps. Each is its
 own assignment, and two open at once carry two assignment ids. Restore them unchanged on
@@ -476,14 +476,13 @@ The agent computer shows a dial as placed on `dialling`, never as reached; shows
 they appear on `onCall`; and shows the outcome, with the switch's reason, against the call it
 belonged to, with no retry.
 
-## Independent task recording
+## Task recording
 
-Recording is voice-only. A task can arrive already recording, including while pending, and offer
-no recording controls. **Each recorder publishes its own recordings, as a list, whenever one
-changes.** The provider's are the task's `recordings`, restated whole on every publication of the task
-and on every snapshot. The agent application's are on its `HostReport.recordings`, one entry per
-assignment, never on a provider's task. A provider task update cannot replace the agent
-application's recordings, and a command to one recorder has no effect on the other.
+Recording is voice-only, and the recorder is the provider's. The agent application shows the
+provider's recordings and sends the controls the task permits; it records nothing itself. A task
+can arrive already recording, including while pending, and offer no recording controls. **The
+provider publishes its recordings, as a list, whenever one changes:** the task's `recordings`,
+restated whole on every publication of the task and on every snapshot.
 
 ```json
 "recordings": [
@@ -514,18 +513,12 @@ A mark that is not lit says why: `paused` and `unknown` carry a reason from thos
 nothing else carries one (`recording.reason`, `.reason.unexpected`). Task hold, task pause and
 recording pause are independent.
 
-**Permission is per task.** The policy is `Task.capabilities.recording`, with independently
-optional provider and agent application action sets. The outer capability may be locked. Absence
-grants no permission, and a recording may exist without any permission. A provider may offer only
-stop for a recording started automatically, or withdraw a control on a later task update. There is
-no global recording mode and no automatic start from a capability declaration. Agent application
-support is declared on `ConnectContext.host.recording`, not the provider-owned manifest. The task
-names one of the storage places the agent application provisioned, by `storageId`; an unknown
-storage place or an unsupported action is refused visibly, never redirected to provider recording
-or a default upload location. Initial agent application support requires voice softphone audio and
-capture of both local and remote audio; an agent application unable to capture either must refuse
-start/resume. This package declares that contract; it supplies no recorder, audio mixing, storage
-or upload.
+**Permission is per task.** The policy is `Task.capabilities.recording`: the actions the task
+permits, each `true` or absent (`recording.policy.action`), at least one (`recording.policy.empty`).
+It may be locked. Absence grants no permission, and a recording may exist without any permission.
+A provider may offer only stop for a recording started automatically, or withdraw a control on a
+later task update. There is no global recording mode and no automatic start from a capability
+declaration. Where the recording is kept, and how the caller is told of it, is the provider's.
 
 **A command names what it acts on.** A start names the side, `follows`; every other action names
 the recording by its `recordingId`. The recorder mints the id when it accepts the start, before
@@ -558,66 +551,25 @@ pretend `not-recording`. There is no request identity on a recording command: th
 recording, and what the agent sees is the recording. Retention is not a promise of sample-perfect
 audio.
 
-Provider commands go only to `Connection.execute`; agent application commands go only to
-`HostRecording.execute`. Both name the assignment. Ids are opaque and scoped by provider session,
-task and recorder; they are never inferred from filenames or the current agent. Reconnect creates
-no recording; the recorder restates its list. There is no automatic restart, hand-over to another
-recorder, or stop on task hold or disconnect. Task removal does not prove recording stopped:
-outstanding agent application recordings stay tracked by the agent application until its recorder
-finishes them, with unresolved cleanup failures visible.
+Recording commands go to `Connection.execute` and name the assignment. Ids are opaque and scoped
+by provider session and task; they are never inferred from filenames or the current agent.
+Reconnect creates no recording; the provider restates its list. There is no automatic restart, or
+stop on task hold or disconnect.
 
 Only start and resume need an `in-progress` or `paused` task with started audio. Pause, stop and
 cancel may also finish a recording while the task is `completing`. A pending task may show a
 recording, but agent controls wait until interaction begins.
 
 Use `validateTask` and `validateTaskCommand` for the published shape and static permissions.
-Immediately before dispatch, also use `validateRecordingRequest` against the full current task;
-for agent application commands supply the current declaration, full report and softphone context.
+Immediately before dispatch, also use `validateRecordingRequest` against the full current task.
 The same checks run at the recorder; client validation alone is not authorization.
-`validateRecordings` checks one recorder's list, and `validateRecordingOutcome` checks an answer
+`validateRecordings` checks the list, and `validateRecordingOutcome` checks an answer
 against the lists published before and after it: an applied start shows a new recording on its side,
 anything else the same recording in its new status, and a failed one nothing changed there. It
-cannot prove retention or source truth from a status; those remain the recorder's obligations. The
-storage place named on the task is bound when start creates a recording, and later policy cannot
-redirect it.
+cannot prove retention or source truth from a status; those remain the recorder's obligations.
 
 Recording dispatch receives the same known task-validation context as the published task: pass
 organisation levels and other known restrictions through the optional fourth argument of
 `validateTaskCommand`, and through `taskContext` in `validateRecordingRequest`, so a valid custom
 organisation lock is not rejected against the default ladder.
 
-### Agent application recording announcements to the caller
-
-`HostRecording.announcesToCaller`, when true, is a guarantee that the agent application delivers audible recording
-status messages to the remote party over the call's outgoing audio. It belongs inside the optional
-agent application recording capability: without that capability there is no such guarantee. Omission makes no
-promise; false is invalid. It does not belong in the provider manifest, the task's recording policy
-or the general `HostGuarantees` object. A provider can inspect this agent application guarantee when deciding
-whether to permit agent application recording on a task.
-
-The guarantee applies only to agent application-owned recordings. Providers implement announcements for their
-own recordings at their end; provider state updates must not cause the agent application to announce those
-recordings. Both recorders can operate independently on the same call.
-
-On a confirmed agent application start, the remote party hears that recording started. On a confirmed stop or
-cancel, they hear that recording stopped. If pause/resume is supported, say paused/resumed so a
-pause is not presented as a finished recording. Announcements follow actual capture transitions,
-not button clicks, accepted requests or task-policy changes. When attaching to an already-active
-agent application recording, announce that recording is active, without inventing its original start time.
-Restating the same status does not repeat an announcement. A recording that is `unknown`
-must never produce a stopped announcement.
-
-A local sound, UI indicator, screen-reader message to the agent, or sound leaking through the
-microphone does not fulfil this guarantee. The agent application must deliver the message directly in the audio
-sent to the remote party, even when the agent microphone is muted. It may also notify the agent.
-Only declare the guarantee when the agent application can provide that outgoing audio path. An announcement
-that cannot be delivered, including after the remote party has disconnected, is a visible failure;
-never claim delivery or replay the notice into a different call.
-
-For a command under this guarantee, applied requires both the recording action and its announcement
-to succeed. If capture changes but announcement delivery fails, publish the actual recording state,
-report the announcement failure visibly and answer `failed` under `omni.recording-unsettled`. Do not claim no
-effect, automatically repeat the recording action or silently switch to an agent-only notice.
-
-`validateHostRecording` checks the declaration, including its true-or-absent guarantee. Actual audio
-delivery remains the agent application implementation's responsibility and must be exercised in its own tests.

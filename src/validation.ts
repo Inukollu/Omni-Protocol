@@ -2959,7 +2959,6 @@ export function validateHostReport(report: unknown, path = "host"): ProtocolViol
     return into.violations;
   }
   into.require(typeof report.online === "boolean", "host.online", `${path}.online`, "a host report says whether it has a network");
-  into.violations.push(...validateHostRecordings(report.recordings, `${path}.recordings`));
   if (report.audio === undefined) return into.violations;
   if (!isPlainObject(report.audio)) {
     into.add("host.audio.shape", `${path}.audio`, "audio must be an object when present, with input and output");
@@ -3121,7 +3120,7 @@ export function validateTaskCommand(command: unknown, task?: unknown, path = "co
       break;
     }
     case "recording":
-      into.violations.push(...validateRecordingCommandShape(command, "provider", path));
+      into.violations.push(...validateRecordingCommandShape(command, path));
       break;
     case "send": {
       into.filled(command.sendId, "command.send.sendId", `${path}.sendId`, "every send carries a fresh sendId");
@@ -3223,7 +3222,7 @@ export function validateTaskCommand(command: unknown, task?: unknown, path = "co
     case "terminate-call": offered("terminateCall"); interaction(); break;
     case "recording": {
       if (!offered("recording")) break;
-      const policy = isPlainObject(capabilities.recording) ? capabilities.recording.provider : undefined;
+      const policy = capabilities.recording;
       const state = task.recordings ?? [];
       into.violations.push(...validateRecordingCommandState(command, policy, state, path));
       if (command.action === "start" || command.action === "resume") {
@@ -4356,7 +4355,7 @@ function collector() {
 }
 /** A recording that is, or may be, capturing: its side has no room for a second start. */
 const LIVE_RECORDING: readonly unknown[] = ["starting", "recording", "paused", "unknown"];
-/** One recorder's recordings for one task: unique ids, at most one live recording per side. */
+/** A task's recordings: unique ids, at most one live recording per side. */
 export function validateRecordings(value: unknown, path = "recordings"): ProtocolViolation[] {
   const { violations, check, keys } = collector();
   if (!Array.isArray(value)) { check(false, "list.shape", path, "recordings are a list, empty when nothing has been recorded"); return violations; }
@@ -4389,65 +4388,21 @@ export function validateRecordings(value: unknown, path = "recordings"): Protoco
 }
 export function validateRecordingPolicy(value: unknown, path = "capabilities.recording"): ProtocolViolation[] {
   const { violations, check, keys } = collector();
-  if (!object(value)) { check(false, "policy.shape", path, "expected per-task provider/host action policy"); return violations; }
-  keys(value, ["provider", "host"], path);
-  check(value.provider !== undefined || value.host !== undefined, "policy.empty", path, "declare at least one recording path");
-  for (const source of ["provider", "host"] as const) {
-    const policy = value[source]; if (policy === undefined) continue;
-    const at = `${path}.${source}`;
-    if (!object(policy)) { check(false, "policy.shape", at, "expected permitted actions"); continue; }
-    keys(policy, [...RECORDING_ACTIONS, ...(source === "host" ? ["storageId"] : [])], at);
-    check(RECORDING_ACTIONS.some(action => policy[action] !== undefined), "policy.empty", at, "omit paths offering no actions");
-    for (const action of RECORDING_ACTIONS) {
-      if (policy[action] === undefined) continue;
-      check(policy[action] === true, "policy.action", `${at}.${action}`, "permission is true or absent");
-    }
-    if (source === "host") check(filled(policy.storageId), "storage", `${at}.storageId`, "host storage must be named per task");
+  if (!object(value)) { check(false, "policy.shape", path, "expected the recording actions this task permits"); return violations; }
+  keys(value, [...RECORDING_ACTIONS], path);
+  check(RECORDING_ACTIONS.some(action => value[action] !== undefined), "policy.empty", path, "omit recording where the task permits no action");
+  for (const action of RECORDING_ACTIONS) {
+    if (value[action] === undefined) continue;
+    check(value[action] === true, "policy.action", `${path}.${action}`, "permission is true or absent");
   }
   return violations;
 }
-export function validateHostRecording(value: unknown, softphone: boolean, path = "host.recording"): ProtocolViolation[] {
-  if (value === undefined) return [];
-  const { violations, check, keys } = collector();
-  check(softphone, "host.channel", path, "initial host recording requires voice softphone audio");
-  if (!object(value)) { check(false, "host.shape", path, "expected host recording declaration and executor"); return violations; }
-  keys(value, ["actions", "storageIds", "execute", "announcesToCaller"], path);
-  if (value.announcesToCaller !== undefined) check(value.announcesToCaller === true, "host.announcesToCaller", `${path}.announcesToCaller`, "caller announcement guarantee is true or absent");
-  for (const [key, allowed] of [["actions", RECORDING_ACTIONS], ["storageIds", undefined]] as const) {
-    const list = value[key];
-    if (!Array.isArray(list)) { check(false, "host.list", `${path}.${key}`, "expected explicit array"); continue; }
-    check(new Set(list).size === list.length, "host.duplicate", `${path}.${key}`, "duplicate declaration");
-    check(list.every(item => filled(item) && (allowed === undefined || (allowed as readonly string[]).includes(item))), "host.list", `${path}.${key}`, "unsupported or empty declaration");
-    check(list.length > 0, "host.empty", `${path}.${key}`, "declare at least one supported value");
-  }
-  if (Array.isArray(value.actions)) {
-    check(value.actions.includes("pause") === value.actions.includes("resume"), "host.pause", path, "a pausable host supports resume; task permissions may independently restrict it");
-  }
-  check(typeof value.execute === "function", "host.execute", `${path}.execute`, "host recording requires its own executor");
-  return violations;
-}
-export function validateHostRecordings(value: unknown, path = "host.recordings"): ProtocolViolation[] {
-  if (value === undefined) return [];
-  const { violations, check, keys } = collector();
-  if (!Array.isArray(value)) { check(false, "reports.shape", path, "expected full host recording report array"); return violations; }
-  const seen = new Set<string>();
-  value.forEach((report, i) => {
-    const at = `${path}[${i}]`;
-    if (!object(report)) { check(false, "report.shape", at, "expected scoped report"); return; }
-    keys(report, ["assignmentId", "recordings"], at);
-    check(filled(report.assignmentId), "report.scope", at, "report identifies the assignment");
-    const key = JSON.stringify([report.assignmentId]);
-    check(!seen.has(key), "report.duplicate", at, "one host report per assignment"); seen.add(key);
-    violations.push(...validateRecordings(report.recordings, `${at}.recordings`));
-  });
-  return violations;
-}
-export function validateRecordingCommandShape(value: unknown, source: "provider" | "host", path = "command"): ProtocolViolation[] {
+export function validateRecordingCommandShape(value: unknown, path = "command"): ProtocolViolation[] {
   const { violations, check, keys } = collector();
   if (!object(value)) { check(false, "command.shape", path, "expected recording command"); return violations; }
   const starting = value.action === "start";
-  keys(value, ["type", "source", "action", starting ? "follows" : "recordingId"], path);
-  check(value.type === "recording" && value.source === source, "command.source", path, `this executor accepts only ${source} recording commands`);
+  keys(value, ["type", "action", starting ? "follows" : "recordingId"], path);
+  check(value.type === "recording", "command.type", path, "expected a recording command");
   check((RECORDING_ACTIONS as readonly unknown[]).includes(value.action), "command.action", `${path}.action`, "unsupported recording action");
   if (starting) check((RECORDING_SIDES as readonly unknown[]).includes(value.follows), "command.follows", `${path}.follows`, "a start names the side to record: party or agent");
   else check(filled(value.recordingId), "command.identity", `${path}.recordingId`, "every action but start names the recording by its id");
@@ -4476,7 +4431,7 @@ export function validateRecordingCommandState(command: unknown, policy: unknown,
   if (!object(command)) { check(false, "command.shape", path, "expected recording command"); return violations; }
   if (!(RECORDING_ACTIONS as readonly unknown[]).includes(command.action)) { check(false, "command.action", `${path}.action`, "unsupported recording action"); return violations; }
   const permitted = object(policy) && policy[command.action as string] === true;
-  check(permitted, "command.permission", path, "task does not permit this action on this recorder");
+  check(permitted, "command.permission", path, "the task does not permit this recording action");
   if (recordings !== undefined && validateRecordings(recordings).length) { check(false, "command.state", path, "the recordings as published are malformed"); return violations; }
   const list = entries(recordings);
   if (command.action === "start") {
@@ -4491,12 +4446,8 @@ export function validateRecordingCommandState(command: unknown, policy: unknown,
     `${String(command.action)} needs the recording ${transition.from.join(" or ")}, and it is ${String(target!.status)}`);
   return violations;
 }
-/** Validate immediately before dispatch, against the current task and, for the host's recorder, its declaration and report. */
+/** Validate immediately before dispatch, against the current task. */
 export function validateRecordingRequest(request: unknown, task: unknown, context: {
-  source: "provider" | "host";
-  host?: unknown;
-  hostReport?: unknown;
-  softphone?: boolean;
   /** The same provider/task context used to validate the published task. */
   taskContext: Omit<TaskValidationContext, "channel">;
 }, path = "request"): ProtocolViolation[] {
@@ -4506,25 +4457,12 @@ export function validateRecordingRequest(request: unknown, task: unknown, contex
   keys(request, ["assignmentId", "command"], path);
   check(filled(request.assignmentId) && request.assignmentId === task.assignmentId, "request.scope", path, "task assignment changed or scope missing");
   check(task.channel === "voice", "request.channel", path, "recording is voice-only");
-  violations.push(...validateRecordingCommandShape(request.command, context.source, `${path}.command`));
+  violations.push(...validateRecordingCommandShape(request.command, `${path}.command`));
   if (!object(request.command)) return violations;
   const command = request.command;
-  const caps = object(task.capabilities) ? task.capabilities.recording : undefined;
-  violations.push(...validateRecordingPolicy(caps)); // a locked or missing capability cannot dispatch
-  const policy = object(caps) ? caps[context.source] : undefined;
-  let recordings: unknown = task.recordings ?? [];
-  if (context.source === "host") {
-    violations.push(...validateHostRecording(context.host, context.softphone === true));
-    check(object(context.host), "host.required", path, "host did not declare recording support");
-    const reports = object(context.hostReport) ? context.hostReport.recordings : undefined;
-    violations.push(...validateHostRecordings(reports));
-    const report = Array.isArray(reports) ? reports.find(r => object(r) && r.assignmentId === task.assignmentId) : undefined;
-    recordings = object(report) ? report.recordings : [];
-    if (object(context.host)) {
-      check(Array.isArray(context.host.actions) && context.host.actions.includes(command.action), "host.action", path, "host does not support action");
-      check(object(policy) && Array.isArray(context.host.storageIds) && context.host.storageIds.includes(policy.storageId), "host.storage", path, "task storage is not one this host provisions");
-    }
-  }
+  const policy = object(task.capabilities) ? task.capabilities.recording : undefined;
+  violations.push(...validateRecordingPolicy(policy)); // a locked or missing capability cannot dispatch
+  const recordings: unknown = task.recordings ?? [];
   violations.push(...validateRecordingCommandState(command, policy, recordings, `${path}.command`));
   const opening = command.action === "start" || command.action === "resume";
   check(opening ? ["in-progress", "paused"].includes(task.phase as string) && task.audio === "started" : ["in-progress", "paused", "completing"].includes(task.phase as string), "request.phase", path, "capture needs live task audio; terminal controls may finish recordings during wrap-up");
@@ -4538,7 +4476,7 @@ export function validateRecordingOutcome(command: unknown, before: unknown, afte
     check(false, "outcome.shape", path, "command and both lists of recordings required");
     return violations;
   }
-  violations.push(...validateRecordingCommandShape(command, command.source === "host" ? "host" : "provider", `${path}.command`));
+  violations.push(...validateRecordingCommandShape(command, `${path}.command`));
   // A rejected promise has no result: any state its recorder publishes may follow it.
   if (result === undefined) return violations;
   violations.push(...validateResult(result, "execute", `${path}.result`));
