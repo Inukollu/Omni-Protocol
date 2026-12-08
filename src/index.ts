@@ -907,6 +907,8 @@ export type Task<C extends Channel = Channel> = {
   wrapEndsInSeconds?: DurationSeconds;
   /** Under `agent-command`, once `wrapEndsInSeconds` is `0`: whole seconds past the expected wrap. */
   wrapOverSeconds?: DurationSeconds;
+  /** In `completing` only: when the task entered it, on the provider's clock, once the provider knows it. */
+  completingSince?: IsoTimestamp;
   /** In `completing` only: another system will close this task, so the agent is not offered Complete. */
   externalClosure?: ExternalClosure;
   /** The identifier an agent reads back to a customer, where the provider has one. */
@@ -1664,6 +1666,8 @@ export type MemberTask<C extends Channel = Channel> = {
   wrapEndsInSeconds?: DurationSeconds;
   /** How far past the expected wrap, as on the member's own task. */
   wrapOverSeconds?: DurationSeconds;
+  /** When the member's task entered `completing`, as on the member's own task. */
+  completingSince?: IsoTimestamp;
 } & (C extends "voice"
   ? { onCall?: OnCall[]; leadAssist?: TaskLeadAssist; takenOver?: TaskTakenOver; audio?: TaskAudioState }
   : { onCall?: never; leadAssist?: never; takenOver?: never; audio?: never });

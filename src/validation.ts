@@ -1321,6 +1321,11 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
     into.add("task.completing.wrapOverSeconds.unexpected", `${path}.wrapOverSeconds`,
       "wrapOverSeconds belongs to a completing agent-command task whose wrapEndsInSeconds is 0; before the wrap runs out there is nothing over");
   }
+  if (task.completingSince !== undefined && task.phase === "completing") {
+    into.timestamp(task.completingSince, "task.completingSince", `${path}.completingSince`);
+  } else if (task.completingSince !== undefined) {
+    into.add("task.completingSince.unexpected", `${path}.completingSince`, "completingSince belongs to a completing task; before the wrap there is nothing to count");
+  }
   if (task.externalClosure !== undefined) {
     const closure = task.externalClosure;
     into.require(task.phase === "completing", "task.externalClosure.phase", `${path}.externalClosure`,
@@ -2512,11 +2517,12 @@ function carriesRunningInstant(value: unknown): boolean {
     || (Array.isArray(member.tasks) && member.tasks.some(taskCarriesRunningInstant))));
 }
 
-/** A task a screen times from a provider instant: a `since` on the call, its answer while under way, or a running hold or mute. */
+/** A task a screen times from a provider instant: a `since` on the call, its answer while under way, a running hold or mute, or its wrap. */
 function taskCarriesRunningInstant(task: unknown): boolean {
   if (!isPlainObject(task)) return false;
   if (Array.isArray(task.onCall) && task.onCall.some((who: unknown) => isPlainObject(who) && who.since !== undefined)) return true;
   if (isPlainObject(task.conversation) && (task.conversation.waitingSince !== undefined || task.conversation.dueBy !== undefined)) return true;
+  if (task.completingSince !== undefined) return true;
   const underWay = task.phase === "in-progress" || task.phase === "paused";
   return isPlainObject(task.history) && Array.isArray(task.history.steps) && task.history.steps.some((entry: unknown) =>
     isPlainObject(entry) && ((underWay && entry.step === "answered") || ((entry.step === "held" || entry.step === "muted") && entry.seconds === undefined)));

@@ -818,6 +818,7 @@ type Task<C extends Channel = Channel> = {
   atDeadline?: PreviewDeadline;
   wrapEndsInSeconds?: DurationSeconds;
   wrapOverSeconds?: DurationSeconds;
+  completingSince?: IsoTimestamp;
   externalClosure?: ExternalClosure;
   reference?: string;
   lentFrom?: LentFrom;
@@ -1199,6 +1200,7 @@ type MemberTask<C extends Channel = Channel> = {
   wrapAllowance?: DurationSeconds;
   wrapEndsInSeconds?: DurationSeconds;
   wrapOverSeconds?: DurationSeconds;
+  completingSince?: IsoTimestamp;
 } & (C extends "voice"
   ? { onCall?: OnCall[]; leadAssist?: TaskLeadAssist; takenOver?: TaskTakenOver; audio?: TaskAudioState }
   : { onCall?: never; leadAssist?: never; takenOver?: never; audio?: never });
@@ -2031,7 +2033,7 @@ compile time.
 | `phones` | Voice only, and required there: the phones this platform can put an agent on, `softphone` (the call's audio lands in the agent application) and/or `hardphone` (a handset the platform rings; the agent application shows the call and opens nothing). The agent application picks one per session. See **How the agent hears the call** in `guide/phone.md`. |
 | `phoneStatus` | Voice only, declared by presence as `true`: the platform sees the phone itself -- its registration, its do-not-disturb, its hook, its calls -- and publishes it as `Snapshot.phone` and `phone-updated`. A platform that cannot see the phone omits it, and then publishes no phone (`manifest.phoneStatus`). See **The phone's own view** in `guide/phone.md`. |
 | `dialOutcomes` | Voice only. How a dial can end on this platform, as it distinguishes them: `answered` and at least one way of not reaching the destination. Required of a provider that dials at all — an idle dialpad, or tasks that add to the call or call back — and a `dial-outcome` carries only a declared member. See **Every dial has an outcome** in `guide/voice.md`. |
-| `timeCheck` | `true`: implements `checkTime` and states `providerTime` on every snapshot. Required of a provider that publishes an instant the agent computer renders as a running duration -- a member's `since`, a break's `since`, a `listening[].since`, an `onCall.since`, a shift's `signedInAt`, the `answered` step of a call under way, or a hold or mute still running -- so every screen counts from the provider's clock (`manifest.timeCheck.required`). See **Every screen counts from the provider's clock** and **`checkTime`**. |
+| `timeCheck` | `true`: implements `checkTime` and states `providerTime` on every snapshot. Required of a provider that publishes an instant the agent computer renders as a running duration -- a member's `since`, a break's `since`, a `listening[].since`, an `onCall.since`, a task's `completingSince`, a shift's `signedInAt`, the `answered` step of a call under way, or a hold or mute still running -- so every screen counts from the provider's clock (`manifest.timeCheck.required`). See **Every screen counts from the provider's clock** and **`checkTime`**. |
 | `runningStepReports` | The provider takes running reports of an agent application-performed step — `recordStep` with `seconds` so far and no `ended`. Omitted, the agent application sends exactly two reports per leg, when it began and when it ended, and a running one is refused. See **The agent application records what it performs** in `guide/agent.md`. |
 | `settleMs` | Required. How long after `applied` the wire shows what the provider did: the `task-ended` after a `complete`, the `calendar-updated` after a `schedule`. A positive whole number of milliseconds (`manifest.settleMs`). Stated per provider, since platforms settle at different speeds. See **`task-ended`**. |
 
@@ -2786,7 +2788,7 @@ provider's `seconds` on every screen, never a count a screen kept. Everything el
 wire.
 
 Every running duration -- the call under way from its answer, a hold or mute still running from its
-`at`, how long a member has been `on-break` from their `since`, how long a lead has been
+`at`, the time in wrap from `completingSince`, how long a member has been `on-break` from their `since`, how long a lead has been
 listening, how long since `signedInAt` -- is counted from the provider's
 clock, never the screen's. The agent computer keeps, for each connection, the latest reading of that provider's clock now --
 a snapshot's `providerTime` or a `checkTime` result -- with the monotonic elapsed time since
