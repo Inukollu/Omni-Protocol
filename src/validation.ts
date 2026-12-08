@@ -43,7 +43,6 @@ import {
   type Channel,
   type CompletionMode,
   type TransportStatus,
-  type CustomCapability,
   type DialDestinations,
   type DialOutcome,
   type CapabilitySource,
@@ -122,8 +121,6 @@ const HISTORY_STEPS = membersOf<HistoryStep>({
   arrived: true, "self-service": true, queued: true, offered: true, answered: true, held: true, muted: true, transferred: true, added: true, unanswered: true,
   "connected-back": true, "callback-requested": true,
 });
-const CUSTOM_UI_CONTROLS = membersOf<CustomCapability["ui"]["control"]>({ button: true, toggle: true, "menu-item": true });
-const CUSTOM_UI_PLACEMENTS = membersOf<CustomCapability["ui"]["placement"]>({ primary: true, secondary: true, overflow: true });
 const NOTES_RULES = membersOf<NonNullable<OutcomeRules["notes"]>>({ required: true, optional: true, none: true });
 const ACCESS_MODES = membersOf<BrowserAccess["mode"]>({ "allow-all": true, "block-all": true });
 const ACCESS_APPLIES_TO = membersOf<NonNullable<PersonalBrowserCapability["accessAppliesTo"]>>({
@@ -164,15 +161,15 @@ const ISOLATION_SCHEME_VALUES: readonly string[] = Object.values(BROWSER_ISOLATI
 /** The capabilities each channel arm of `TaskCapabilities` declares, keyed off the type itself. */
 const TASK_CAPABILITIES: Readonly<Record<Channel, readonly string[]>> = {
   voice: membersOf<keyof TaskCapabilities<"voice">>({
-    browsers: true, outcomes: true, custom: true, decline: true, hold: true,
+    browsers: true, outcomes: true, decline: true, hold: true,
     endCall: true, terminateCall: true, connectBack: true, schedule: true, leadAssist: true, addToCall: true, recording: true,
   }),
   chat: membersOf<keyof TaskCapabilities<"chat">>({
-    browsers: true, outcomes: true, custom: true, decline: true, hold: true, schedule: true,
+    browsers: true, outcomes: true, decline: true, hold: true, schedule: true,
     endChat: true, typing: true, internalNotes: true, attachments: true, transfer: true, invite: true, savedReplies: true,
   }),
   email: membersOf<keyof TaskCapabilities<"email">>({
-    browsers: true, outcomes: true, custom: true, decline: true, schedule: true,
+    browsers: true, outcomes: true, decline: true, schedule: true,
     replyAll: true, forward: true, internalNotes: true, attachments: true, transfer: true, savedReplies: true,
   }),
 };
@@ -796,54 +793,8 @@ function validateOutcomes(value: unknown, path: string, into: Collector): void {
   });
 }
 
-function validateCustomCapabilities(value: unknown, path: string, into: Collector): void {
-  if (!Array.isArray(value)) {
-    into.add("task.custom.shape", path, "custom must be an array when present");
-    return;
-  }
-  const seen = new Set<string>();
-  value.forEach((custom: unknown, index: number) => {
-    const at = `${path}[${index}]`;
-    if (!isPlainObject(custom)) {
-      into.add("task.custom.entry", at, "each custom capability must be an object");
-      return;
-    }
-    if (into.filled(custom.id, "task.custom.id", `${at}.id`, "a custom capability needs an id")) {
-      if (seen.has(custom.id as string)) into.add("task.custom.unique", `${at}.id`, `duplicate custom capability: ${custom.id}`);
-      seen.add(custom.id as string);
-    }
-    if (!isPlainObject(custom.ui)) {
-      into.add("task.custom.ui", `${at}.ui`, "a custom capability needs a ui description");
-      return;
-    }
-    into.oneOf(custom.ui.control, CUSTOM_UI_CONTROLS, "task.custom.ui.control", `${at}.ui.control`);
-    into.filled(custom.ui.label, "task.custom.ui.label", `${at}.ui.label`, "a custom control needs a label");
-    into.oneOf(custom.ui.placement, CUSTOM_UI_PLACEMENTS, "task.custom.ui.placement", `${at}.ui.placement`);
-    into.oneOf(custom.ui.render, CUSTOM_RENDERS, "task.custom.ui.render", `${at}.ui.render`);
-    if (custom.prompt !== undefined) {
-      if (!isPlainObject(custom.prompt) || !Array.isArray(custom.prompt.fields)) {
-        into.add("task.custom.prompt.shape", `${at}.prompt`, "a prompt is an object with the fields the agent fills");
-      } else {
-        into.require(custom.prompt.fields.length > 0, "task.custom.prompt.fields", `${at}.prompt.fields`, "a prompt with no fields asks for nothing; omit it");
-        custom.prompt.fields.forEach((field: unknown, fieldIndex: number) => {
-          const where = `${at}.prompt.fields[${fieldIndex}]`;
-          if (!isPlainObject(field)) {
-            into.add("task.custom.prompt.field.shape", where, "each prompt field must be an object");
-            return;
-          }
-          into.filled(field.name, "task.custom.prompt.field.name", `${where}.name`, "a prompt field needs a name");
-          into.filled(field.label, "task.custom.prompt.field.label", `${where}.label`, "a prompt field needs a label");
-          into.oneOf(field.type, CREDENTIAL_FIELD_TYPES, "task.custom.prompt.field.type", `${where}.type`);
-          if (field.required !== undefined) into.require(typeof field.required === "boolean", "task.custom.prompt.field.required", `${where}.required`, "required must be a boolean when present");
-          if (field.autocomplete !== undefined) into.require(typeof field.autocomplete === "string", "task.custom.prompt.field.autocomplete", `${where}.autocomplete`, "autocomplete must be a string when present");
-        });
-      }
-    }
-  });
-}
-
 /** What the queue provides rather than permits: content, never locked and never a policy. */
-const PROVIDED_CAPABILITIES = ["browsers", "outcomes", "custom", "savedReplies"] as const;
+const PROVIDED_CAPABILITIES = ["browsers", "outcomes", "savedReplies"] as const;
 const POLICY_SETTINGS = membersOf<TeamPolicySetting>({ on: true, off: true, person: true });
 const POLICY_KEYS = new Set<string>([
   ...TASK_CAPABILITIES.voice, ...TASK_CAPABILITIES.chat, ...TASK_CAPABILITIES.email, "dial",
@@ -881,8 +832,6 @@ function validateNothingLeaksInto(task: Record<string, unknown>, locked: readonl
       }
     });
   }
-  const custom = isPlainObject(task.capabilities) ? task.capabilities.custom : undefined;
-  if (Array.isArray(custom)) custom.forEach((control, index) => { if (isPlainObject(control)) hold(control.label, `${path}.capabilities.custom[${index}].label`); });
   if (Array.isArray(task.browsers)) {
     task.browsers.forEach((browser, index) => {
       if (isPlainObject(browser) && browser.urlVisibility !== "hidden") hold(browser.url, `${path}.browsers[${index}].url`);
@@ -935,7 +884,6 @@ function manifestLevels(manifest: unknown): readonly string[] {
     .filter((level: unknown): level is { id: string } => isPlainObject(level) && typeof level.id === "string")
     .map(level => level.id);
 }
-const CUSTOM_RENDERS = membersOf<NonNullable<CustomCapability["ui"]["render"]>>({ inline: true, page: true });
 const CREDENTIAL_FIELD_TYPES = membersOf<CredentialField["type"]>({ text: true, password: true });
 
 function validateBrowsers(value: unknown, path: string, into: Collector): void {
@@ -1472,7 +1420,6 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
     switch (name) {
       case "recording": into.violations.push(...validateRecordingPolicy(declared, `${path}.capabilities.recording`)); break;
       case "outcomes": validateOutcomes(declared, `${path}.capabilities.outcomes`, into); break;
-      case "custom": validateCustomCapabilities(declared, `${path}.capabilities.custom`, into); break;
       case "addToCall": validateAddToCallCapability(declared, `${path}.capabilities.${name}`, into); break;
       case "attachments": validateChatAttachmentsCapability(declared, `${path}.capabilities.attachments`, into); break;
       case "transfer": case "invite": validateChatContactsCapability(declared, `${path}.capabilities.${name}`, into); break;
@@ -2977,16 +2924,12 @@ export function validateTaskCommand(command: unknown, task?: unknown, path = "co
   const names: readonly string[] = channel !== undefined
     ? TASK_COMMAND_NAMES[channel]
     : [...new Set([...TASK_COMMAND_NAMES.voice, ...TASK_COMMAND_NAMES.chat, ...TASK_COMMAND_NAMES.email])];
-  if (type === "custom") {
-    into.filled(command.name, "command.custom.name", `${path}.name`, "a custom command names the control it presses");
-  }
-  if (type !== "custom" && !into.require(typeof type === "string" && names.includes(type), "command.type", `${path}.type`,
+  if (!into.require(typeof type === "string" && names.includes(type), "command.type", `${path}.type`,
     channel === undefined ? `unsupported command: ${describeValue(type)}` : `a ${channel} task has no ${describeValue(type)} command`)) {
     return into.violations;
   }
-  // Built-in commands carry only their declared fields; custom controls own their payload.
-  // Recording already applies its action-specific field check below.
-  if (type !== "custom" && type !== "recording") {
+  // A command carries only its declared fields; recording applies its action-specific check below.
+  if (type !== "recording") {
     let fields = ["type"];
     switch (type) {
       case "dial": case "connect-back": fields.push("dialId"); break;
@@ -3083,28 +3026,6 @@ export function validateTaskCommand(command: unknown, task?: unknown, path = "co
   if (published.violations.length > 0 || !isPlainObject(task)) {
     into.add("command.task", `${path}.task`,
       `the task the command is held to is not one the wire published (${published.violations.map(v => v.rule).join(", ")}): pass the task as the provider sent it, or validate the command's shape alone`);
-    return into.violations;
-  }
-
-  if (type === "custom") {
-    // A custom command presses a control the task published.
-    const custom = isPlainObject(task) && isPlainObject(task.capabilities) ? task.capabilities.custom : undefined;
-    const control = Array.isArray(custom) ? custom.filter(isPlainObject).find(entry => entry.id === command.name) : undefined;
-    if (control === undefined) {
-      into.add("command.capability.custom", path, `custom ${describeValue(command.name)} presses a control the task never published`);
-      return into.violations;
-    }
-    if (isPlainObject(control.ui) && control.ui.control === "toggle") {
-      into.require(typeof command.on === "boolean", "command.custom.on", `${path}.on`, "a custom toggle carries the state it wants as a boolean");
-    }
-    if (isPlainObject(control.prompt) && Array.isArray(control.prompt.fields)) {
-      for (const field of control.prompt.fields.filter(isPlainObject)) {
-        if (typeof field.name === "string" && (field.required === true || command[field.name] !== undefined)) {
-          into.require(typeof command[field.name] === "string" && (field.required !== true || (command[field.name] as string).length > 0), "command.custom.prompt", `${path}.${field.name}`,
-            `${field.name} must be a string when supplied, and a required field must have a value`);
-        }
-      }
-    }
     return into.violations;
   }
 

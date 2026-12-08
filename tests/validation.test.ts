@@ -338,23 +338,6 @@ describe("validateTask", () => {
     expect(contact({ name: { lockedBy: "org" } })).toEqual(["contact.name"]);
     expect(contact({ name: "Asha", number: "" })).toEqual(["contact.number"]);
   });
-  it("lets a custom action ask for what it needs and say where it renders", () => {
-    const custom = (over: Record<string, unknown>) => rules(validateTask(task({ capabilities: { custom: [{ id: "transfer-out", ui: { control: "button", label: "Transfer out", placement: "secondary", render: "inline" }, ...over }] } }), { levels: LEVELS, channel: "voice" }));
-    const destination = { name: "destination", label: "Number", type: "text" };
-    expect(custom({})).toEqual([]);
-    expect(custom({ prompt: { fields: [destination] } })).toEqual([]);
-    expect(custom({ ui: { control: "button", label: "Transfer out", placement: "secondary", render: "page" } })).toEqual([]);
-    expect(custom({ ui: { control: "button", label: "Transfer out", placement: "secondary", render: "popup" } })).toEqual(["task.custom.ui.render"]);
-    expect(custom({ prompt: { fields: [] } })).toEqual(["task.custom.prompt.fields"]);
-    expect(custom({ prompt: "destination" })).toEqual(["task.custom.prompt.shape"]);
-    expect(custom({ prompt: { fields: ["destination"] } })).toEqual(["task.custom.prompt.field.shape"]);
-    expect(custom({ prompt: { fields: [{ label: "Number", type: "text" }] } })).toEqual(["task.custom.prompt.field.name"]);
-    expect(custom({ prompt: { fields: [{ name: "destination", type: "text" }] } })).toEqual(["task.custom.prompt.field.label"]);
-    expect(custom({ prompt: { fields: [{ ...destination, type: "number" }] } })).toEqual(["task.custom.prompt.field.type"]);
-    expect(custom({ prompt: { fields: [{ ...destination, required: "yes" }] } })).toEqual(["task.custom.prompt.field.required"]);
-    expect(custom({ prompt: { fields: [{ ...destination, autocomplete: 1 }] } })).toEqual(["task.custom.prompt.field.autocomplete"]);
-    expect(custom({ prompt: { fields: [{ ...destination, required: false, autocomplete: "tel" }] } })).toEqual([]);
-  });
   it("states what the record adds up to before this agent, each total present when known", () => {
     const record = (over: Record<string, unknown>) => rules(validateTask(task({ history: { steps: [{ step: "answered", at: "2026-08-21T00:59:41Z", by: "a-17" }], ...over } }), { levels: LEVELS, channel: "voice" }));
     expect(record({ interactionSeconds: 312, holdSeconds: 95, queueSeconds: 41, transfers: 2 })).toEqual([]);
@@ -494,6 +477,7 @@ describe("validateTask", () => {
     expect(rules(validateTask(task({ capabilities: { hold: true } }), { levels: LEVELS, channel: "voice" }))).toEqual([]);
     // An unknown name is not a capability.
     expect(rules(validateTask(task({ capabilities: { zap: true } }), { levels: LEVELS, channel: "voice" }))).toEqual(["task.capability.unknown"]);
+    expect(rules(validateTask(task({ capabilities: { custom: [{ id: "flag" }] } }), { levels: LEVELS, channel: "voice" }))).toEqual(["task.capability.unknown"]);
     expect(rules(validateTask(task({ channel: "email", capabilities: { decline: true } }), { levels: LEVELS, channel: "email" }))).toEqual([]);
   });
 
@@ -1772,22 +1756,6 @@ describe("more rules", () => {
     expect(policy({ codes: [resolved, resolved] })).toEqual(["task.outcome.unique"]);
   });
 
-  it("custom controls", () => {
-    const custom = (over: unknown) => rules(validateTask(task({ capabilities: { custom: over } }), { ...voice, levels: LEVELS }));
-    const control = { id: "supervisor", ui: { control: "button", label: "Request supervisor", placement: "secondary", render: "inline" } };
-    expect(custom([control])).toEqual([]);
-    // Every control states where its work renders.
-    expect(custom([{ ...control, ui: { control: "button", label: "Request supervisor", placement: "secondary" } }])).toEqual(["task.custom.ui.render"]);
-    expect(custom("supervisor")).toEqual(["task.custom.shape"]);
-    expect(custom(["supervisor"])).toEqual(["task.custom.entry"]);
-    expect(custom([{ ui: control.ui }])).toEqual(["task.custom.id"]);
-    expect(custom([control, control])).toEqual(["task.custom.unique"]);
-    expect(custom([{ id: "supervisor" }])).toEqual(["task.custom.ui"]);
-    expect(custom([{ ...control, ui: { ...control.ui, control: "dial" } }])).toEqual(["task.custom.ui.control"]);
-    expect(custom([{ ...control, ui: { ...control.ui, label: "" } }])).toEqual(["task.custom.ui.label"]);
-    expect(custom([{ ...control, ui: { ...control.ui, placement: "footer" } }])).toEqual(["task.custom.ui.placement"]);
-  });
-
   it("scheduled activities on the snapshot", () => {
     const calendar = (activities: unknown[]) => rules(validateSnapshot(snapshot({ calendar: activities }), manifest({ idleCapabilities: { calendar: true } })));
     const activity = { id: "cb-1", title: "Callback", startsAt: "2026-08-21T10:00:00Z", endsAt: "2026-08-21T10:15:00Z" };
@@ -2255,8 +2223,7 @@ describe("validateTaskCommand", () => {
     expect(rules(validateTaskCommand({ type: "hold" }))).toEqual([]);
     expect(rules(validateTaskCommand("hold"))).toEqual(["command.shape"]);
     expect(rules(validateTaskCommand({ type: "hang-up" }))).toEqual(["command.type"]);
-    expect(rules(validateTaskCommand({ type: "custom", name: "request-supervisor" }))).toEqual([]);
-    expect(rules(validateTaskCommand({ type: "custom", name: "" }))).toEqual(["command.custom.name"]);
+    expect(rules(validateTaskCommand({ type: "custom", name: "request-supervisor" }))).toEqual(["command.type"]);
     // Mute is the host's: there is no mute command.
     expect(rules(validateTaskCommand({ type: "mute", muted: true }))).toEqual(["command.type"]);
     expect(rules(validateTaskCommand({ type: "mute", muted: true }, voice, "command", { levels: LEVELS }))).toEqual(["command.type"]);
@@ -2289,6 +2256,7 @@ describe("validateTaskCommand", () => {
     // A host's own mapping of the task is not the published task.
     expect(cmd({ type: "hold" }, { id: "call-42", phase: "in-progress", hasHold: true })).toEqual(["command.task"]);
     expect(cmd({ type: "hold" }, { ...voice, capabilities: { hold: "yes" } })).toEqual(["command.task"]);
+    expect(rules(validateTaskCommand({ type: "hold" }, null, "command", { levels: LEVELS }))).toEqual(["command.task"]);
     // The control: the published task is checked.
     expect(cmd({ type: "hold" })).toEqual([]);
     expect(cmd({ type: "hold" }, task({ capabilities: {} }))).toEqual(["command.capability.hold"]);
@@ -2313,45 +2281,6 @@ describe("validateTaskCommand", () => {
     expect(cmd({ type: "complete", outcome: "resolved" }, wrapping(undefined))).toEqual(["command.complete.outcome.unexpected"]);
     expect(cmd({ type: "complete" }, wrapping(true))).toEqual([]);
     expect(cmd({ type: "complete", outcome: "whatever the agent typed" }, wrapping(true))).toEqual(["command.complete.outcome.unexpected"]);
-  });
-
-  it("holds a custom command to a control the task published, with what the control asked for", () => {
-    const control = { id: "request-supervisor", ui: { control: "button", label: "Request supervisor", placement: "secondary", render: "inline" } };
-    const asking = { ...control, id: "escalate", prompt: { fields: [{ name: "reason", label: "Reason", type: "text", required: true }] } };
-    const withControls = task({ capabilities: { custom: [control, asking] } });
-    expect(cmd({ type: "custom", name: "request-supervisor" }, withControls)).toEqual([]);
-    expect(cmd({ type: "custom", name: "escalate", reason: "Billing dispute" }, withControls)).toEqual([]);
-    expect(cmd({ type: "custom", name: "escalate" }, withControls)).toEqual(["command.custom.prompt"]);
-    expect(cmd({ type: "custom", name: "refund" }, withControls)).toEqual(["command.capability.custom"]);
-    expect(cmd({ type: "custom", name: "request-supervisor" }, task({ capabilities: {} }))).toEqual(["command.capability.custom"]);
-    // Without a task only the shape is checked, as for every command.
-    expect(rules(validateTaskCommand({ type: "custom", name: "refund" }))).toEqual([]);
-  });
-
-  it("checks the published task before permitting a custom control", () => {
-    const custom = [{ id: "flag", ui: { control: "button", label: "Flag", placement: "primary", render: "inline" } }];
-    const published = task({ capabilities: { custom } });
-    expect(cmd({ type: "custom", name: "flag" }, published)).toEqual([]);
-    expect(cmd({ type: "custom", name: "flag" }, { capabilities: { custom } })).toEqual(["command.task"]);
-    expect(rules(validateTaskCommand({ type: "custom", name: "flag" }, null, "command", { levels: LEVELS }))).toEqual(["command.task"]);
-    expect(rules(validateTaskCommand({ type: "hold" }, null, "command", { levels: LEVELS }))).toEqual(["command.task"]);
-  });
-
-  it("requires a custom toggle's target state and only requires declared mandatory fields", () => {
-    const control = { id: "flag", ui: { control: "toggle", label: "Flag", placement: "primary", render: "inline" },
-      prompt: { fields: [{ name: "note", label: "Note", type: "text", required: false }] } };
-    const published = task({ capabilities: { custom: [control] } });
-    for (const on of [true, false]) {
-      expect(cmd({ type: "custom", name: "flag", on }, published)).toEqual([]);
-      expect(cmd({ type: "custom", name: "flag", on, note: "" }, published)).toEqual([]);
-      expect(cmd({ type: "custom", name: "flag", on, note: "For review" }, published)).toEqual([]);
-    }
-    for (const on of [undefined, null, "yes", 1]) {
-      expect(cmd({ type: "custom", name: "flag", on }, published)).toEqual(["command.custom.on"]);
-    }
-    expect(cmd({ type: "custom", name: "flag", on: true, note: 1 }, published)).toEqual(["command.custom.prompt"]);
-    const optional = task({ capabilities: { custom: [{ ...control, prompt: { fields: [{ name: "note", label: "Note", type: "text" }] } }] } });
-    expect(cmd({ type: "custom", name: "flag", on: true }, optional)).toEqual([]);
   });
 
   it("adds a contact by its id, and a typed number only under any-number", () => {

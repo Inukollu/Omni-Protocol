@@ -848,54 +848,13 @@ not confirmed" -- naming the command. The test schedules one follow-up where the
 at a time it takes from the provider's own publication, and holds the provider to the same bound
 (`test.schedule.unsettled`).
 
-### Custom capabilities
-
-Every task may publish additional provider-specific controls in `capabilities.custom`:
-
-```ts
-capabilities: {
-  hold: true,
-  custom: [
-    { id: "send-survey", ui: { control: "button", label: "Send survey", placement: "secondary", render: "inline" } },
-    { id: "mark-vip", ui: { control: "toggle", label: "Mark as VIP", placement: "overflow", render: "inline" } },
-  ],
-}
-```
-
-Custom capability IDs must be non-empty and unique within the task. `ui.control` is `button`, `toggle`,
-or `menu-item`; `ui.placement` is `primary`, `secondary`, or `overflow`. `ui.render` says where the
-control's work appears: `inline`, in the workspace beside the task, or `page`, as a page of its own
-— a tab in the same work area as the task's browsers, beside them, and alone on a task that has
-none; stated on every control, never defaulted (`task.custom.ui.render`). `prompt.fields` are what the agent supplies before the action runs — a
-destination number, a reference — as `CredentialField`s Omni renders as a form; the values travel
-on the custom command under the fields' names, as strings, and Omni sends the command only once
-every `required` field has a value. The provider validates what arrives as it validates any
-command; a form is a declaration, not a contract for what the agent typed. Omni renders the
-control and invokes it with the shared custom task command:
-
-```ts
-{
-  type: "custom",
-  name: "send-survey",
-}
-```
-
-`name` is the `id` of the custom capability the agent used. There is no `assignmentId` here: like every
-other command it travels on the `TaskCommandRequest` around it. A `toggle` carries the state it
-wants — `{ type: "custom", name: "mark-vip", on: true }` — never a flip, for the reason under
-**Task commands**.
-
-Custom capabilities must not redefine the meaning of a standard channel capability.
-
 ## Task commands
 
 Command names follow the channel's operational vocabulary, and each channel's command is a union
-discriminated by `type` — the same discriminant `executeTeam` and `custom` already use. The
+discriminated by `type` — the same discriminant `executeTeam` uses. The
 unions are declared under **Shapes** in `guide.md`.
 
 `assignmentId` is not repeated on the command. It travels on the `TaskCommandRequest` around it.
-
-**A toggle carries the state it wants, not a flip.** A custom `toggle` control carries its own boolean. `hold` and `resume` need no flag, being a pair rather than a toggle.
 
 **`complete` sends an outcome only where one was published.** `outcome` is a
 `OutcomeCode.id` from the task's own `outcomes` capability, and `notes` obeys that
@@ -934,7 +893,6 @@ is authorized by what the provider declared, or by the phase it is issued in:
 | `schedule` | The `schedule` capability, on any channel, in `in-progress`, `paused` or `completing`: a follow-up is promised on the call and written up in wrap alike. The manifest declares `calendar` for it to land on. |
 | `lead-assist` with `action: "request"` or `"cancel"` | The `leadAssist` capability. `cancel` needs a request standing -- `Task.leadAssist` with `stage: "requested"`. |
 | `add-to-call` | The `addToCall` capability, and a `contactId` from the provider's contacts, or a typed `number` where the capability says `any-number` (`command.addToCall.number.contactsOnly`), never both (`command.addToCall.number.both`). |
-| `custom` | A control the task published under `capabilities.custom`, by its `id` (`command.capability.custom`), carrying a non-empty string for each `required` prompt field and strings for any optional fields supplied (`command.custom.prompt`). A toggle carries its target `on` boolean (`command.custom.on`). |
 | `send` | Nothing, in `in-progress` (`command.phase.conversation`): a chat or an email is there to be answered. A note needs `internalNotes`, a file `attachments` with `send`, and a `savedReplyId` a reply the task published. On an email, a reply to all needs `replyAll` and a forward `forward`. See **Sending** in `guide/chat.md` and **Replying and forwarding** in `guide/email.md`. |
 | `mark-read` | Nothing, in any phase, on a chat or an email. |
 | `typing`, `end-chat` | The `typing` or `endChat` capability, in `in-progress`, on a chat. |

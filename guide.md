@@ -620,21 +620,9 @@ type AddToCallCapability = {
   contactIds?: string[];
 };
 
-type CustomCapability = {
-  id: string;
-  ui: {
-    control: "button" | "toggle" | "menu-item";
-    label: string;
-    placement: "primary" | "secondary" | "overflow";
-    render: "inline" | "page";
-  };
-  prompt?: { fields: CredentialField[] };
-};
-
 type SharedTaskCapabilities = {
   browsers?: true;
   outcomes?: true | OutcomeRules;
-  custom?: CustomCapability[];
 };
 
 type TaskCapabilities<C extends Channel = Channel> =
@@ -973,11 +961,8 @@ type EmailSendCommand = {
   | { mode: "forward"; inReplyTo: string; to: EmailAddress[]; cc?: EmailAddress[]; internal?: never }
 );
 
-type CustomTaskCommand = { type: "custom"; name: string; [key: string]: unknown };
-
 type TaskCommand<C extends Channel = Channel> =
-  | (C extends "voice" ? VoiceTaskCommand : C extends "chat" ? ChatTaskCommand : EmailTaskCommand)
-  | CustomTaskCommand;
+  C extends "voice" ? VoiceTaskCommand : C extends "chat" ? ChatTaskCommand : EmailTaskCommand;
 
 type TaskCommandRequest<C extends Channel = Channel> = {
   assignmentId: AssignmentId;
@@ -1038,7 +1023,7 @@ contact's number and email are the same, since each identifies a person: where t
 the agent may not see it, the provider sends `{ lockedBy }` in its place — the last digits or
 nothing — and a CRM link carries a token, never the value with a flag the agent computer is asked to honour.
 **What the queue locks is locked on the whole task.** A number the agent may not see appears
-nowhere else they read — not in the title, the reference, an attribute, a custom control's label,
+nowhere else they read — not in the title, the reference, an attribute,
 or a browser URL the agent computer shows; a browser whose URL must carry it says `urlVisibility: "hidden"`.
 The adapter is held to it. Given the values the queue locked, the validator refuses any other
 field carrying one, digits compared as digits so no formatting hides them (`task.locked.leak`). A
@@ -1051,8 +1036,8 @@ and shown to the lead, shown to the agent and hidden from the lead, hidden from 
 both -- any of the four, as the platform's policy says, and each copy is the provider's statement
 to that audience. Each copy keeps its own lock whole: where the lead's copy locks the number,
 nothing else on that copy carries it, exactly as on the member's (`task.locked.leak`, applied to a
-member's tasks with the same `lockedValues`). What the queue provides rather than permits — browsers, outcomes, custom
-controls — is content, and is never locked.
+member's tasks with the same `lockedValues`). What the queue provides rather than permits — browsers, outcomes, saved
+replies — is content, and is never locked.
 
 **A lead sets the team's policy from their team member list.** A user whose
 capabilities include `lead` may `executeTeam({ command: { type: "set-policy", capability, setting } })`, where the provider offers policy control and says so by publishing `policies`,
@@ -1924,8 +1909,7 @@ normative definition; matching names alone do not establish shared meaning.
 
 ### 10. Order on the wire is display order
 
-A list the provider publishes — a destination directory, outcome codes, a task's custom
-controls, its browsers — is in the order the provider wants it shown, and an agent application keeps that order.
+A list the provider publishes — a destination directory, outcome codes, a task's browsers — is in the order the provider wants it shown, and an agent application keeps that order.
 Where the provider has an intention, an administrator's sequence, it lists in that order; where it
 has none, it orders by the label, so the order does not move under the reader. A directory does not
 reorder itself as colleagues become free. A record's steps are the exception with a stated order of their own, oldest first. Conversations are the other: the agent application orders them itself, by latest message, and the provider's order carries no meaning.
@@ -3303,7 +3287,7 @@ same exported checks are used by Omni and adapter tests.
 | Function | Validates |
 | --- | --- |
 | `validateManifest(manifest)` | Identity, protocol-version interoperability, authentication methods, and idle-capability shapes. |
-| `validateTask(task, { channel, levels, locked? })` | Identity, channel agreement, phase, wrap allowance, capability shapes, custom controls, and browsers. Given `locked`, the values the queue locked, a task whose party stands locked carries none of them anywhere else (`task.locked.leak`). |
+| `validateTask(task, { channel, levels, locked? })` | Identity, channel agreement, phase, wrap allowance, capability shapes, and browsers. Given `locked`, the values the queue locked, a task whose party stands locked carries none of them anywhere else (`task.locked.leak`). |
 | `validateSnapshot(snapshot, manifest)` | Status, break state, break reasons, team member list, and every task, contact, and activity, including idle-capability gating both ways: a contribution the manifest never declared is refused, and one it declares is required, `[]` included. |
 | `validateEventEnvelope(envelope, manifest)` | Envelope identity, timestamp, and the payload for each event type. |
 | `validateContact(contact, levels)` | Contact field shapes and attribute keys, and a locked number or email locked by a level `levels` names. Every field is optional, so this checks what is present rather than what is missing. |

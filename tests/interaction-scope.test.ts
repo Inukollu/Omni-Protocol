@@ -19,7 +19,7 @@ describe("provider interaction controls", () => {
     expect(validateTaskCommandRequest(request, undefined, "request", { levels: LEVELS })).not.toEqual([]);
     expect(validateTaskCommandRequest(null, task, "request", { levels: LEVELS })).not.toEqual([]);
   });
-  it("rejects extra built-in fields without restricting custom payloads", () => {
+  it("rejects extra fields on a command", () => {
     for (const extra of [{ executor: "host" }, { channels: ["invented"] }]) {
       expect(validateTaskCommandRequest({ ...request, command: { ...request.command, ...extra } }, task, "request", { levels: LEVELS })
         .some(v => v.rule === "command.field")).toBe(true);
@@ -30,7 +30,6 @@ describe("provider interaction controls", () => {
       { type: "lead-assist", action: "leave", note: "extra" },
       { type: "remove-from-call", party: true, dialId: "extra" },
     ]) expect(validateTaskCommand(command).some(v => v.rule === "command.field")).toBe(true);
-    expect(validateTaskCommand({ type: "custom", name: "control", extra: "payload" })).toEqual([]);
     expect(validateTaskCommand({ type: "lead-assist", action: "request", note: "help" })).toEqual([]);
   });
   it("gates caller disconnect by provider policy, interaction phase", () => {

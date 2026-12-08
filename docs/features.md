@@ -77,7 +77,6 @@ The unit of work on every channel: one assignment, from offer through wrap.
 | Facts about the work shown to the agent | `Task.attributes`, `TaskAttribute` of kind `text`, `contact` or `timestamp`, `Task.reference` (src/index.ts) | call-attached data, CAD, screen pop data, case number |
 | Where the work has been | `Task.history`, `TaskHistory`, `HistoryStep`, `recordStep`, `historySpans`, `Manifest.runningStepReports` (src/index.ts; guide/agent.md **History**) | call detail record (CDR), contact trace record, conversation segments, call journey, audit trail |
 | Web pages opened with the work | `Task.browsers`, `TaskBrowser`, `BROWSER_ISOLATION_SCHEMES` (src/index.ts; guide/agent.md **Browser capability**) | screen pop, CRM pop, embedded browser, agent desktop tabs |
-| Provider-defined buttons | `TaskCapabilities.custom`, `CustomCapability`, `CustomTaskCommand` (src/index.ts; guide/agent.md **Custom capabilities**) | custom actions, scripted buttons, agent script |
 | Schedule a follow-up from the work | `schedule` command, `ScheduleCommand` (src/index.ts; guide/agent.md **Scheduling a follow-up**) | callback scheduling, follow-up, reminder |
 | What the agent may do on this work, and who allowed it | `TaskCapabilities`, `capabilitySource`, `Lockable`, `Locked` (src/index.ts; guide/agent.md **Task capabilities**) | permissions per interaction, queue settings, locked setting |
 | Send a command on the work | `execute`, `TaskCommandRequest`, `TaskCommandResult` (src/index.ts; guide/agent.md **Task commands**) | CTI command, call control, agent action |

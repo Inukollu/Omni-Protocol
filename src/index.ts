@@ -640,23 +640,9 @@ export interface AddToCallCapability {
   contactIds?: string[];
 }
 
-export interface CustomCapability {
-  id: string;
-  ui: {
-    control: "button" | "toggle" | "menu-item";
-    label: string;
-    placement: "primary" | "secondary" | "overflow";
-    /** Where the control renders: inline in the workspace, or as its own page. */
-    render: "inline" | "page";
-  };
-  /** What the agent supplies before the action runs; the values travel on the custom command. */
-  prompt?: { fields: CredentialField[] };
-}
-
 export interface SharedTaskCapabilities {
   browsers?: true;
   outcomes?: true | OutcomeRules;
-  custom?: CustomCapability[];
 }
 
 /** A capability says to offer a control, not who carries it out. */
@@ -1113,15 +1099,8 @@ export type EmailSendCommand = {
   | { mode: "forward"; inReplyTo: string; to: EmailAddress[]; cc?: EmailAddress[]; internal?: never }
 );
 
-export interface CustomTaskCommand {
-  type: "custom";
-  name: string;
-  [key: string]: unknown;
-}
-
 export type TaskCommand<C extends Channel = Channel> =
-  | (C extends "voice" ? VoiceTaskCommand : C extends "chat" ? ChatTaskCommand : EmailTaskCommand)
-  | CustomTaskCommand;
+  C extends "voice" ? VoiceTaskCommand : C extends "chat" ? ChatTaskCommand : EmailTaskCommand;
 
 export interface TaskCommandRequest<C extends Channel = Channel> {
   assignmentId: AssignmentId;
