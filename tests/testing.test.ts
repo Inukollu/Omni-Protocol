@@ -863,6 +863,7 @@ const conformingSnapshot = {
   providerTime: "2026-08-21T09:00:00Z",
   break: { status: "not-requested", canRequestBreak: true },
   shift: { signedInAt: "2026-08-21T08:58:12Z", talkSeconds: 4210, holdSeconds: 305, breakSeconds: 900, tasksHandled: 12 },
+  skills: { waiting: 4, skills: [{ id: "billing", name: "Billing", waiting: 4, longestWaitSeconds: 192 }] },
   tasks: [{
     title: "Customer call",
     channel: "voice",
@@ -1141,7 +1142,7 @@ describe("testAdapter", () => {
       "event.snapshot", "event.transport-status", "event.break-state", "event.task-offered", "event.task-updated",
       "event.task-audio-started", "event.task-audio-ended", "event.task-ended", "event.dial-outcome", "event.announcement", "event.queue-summary",
       "event.diagnostic", "event.team-updated", "event.team-member-updated", "event.team-member-removed", "event.team-policies-updated",
-      "event.contacts-updated", "event.calendar-updated", "event.shift-updated", "event.phone-updated", "event.next-call", "event.lined-up",
+      "event.contacts-updated", "event.calendar-updated", "event.shift-updated", "event.skills-updated", "event.phone-updated", "event.next-call", "event.lined-up",
       "event.labels-updated", "event.task-message", "event.colleagues-updated", "event.conversation-updated", "event.conversation-removed",
     ];
     // The rich task lacks attributes, people on the call, a lead request and assistance.
@@ -1152,7 +1153,7 @@ describe("testAdapter", () => {
     expect(state(bare)).toEqual([
       "tasks", "task.browsers", "task.attributes", "task.history", "task.onCall", "task.leadAssist", "task.takenOver", "task.externalClosure",
       "task.audio", "task.acceptance", "task.outcomes", "task.destinations", "task.custom", "task.locked", "break.reasons", "break.pendingPrompt", "ban", "ban.signIn", "toolsNotReady", "team.members", "team.request", "team.tasks", "team.listening", "team.shift", "team.phone", "team.nextCall", "team.linedUp", "team.pendingPrompt", "team.ban", "team.toolsNotReady",
-      "shift", "phone", "nextCall", "linedUp", "labels", "contacts", "calendar", "colleagueChat", "team.policies",
+      "shift", "skills", "phone", "nextCall", "linedUp", "labels", "contacts", "calendar", "colleagueChat", "team.policies",
     ]);
     // Each subject drops out when the run meets it.
     const reached = {
@@ -2298,6 +2299,16 @@ describe("testAdapter requires each method the declarations call for", () => {
     expect(await notTested({ emitOnCapacity: l => l(relabelled) })).not.toContain("labels");
     expect(await rules({ emitOnCapacity: l => l(relabelled) })).toEqual([]);
     expect(await rules({ snapshot: { ...conformingSnapshot, labels: { historySteps: { arrived: "New call" } } } })).toEqual(["labels.historySteps.label"]);
+  });
+
+  it("takes the agent's skills from the snapshot or from skills-updated", async () => {
+    const moved = teamEvent("evt-skills", { type: "skills-updated", skills: { waiting: 2, skills: [{ id: "billing", name: "Billing", waiting: 2, longestWaitSeconds: 30 }] } });
+    expect(await rules({ emitOnCapacity: l => l(moved) })).toEqual([]);
+    const withoutSkills = { ...conformingSnapshot, skills: undefined };
+    expect((await testAdapter(makeAdapter({ snapshot: withoutSkills }).adapter, context, { collectOnly: true })).notTested).toContain("skills");
+    expect((await testAdapter(makeAdapter({ snapshot: withoutSkills, emitOnCapacity: l => l(moved) }).adapter, context, { collectOnly: true })).notTested).not.toContain("skills");
+    const wrong = teamEvent("evt-skills", { type: "skills-updated", skills: { waiting: 9, skills: [{ id: "billing", name: "Billing", waiting: 2 }] } });
+    expect(await rules({ emitOnCapacity: l => l(wrong) })).toEqual(["skills.waiting.range"]);
   });
 
   it("takes the agent's day from the wire, and holds a running instant to a provider with a clock", async () => {

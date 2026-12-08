@@ -196,6 +196,7 @@ The agent's own figures for today, the same ones their lead sees.
 
 | Feature | Where | Also called |
 | --- | --- | --- |
+| The agent's skills and the work waiting on each | `Skills`, `AgentSkill`, `Snapshot.skills`, `skills-updated` (src/index.ts; guide.md **The agent's skills**) | skills, my queues, calls in queue per skill, longest wait, agent queue stats |
 | Today's totals as the provider counts them | `Shift`, `Snapshot.shift`, `shift-updated`, `TeamMember.shift` (src/index.ts; guide/lead.md **The agent's day is on the wire**) | agent state history, schedule adherence data, agent statistics, KPIs |
 | Talk, hold, wrap, preview, ring, break, ban, tools-not-ready and signed-in time | `ShiftFigure`, `SHIFT_FIGURES`, `talkSeconds` and the other `*Seconds` (src/index.ts) | talk time, hold time, ACW time, aux time, logged-in time, ring time, alert time, AHT inputs |
 | The day is approximate | `Shift.approximate` (src/index.ts; guide/lead.md **The agent's day is on the wire**) | estimated stats, data not exact |

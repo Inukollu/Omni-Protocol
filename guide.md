@@ -538,6 +538,7 @@ type Snapshot<C extends Channel = Channel> = {
   calendar?: ScheduledActivity[];
   colleagueChat?: ColleagueChat;
   shift?: Shift;
+  skills?: Skills;
   phone?: PhoneState;
   nextCall?: NextCallRequest;
   linedUp?: LinedUpCall;
@@ -1063,7 +1064,7 @@ allows. The team member list carries `policies` for such a session: every policy
 change — `set-policy` on it answers `failed` with `omni.capability-not-enabled`.
 
 **What the team left to the person is the person's, and the provider keeps it.** The session's
-`capabilities.preferences` lists every preference the person may hold — `hold`, a skill —
+`capabilities.preferences` lists every preference the person may hold — `hold`, a skill, keyed `skill:` and the id `Snapshot.skills` lists it under —
 with where it stands and who set it: `setBy: "team"` while they inherit the team's default,
 `"person"` once they have set their own, `"provider"` where no level has said anything. Nothing
 is hidden for want of a row, and a preference a level above has since locked is listed with
@@ -1258,6 +1259,18 @@ type ShiftBreak = {
 type ShiftRunning = {
   figure: ShiftFigure;
   since: IsoTimestamp;
+};
+
+type AgentSkill = {
+  id: string;
+  name: string;
+  waiting?: number;
+  longestWaitSeconds?: DurationSeconds;
+};
+
+type Skills = {
+  skills: AgentSkill[];
+  waiting?: number;
 };
 
 type Shift = {
@@ -1497,6 +1510,7 @@ type ProviderEvent<C extends Channel = Channel> =
   | { type: "conversation-updated"; conversation: Conversation; message?: ColleagueMessage }
   | { type: "conversation-removed"; conversationId: ConversationId }
   | { type: "shift-updated"; shift: Shift }
+  | { type: "skills-updated"; skills: Skills }
   | { type: "phone-updated"; phone: PhoneState }
   | { type: "next-call"; nextCall?: NextCallRequest }
   | { type: "lined-up"; linedUp?: LinedUpCall }
@@ -2542,6 +2556,36 @@ Creates one live provider connection for the signed-in agent.
 | `log` | Optional structured logging callback. Never include credentials, tokens, or sensitive contact data. |
 | `transportStatus` | Optional. The `connecting` arm of **`transport-status`**, for while `connect()` is still pending: same shape, same rule that `message` is safe for the agent to see. Callable only until `connect()` settles. See **Before the connection exists**. |
 
+### The agent's skills
+
+**An agent wants to know what work can reach them, and how much of it is waiting.** On one
+platform a skill is something the agent holds -- *Billing*, *Hindi* -- and a queue needs it; on
+another a skill is the bucket of work itself. Either way the agent's question is the same, so
+`Snapshot.skills` lists each skill the agent holds with the work waiting now that it could bring
+them, and `skills-updated` replaces it whole. Omitted where the provider cannot say.
+
+```ts
+skills: {
+  waiting: 5,
+  skills: [
+    { id: "billing", name: "Billing", waiting: 4, longestWaitSeconds: 192 },
+    { id: "hindi", name: "Hindi", waiting: 2, longestWaitSeconds: 40 },
+  ],
+}
+```
+
+| Field | Contract |
+| --- | --- |
+| `skills[].id` | Unique in the list (`skills.skill.id`, `skills.skill.unique`). Where the person may switch a skill on or off, the preference is `skill:` and this id. |
+| `skills[].name` | The name the administrator gave the skill, shown as it is, as an outcome code's label is (`skills.skill.name`). |
+| `skills[].waiting` | Work waiting now that this skill could bring the agent: a whole number, zero or more (`skills.skill.waiting`). Absent where the provider cannot say. |
+| `skills[].longestWaitSeconds` | How long the longest of that work has waited, in whole seconds as of this publication (`skills.skill.longestWaitSeconds`). The agent computer counts it on from receipt, so no clock is compared. Present only while something waits (`skills.skill.longestWaitSeconds.empty`). |
+| `waiting` | Work waiting now that could come to the agent, each item once however many of their skills it needs: never less than the most on one skill, and never more than the skills' counts added up where every skill has one (`skills.waiting`, `skills.waiting.range`). One call needing *Billing* and *Hindi* counts on both skills and once here. |
+
+A skill the agent has switched off is still listed, so they see what they are leaving waiting. How
+the skills route work, a skill's level, and service levels are the platform's and the lead's, not
+the agent's, and are not carried.
+
 ### The agent's day
 
 Every instant on this wire carries an explicit offset, so a moment is unambiguous everywhere and
@@ -2614,6 +2658,7 @@ a capability it agrees with the user's capabilities: a lead's snapshot carries `
 | `linedUp` | The call waiting in the agent's own queue, while one is: the caller as shown to this audience, the queue, the caller's wait, when it was lined up, and `release` where the provider lets the agent let it go. Not a task yet. Replaced whole by `lined-up`. See **The agent's own queue** in `guide/queue.md`. |
 | `labels` | The signed-in customer's own words for phases, history steps and kinds of work, per language, as its admin set them in the provider. Replaced whole by `labels-updated`. Omitted where the customer set none. See **Presentation labels**. |
 | `shift` | The agent's own day so far, as the provider counts it, cut in this session's zone -- the same instants and count their lead sees on the team member list, cut there by the lead's day. Replaced whole by `shift-updated`. Omitted only where the provider cannot say. See **The agent's day is on the wire** in `guide/lead.md`. |
+| `skills` | The agent's skills and the work waiting now that each could bring them. Replaced whole by `skills-updated`. Omitted where the provider cannot say. See **The agent's skills**. |
 | `team` | Required `TeamMembers` when the user's capabilities include `lead` and the lead has the team feature on, `members: []` when nobody is in it. Forbidden otherwise — the user's capabilities are the permission, and a lead who turned the feature off gets nothing of the team. |
 
 ## Live connection
@@ -2661,7 +2706,7 @@ Returns the provider's complete authoritative state at one point in time.
   snapshot is read is held until it lands, and what happens to it then depends on what it is. A
   snapshot restates state, so an event of a state-replacing kind -- `task-offered`, `task-updated`,
   `task-ended`, `task-audio-started`, `task-audio-ended`, `break-state`, `team-updated`,
-  `team-member-updated`, `team-member-removed`, `team-policies-updated`, `shift-updated`, `labels-updated`,
+  `team-member-updated`, `team-member-removed`, `team-policies-updated`, `shift-updated`, `skills-updated`, `labels-updated`,
   `contacts-updated`, `calendar-updated`, `colleagues-updated`, `conversation-updated`,
   `conversation-removed`, `transport-status`, `snapshot` -- is dropped, because the
   snapshot accounts for it. An event that reports a transaction no snapshot carries --
@@ -2746,7 +2791,7 @@ The exceptions are:
 
 | Case | Exception and reason |
 | --- | --- |
-| Agent application display of provider deadlines (`expiresInSeconds`, `previewEndsInSeconds`, `wrapEndsInSeconds`, and `wrapOverSeconds` past the wrap) | Each is seconds from the publication that carried it, counted down -- or, for the overrun, on -- on the agent computer from receipt: the provider's own arithmetic, so no clock is compared and the transport delay is the only error. The countdown estimates the display only; it does not establish that the provider acted. Without usable time, show timing uncertainty. |
+| Agent application display of provider deadlines (`expiresInSeconds`, `previewEndsInSeconds`, `wrapEndsInSeconds`, and `wrapOverSeconds` past the wrap, and a skill's `longestWaitSeconds`) | Each is seconds from the publication that carried it, counted down -- or, for the overrun, on -- on the agent computer from receipt: the provider's own arithmetic, so no clock is compared and the transport delay is the only error. The countdown estimates the display only; it does not establish that the provider acted. Without usable time, show timing uncertainty. |
 | Agent application-triggered preview end | The agent computer counts `previewEndsInSeconds` down from receipt and issues `dial` when it reaches zero: the provider owns the deadline and the agent computer owns the trigger. It does not dial before the countdown has run out, and a reload restarts it from the next publication. |
 | Direct snapshot reads and method requests/results | These are reads/operations, not event envelopes, and their current types have no general event timestamp. A snapshot event still carries `occurredAt`; embedded source instants remain unchanged. Do not treat a method result or read completion time as an occurrence boundary. |
 | Agent application-provided provider-clock estimate | Best-effort ISO time may be supplied by the agent application for optional comparisons; it is not a source observation or accuracy guarantee. |
@@ -3264,6 +3309,12 @@ The agent's own day, whole, replacing `Snapshot.shift`: emitted whenever a total
 ended, a break ended, a sign-out -- and never to say nothing changed. It carries the same `Shift`
 the agent's lead sees for them on the team member list, so the two screens show one day. See
 **The agent's day is on the wire** in `guide/lead.md`.
+
+### `skills-updated`
+
+The agent's skills and the work waiting on them, whole, replacing `Snapshot.skills`: emitted when
+a skill is added or removed and when a waiting figure moves, and never to say nothing changed. A
+provider may gather moves that come close together into one. See **The agent's skills**.
 
 ### `labels-updated`
 

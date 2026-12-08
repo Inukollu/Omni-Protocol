@@ -357,6 +357,7 @@ export const chatSeesThePhone: Manifest<"chat"> = { id: "acme", displayName: "Ac
 // @ts-expect-error A channel is one of ringing, active or held.
 export const parkedChannel: PhoneChannel = { state: "parked", since: "2026-08-21T09:00:00Z" };
 export const myDay: Snapshot<"voice"> = { transport: "active", sessionId: "session-1", providerTime: "2026-08-21T09:00:00Z", break: { status: "not-requested", canRequestBreak: true }, tasks: [], shift: { signedInAt: "2026-08-21T08:58:12Z", talkSeconds: 4210, tasksHandled: 12 } };
+export const skillsMoved: ProviderEvent<"voice"> = { type: "skills-updated", skills: { waiting: 5, skills: [{ id: "billing", name: "Billing", waiting: 4, longestWaitSeconds: 192 }] } };
 export const dayMoved: ProviderEvent<"voice"> = { type: "shift-updated", shift: { signedInAt: "2026-08-21T08:58:12Z", talkSeconds: 4482, tasksHandled: 13 } };
 export const memberDay: Shift = { signedInAt: "2026-08-21T08:58:12Z" };
 export const leadsCopy: MemberTask<"voice"> = { assignmentId: "alloc-7", title: "Billing call", channel: "voice", taskType: "Billing", phase: "completing", completionMode: "provider-automatic", wrapAllowance: 60, wrapEndsInSeconds: 20 };

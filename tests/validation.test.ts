@@ -920,6 +920,35 @@ describe("validateTeamMembers", () => {
     expect(labels({ taskTypes: { Support: { singular, plural, referenceLabel: { en: "" } } } })).toEqual(["labels.taskTypes.referenceLabel.text"]);
   });
 
+  it("lists the agent's skills and the work waiting on each, on the snapshot and on skills-updated", () => {
+    const billing = { id: "billing", name: "Billing", waiting: 4, longestWaitSeconds: 192 };
+    const hindi = { id: "hindi", name: "Hindi", waiting: 2, longestWaitSeconds: 40 };
+    const mine = { waiting: 5, skills: [billing, hindi] };
+    const check = (skills: unknown) => rules(validateEventEnvelope(envelope({ type: "skills-updated", skills }), manifest()));
+    expect(rules(validateSnapshot(snapshot({ skills: mine }), manifest()))).toEqual([]);
+    expect(rules(validateSnapshot(snapshot({ skills: { skills: "billing" } }), manifest()))).toEqual(["skills.shape"]);
+    expect(check(mine)).toEqual([]);
+    // Names and nothing else are enough; a provider says what it knows.
+    expect(check({ skills: [{ id: "billing", name: "Billing" }] })).toEqual([]);
+    expect(check({ skills: [] })).toEqual([]);
+    expect(check([billing])).toEqual(["skills.shape"]);
+    expect(check({ skills: ["billing"] })).toEqual(["skills.skill.shape"]);
+    expect(check({ skills: [{ ...billing, id: "" }] })).toEqual(["skills.skill.id"]);
+    expect(check({ skills: [billing, billing] })).toEqual(["skills.skill.unique"]);
+    expect(check({ skills: [{ ...billing, name: "" }] })).toEqual(["skills.skill.name"]);
+    for (const waiting of [-1, 1.5, "4"]) expect(check({ skills: [{ ...billing, waiting }] })).toEqual(["skills.skill.waiting"]);
+    for (const wait of [-1, 1.5, "3:12"]) expect(check({ skills: [{ ...billing, longestWaitSeconds: wait }] })).toEqual(["skills.skill.longestWaitSeconds"]);
+    expect(check({ skills: [{ ...billing, waiting: 0, longestWaitSeconds: 0 }] })).toEqual(["skills.skill.longestWaitSeconds.empty"]);
+    expect(check({ skills: [{ id: "billing", name: "Billing", waiting: 0 }] })).toEqual([]);
+    // The total counts each item once: from the most on one skill up to their sum.
+    expect(check({ ...mine, waiting: 4 })).toEqual([]);
+    expect(check({ ...mine, waiting: 6 })).toEqual([]);
+    expect(check({ ...mine, waiting: 3 })).toEqual(["skills.waiting.range"]);
+    expect(check({ ...mine, waiting: 7 })).toEqual(["skills.waiting.range"]);
+    expect(check({ waiting: 7, skills: [billing, { id: "hindi", name: "Hindi" }] })).toEqual([]);
+    expect(check({ waiting: 1.5, skills: [] })).toEqual(["skills.waiting"]);
+  });
+
   it("carries the agent's own day on their snapshot and on shift-updated, in the shape their lead sees", () => {
     const at = "2026-08-21T08:58:12Z";
     const day = { signedInAt: at, talkSeconds: 4210, holdSeconds: 305, breakSeconds: 900, tasksHandled: 12, events: [{ at, kind: "signed-in" }] };

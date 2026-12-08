@@ -2080,6 +2080,7 @@ export function validateSnapshot(snapshot: unknown, manifest: unknown, path = "s
   }
   requireClockInto(snapshot, manifest, path, into);
   if (snapshot.shift !== undefined) validateShiftInto(snapshot.shift, `${path}.shift`, into, "shift");
+  if (snapshot.skills !== undefined) validateSkillsInto(snapshot.skills, `${path}.skills`, into);
   if (snapshot.labels !== undefined) validateLabelsInto(snapshot.labels, `${path}.labels`, into);
   const seesPhone = isPlainObject(manifest) && manifest.phoneStatus === true;
   // The ask and the lined-up call need an assignment at work, and give way to any break.
@@ -2454,6 +2455,9 @@ export function validateEventEnvelope(envelope: unknown, manifest: unknown, path
     case "shift-updated":
       validateShiftInto(event.shift, `${at}.shift`, into, "shift");
       break;
+    case "skills-updated":
+      validateSkillsInto(event.skills, `${at}.skills`, into);
+      break;
     case "labels-updated":
       validateLabelsInto(event.labels, `${at}.labels`, into);
       break;
@@ -2621,6 +2625,43 @@ function validatePhoneStateInto(value: unknown, path: string, context: ReaderCon
       `a phone that is ${String(value.status)} carries no call`);
   }
   for (const key of Object.keys(value)) into.require(["phone", "status", "muted", "since", "channels"].includes(key), "phone.field", `${path}.${key}`, "unsupported phone state field");
+}
+
+function validateSkillsInto(value: unknown, path: string, into: Collector): void {
+  if (!isPlainObject(value) || !Array.isArray(value.skills)) {
+    into.add("skills.shape", path, "skills is an object carrying the agent's skills as an array: { skills: [...] }");
+    return;
+  }
+  const waitingCount = (field: unknown, rule: string, at: string): boolean =>
+    into.require(Number.isInteger(field) && (field as number) >= 0, rule, at, "a waiting count is a whole number, zero or more, or omitted when unknown");
+  const ids = new Set<unknown>();
+  let most = 0;
+  let sum = 0;
+  let summable = true;
+  value.skills.forEach((skill: unknown, index: number) => {
+    const at = `${path}.skills[${index}]`;
+    if (!isPlainObject(skill)) { into.add("skills.skill.shape", at, "each skill must be an object"); summable = false; return; }
+    if (into.filled(skill.id, "skills.skill.id", `${at}.id`, "a skill needs an id")) {
+      into.require(!ids.has(skill.id), "skills.skill.unique", `${at}.id`, `${String(skill.id)} is already listed: each skill once`);
+      ids.add(skill.id);
+    }
+    into.filled(skill.name, "skills.skill.name", `${at}.name`, "a skill needs the name its administrator gave it");
+    if (skill.waiting === undefined) summable = false;
+    else if (waitingCount(skill.waiting, "skills.skill.waiting", `${at}.waiting`)) {
+      most = Math.max(most, skill.waiting as number);
+      sum += skill.waiting as number;
+    } else summable = false;
+    if (skill.longestWaitSeconds !== undefined && into.require(isDurationSeconds(skill.longestWaitSeconds), "skills.skill.longestWaitSeconds",
+      `${at}.longestWaitSeconds`, "longestWaitSeconds must be a whole number of seconds, zero or more")) {
+      into.require(skill.waiting !== 0, "skills.skill.longestWaitSeconds.empty", `${at}.longestWaitSeconds`, "nothing waits for this skill, so nothing has a longest wait");
+    }
+  });
+  if (value.waiting !== undefined && waitingCount(value.waiting, "skills.waiting", `${path}.waiting`)) {
+    // Each item counts once, however many of the agent's skills it needs.
+    const total = value.waiting as number;
+    into.require(total >= most && (!summable || total <= sum), "skills.waiting.range", `${path}.waiting`,
+      `the work waiting for the agent is at least the most on any one skill (${most})${summable ? ` and at most their sum (${sum})` : ""}`);
+  }
 }
 
 function validateShiftInto(value: unknown, path: string, into: Collector, rule: string): void {
