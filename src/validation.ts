@@ -2255,10 +2255,8 @@ function validateQueueSummary(value: unknown, path: string, into: Collector): vo
     into.add("event.summary.shape", path, "a provider summary must be an object");
     return;
   }
-  into.filled(value.title, "event.summary.title", `${path}.title`, "a summary needs a title");
-  if (value.subtitle !== undefined) {
-    into.filled(value.subtitle, "event.summary.subtitle", `${path}.subtitle`, "a subtitle must not be empty when present");
-  }
+  validateLocalizedText(value.title, "event.summary.title", `${path}.title`, into);
+  if (value.subtitle !== undefined) validateLocalizedText(value.subtitle, "event.summary.subtitle", `${path}.subtitle`, into);
   into.require(typeof value.waitingCount === "number" && Number.isInteger(value.waitingCount) && value.waitingCount >= 0,
     "event.summary.waitingCount", `${path}.waitingCount`, "waitingCount must be a whole number, zero or more");
   into.timestamp(value.updatedAt, "event.summary.updatedAt", `${path}.updatedAt`);
@@ -2279,7 +2277,7 @@ function validateQueueSummary(value: unknown, path: string, into: Collector): vo
       return;
     }
     into.filled(metric.id, "event.summary.metric.id", `${at}.id`, "a metric needs an id");
-    into.filled(metric.label, "event.summary.metric.label", `${at}.label`, "a metric needs a label");
+    validateLocalizedText(metric.label, "event.summary.metric.label", `${at}.label`, into);
     into.require(typeof metric.value === "string", "event.summary.metric.value", `${at}.value`,
       "a metric value must be a string; the provider decides how it reads");
   });
@@ -2641,6 +2639,8 @@ function validateShiftInto(value: unknown, path: string, into: Collector, rule: 
   }
   if (value.tasksHandled !== undefined) into.require(Number.isInteger(value.tasksHandled) && (value.tasksHandled as number) >= 0,
     `${rule}.tasksHandled`, `${path}.tasksHandled`, "tasksHandled must be a whole number, zero or more, or omitted when unknown");
+  if (value.tasksMissed !== undefined) into.require(Number.isInteger(value.tasksMissed) && (value.tasksMissed as number) >= 0,
+    `${rule}.tasksMissed`, `${path}.tasksMissed`, "tasksMissed must be a whole number, zero or more, or omitted when unknown");
   if (value.breaks !== undefined) {
     if (!Array.isArray(value.breaks)) {
       into.add(`${rule}.breaks.shape`, `${path}.breaks`, "breaks must be an array when present");

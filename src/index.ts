@@ -1776,6 +1776,8 @@ export interface Shift {
   /** All time signed in today, breaks, bans, tools not ready, wrap and preview included; never signed-out time. */
   signedInSeconds?: DurationSeconds;
   tasksHandled?: number;
+  /** Offers to this agent today that ended without being taken. */
+  tasksMissed?: number;
   /** Today's average handle time as the provider counts it; never derived. */
   averageHandleSeconds?: DurationSeconds;
   /** The totals still running, at most one per figure; each total above leaves its running stretch out. */
@@ -1958,13 +1960,14 @@ export interface AgentCapacity {
 
 export interface SummaryMetric {
   id: string;
-  label: string;
+  label: LocalizedText;
   value: string;
 }
 
+/** The provider's queue at a glance; the agent's own day is `Shift`, never this. */
 export interface QueueSummary {
-  title: string;
-  subtitle?: string;
+  title: LocalizedText;
+  subtitle?: LocalizedText;
   waitingCount: number;
   updatedAt: IsoTimestamp;
   metrics?: SummaryMetric[];

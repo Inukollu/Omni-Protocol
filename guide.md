@@ -1272,6 +1272,7 @@ type Shift = {
   previewSeconds?: DurationSeconds;
   signedInSeconds?: DurationSeconds;
   tasksHandled?: number;
+  tasksMissed?: number;
   averageHandleSeconds?: DurationSeconds;
   running?: ShiftRunning[];
   events?: ShiftEvent[];
@@ -1453,11 +1454,11 @@ is not retried; see **An unsettled result is unknown, and unknown is not retried
 ### Events
 
 ```ts
-type SummaryMetric = { id: string; label: string; value: string };
+type SummaryMetric = { id: string; label: LocalizedText; value: string };
 
 type QueueSummary = {
-  title: string;
-  subtitle?: string;
+  title: LocalizedText;
+  subtitle?: LocalizedText;
   waitingCount: number;
   updatedAt: IsoTimestamp;
   metrics?: SummaryMetric[];
@@ -3157,16 +3158,19 @@ batch. `testAdapter` treats a diagnostic delivered during a run as a violation
 
 ### `queue-summary`
 
-Publishes the provider's current dashboard contribution. Omni combines only the latest summary from
-each connected provider.
+Publishes the provider's queue at a glance: how much work waits and figures about the queue itself.
+Omni combines only the latest summary from each connected provider. **It is the queue's, never the
+agent's day.** What the agent did today -- tasks handled and missed, talk, hold, wrap and break
+time -- travels only in `Snapshot.shift` and `shift-updated`, where every desk words and formats it
+the same way; a summary does not repeat it.
 
 | Field | Contract |
 | --- | --- |
-| `title` | Required agent-facing heading for this provider's contribution. |
-| `subtitle` | Optional second line. |
+| `title` | Required agent-facing heading for this provider's contribution, one text per language (`event.summary.title`, `.text`, `.language`). |
+| `subtitle` | Optional second line, one text per language (`event.summary.subtitle`). |
 | `waitingCount` | Required non-negative count of work waiting at this provider. `0` says the queue is empty; omit the summary entirely rather than guessing. |
 | `updatedAt` | Required time the provider observed these figures, not the time it sent them. |
-| `metrics` | Optional `SummaryMetric` entries the provider chooses to display. `id` values are stable and unique within that provider's summary. |
+| `metrics` | Optional `SummaryMetric` entries about the queue that the provider chooses to display: each `label` one text per language (`event.summary.metric.label`), each `value` as the provider writes it. `id` values are stable and unique within that provider's summary. |
 
 ### `team-updated`
 

@@ -99,6 +99,7 @@ none.
 | `previewSeconds` | Time in preview, before the agent placed an outbound call. | `preview` |
 | `signedInSeconds` | All time signed in today: breaks, bans, tools not ready, wrap and preview included. Not running while the member is signed out, and neither is a ban or tools not ready (`shift.running.signedOut`). | `signed-in` |
 | `tasksHandled` | Tasks closed today. | -- |
+| `tasksMissed` | Offers today that ended without being taken: the offer rang out, or the member could not be reached. A decline is not a miss where the provider can tell it apart. | -- |
 | `averageHandleSeconds` | Today's average handle time, as the provider counts it. | -- |
 
 **Omit `since` rather than inventing one.** Send it only when the provider knows when the state

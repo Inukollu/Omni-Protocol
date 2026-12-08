@@ -198,6 +198,7 @@ The agent's own figures for today, the same ones their lead sees.
 | --- | --- | --- |
 | Today's totals as the provider counts them | `Shift`, `Snapshot.shift`, `shift-updated`, `TeamMember.shift` (src/index.ts; guide/lead.md **The agent's day is on the wire**) | agent state history, schedule adherence data, agent statistics, KPIs |
 | Talk, hold, wrap, preview, break, ban, tools-not-ready and signed-in time | `ShiftFigure`, `SHIFT_FIGURES`, `talkSeconds` and the other `*Seconds` (src/index.ts) | talk time, hold time, ACW time, aux time, logged-in time, AHT inputs |
+| Offers missed today | `Shift.tasksMissed` (src/index.ts; guide/lead.md **The agent's day is on the wire**) | missed calls, ring no answer, RONA, agent non-response |
 | Sign-in, sign-out and break events | `ShiftEvent`, `Shift.events` (src/index.ts) | agent state log, login/logout history, adherence events |
 
 ## The agent's own choices
