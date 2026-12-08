@@ -1244,19 +1244,18 @@ type Skills = {
   waiting?: number;
 };
 
-type SkillStaffing = Partial<Record<Exclude<TeamMemberAvailability, "signed-out">, number>>;
+type QueueStaffing = Partial<Record<Exclude<TeamMemberAvailability, "signed-out">, number>>;
 
-type DemandSkill = {
+type DemandQueue = {
   id: string;
   name: string;
   waiting?: number;
   longestWaitSeconds?: DurationSeconds;
-  staffing?: SkillStaffing;
+  staffing?: QueueStaffing;
 };
 
 type Demand = {
-  skills: DemandSkill[];
-  waiting?: number;
+  queues: DemandQueue[];
 };
 
 type Shift = {
@@ -2641,7 +2640,7 @@ a capability it agrees with the user's capabilities: a lead's snapshot carries `
 | `labels` | The signed-in customer's own words for phases, history steps and kinds of work, per language, as its admin set them in the provider. Replaced whole by `labels-updated`. Omitted where the customer set none. See **Presentation labels**. |
 | `shift` | The agent's own day so far, as the provider counts it, cut in this session's zone -- the same instants and count their lead sees on the team member list, cut there by the lead's day. Replaced whole by `shift-updated`. Omitted only where the provider cannot say. See **The agent's day is on the wire** in `guide/lead.md`. |
 | `skills` | The agent's skills and the work waiting now that each could bring them. Replaced whole by `skills-updated`. Omitted where the provider cannot say. See **The agent's skills**. |
-| `demand` | For a lead: the overall demand, each skill with its demand and the agents holding it. Replaced whole by `demand-updated`. Omitted where the provider cannot say. See **The overall demand** in `guide/lead.md`. |
+| `demand` | For a lead: the overall demand, queue by queue, each with the work waiting in it and the agents who can take that work. Replaced whole by `demand-updated`. Omitted where the provider cannot say. See **The overall demand** in `guide/lead.md`. |
 | `team` | Required `TeamMembers` when the user's capabilities include `lead` and the lead has the team feature on, `members: []` when nobody is in it. Forbidden otherwise — the user's capabilities are the permission, and a lead who turned the feature off gets nothing of the team. |
 
 ## Live connection
@@ -3250,7 +3249,7 @@ never to say nothing changed. See **The agent's skills**.
 ### `demand-updated`
 
 For a lead: the overall demand, whole, replacing `Snapshot.demand`, emitted as each change happens
--- work joining or leaving a skill, an agent holding it changing state. It reaches a user whose
+-- work joining or leaving a queue, an agent who can take it changing state. It reaches a user whose
 capabilities include `lead` and nobody else (`event.demand.capability`). See **The overall demand**
 in `guide/lead.md`.
 

@@ -2614,35 +2614,34 @@ function validatePhoneStateInto(value: unknown, path: string, context: ReaderCon
 const STAFFING_STATES = new Set<string>(TEAM_AVAILABILITIES.filter(state => state !== "signed-out"));
 
 function validateDemandInto(value: unknown, path: string, into: Collector): void {
-  if (!isPlainObject(value) || !Array.isArray(value.skills)) {
-    into.add("demand.shape", path, "demand is an object carrying the provider's skills as an array: { skills: [...] }");
+  if (!isPlainObject(value) || !Array.isArray(value.queues)) {
+    into.add("demand.shape", path, "demand is an object carrying the queues as an array: { queues: [...] }");
     return;
   }
   const count = (field: unknown, rule: string, at: string): void =>
     void into.require(Number.isInteger(field) && (field as number) >= 0, rule, at, "a count is a whole number, zero or more, or omitted when unknown");
   const ids = new Set<unknown>();
-  value.skills.forEach((skill: unknown, index: number) => {
-    const at = `${path}.skills[${index}]`;
-    if (!isPlainObject(skill)) { into.add("demand.skill.shape", at, "each skill must be an object"); return; }
-    if (into.filled(skill.id, "demand.skill.id", `${at}.id`, "a skill needs an id")) {
-      into.require(!ids.has(skill.id), "demand.skill.unique", `${at}.id`, `${String(skill.id)} is already listed: each skill once`);
-      ids.add(skill.id);
+  value.queues.forEach((queue: unknown, index: number) => {
+    const at = `${path}.queues[${index}]`;
+    if (!isPlainObject(queue)) { into.add("demand.queue.shape", at, "each queue must be an object"); return; }
+    if (into.filled(queue.id, "demand.queue.id", `${at}.id`, "a queue needs an id")) {
+      into.require(!ids.has(queue.id), "demand.queue.unique", `${at}.id`, `${String(queue.id)} is already listed: each queue once`);
+      ids.add(queue.id);
     }
-    into.filled(skill.name, "demand.skill.name", `${at}.name`, "a skill needs the name its administrator gave it");
-    if (skill.waiting !== undefined) count(skill.waiting, "demand.skill.waiting", `${at}.waiting`);
-    if (skill.longestWaitSeconds !== undefined && into.require(isDurationSeconds(skill.longestWaitSeconds), "demand.skill.longestWaitSeconds",
+    into.filled(queue.name, "demand.queue.name", `${at}.name`, "a queue needs the name its administrator gave it");
+    if (queue.waiting !== undefined) count(queue.waiting, "demand.queue.waiting", `${at}.waiting`);
+    if (queue.longestWaitSeconds !== undefined && into.require(isDurationSeconds(queue.longestWaitSeconds), "demand.queue.longestWaitSeconds",
       `${at}.longestWaitSeconds`, "longestWaitSeconds must be a whole number of seconds, zero or more")) {
-      into.require(skill.waiting !== 0, "demand.skill.longestWaitSeconds.empty", `${at}.longestWaitSeconds`, "nothing waits for this skill, so nothing has a longest wait");
+      into.require(queue.waiting !== 0, "demand.queue.longestWaitSeconds.empty", `${at}.longestWaitSeconds`, "nothing waits in this queue, so nothing has a longest wait");
     }
-    if (skill.staffing === undefined) return;
-    if (!isPlainObject(skill.staffing)) { into.add("demand.skill.staffing", `${at}.staffing`, "staffing counts agents holding the skill by state: { ready: 3, \"on-task\": 5 }"); return; }
-    for (const [state, agents] of Object.entries(skill.staffing)) {
-      into.require(STAFFING_STATES.has(state), "demand.skill.staffing.state", `${at}.staffing.${state}`,
-        `${state} is not a state an agent holding the skill is counted in; a signed-out agent is not staffing anything`);
-      count(agents, "demand.skill.staffing.count", `${at}.staffing.${state}`);
+    if (queue.staffing === undefined) return;
+    if (!isPlainObject(queue.staffing)) { into.add("demand.queue.staffing", `${at}.staffing`, "staffing counts the agents who can take the queue's work by state: { ready: 3, \"on-task\": 5 }"); return; }
+    for (const [state, agents] of Object.entries(queue.staffing)) {
+      into.require(STAFFING_STATES.has(state), "demand.queue.staffing.state", `${at}.staffing.${state}`,
+        `${state} is not a state an agent is counted in; a signed-out agent is not staffing anything`);
+      count(agents, "demand.queue.staffing.count", `${at}.staffing.${state}`);
     }
   });
-  if (value.waiting !== undefined) count(value.waiting, "demand.waiting", `${path}.waiting`);
 }
 
 function validateSkillsInto(value: unknown, path: string, into: Collector): void {
