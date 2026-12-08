@@ -1756,6 +1756,25 @@ export interface ShiftRunning {
  * An agent's own history for the day, cut in the viewer's time zone. Totals are present only when
  * the provider knows them.
  */
+/** A skill the agent holds, and the work waiting now that it could bring them. */
+export interface AgentSkill {
+  /** The id a `skill:<id>` preference names, where the agent may switch it. */
+  id: string;
+  /** As the administrator named it. */
+  name: string;
+  /** Work waiting now that this skill could bring the agent. */
+  waiting?: number;
+  /** How long the longest of it has waited, as of this publication; counted on from receipt. */
+  longestWaitSeconds?: DurationSeconds;
+}
+
+/** The agent's skills and the demand on them; replaced whole by `skills-updated`. */
+export interface Skills {
+  skills: AgentSkill[];
+  /** Work waiting now that could come to the agent, each item once however many skills it needs. */
+  waiting?: number;
+}
+
 export interface Shift {
   /** The day's first sign-in. */
   signedInAt: IsoTimestamp;
@@ -1944,6 +1963,8 @@ export interface Snapshot<C extends Channel = Channel> {
   colleagueChat?: ColleagueChat;
   /** The agent's own day so far; replaced whole by `shift-updated`. */
   shift?: Shift;
+  /** The agent's skills and the work waiting on them; replaced whole by `skills-updated`. */
+  skills?: Skills;
   /** The phone as the platform sees it, from a provider that declares `phoneStatus`; replaced whole by `phone-updated`. */
   phone?: PhoneState;
   /** The agent's standing ask for the next call, while it stands; replaced whole by `next-call`. */
@@ -2017,6 +2038,8 @@ export type ProviderEvent<C extends Channel = Channel> =
   | { type: "conversation-removed"; conversationId: ConversationId }
   /** The agent's own day, whole, whenever a total moves: a task ended, a break ended. */
   | { type: "shift-updated"; shift: Shift }
+  /** The agent's skills and the work waiting on them, whole, whenever a figure moves. */
+  | { type: "skills-updated"; skills: Skills }
   /** The phone as the platform now sees it, whole. */
   | { type: "phone-updated"; phone: PhoneState }
   /** The agent's ask for the next call; absent once met, withdrawn or outlived. */
