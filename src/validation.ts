@@ -2081,6 +2081,11 @@ export function validateSnapshot(snapshot: unknown, manifest: unknown, path = "s
   requireClockInto(snapshot, manifest, path, into);
   if (snapshot.shift !== undefined) validateShiftInto(snapshot.shift, `${path}.shift`, into, "shift");
   if (snapshot.skills !== undefined) validateSkillsInto(snapshot.skills, `${path}.skills`, into);
+  if (snapshot.demand !== undefined) {
+    into.require(context.capabilities === undefined || context.capabilities.lead !== undefined, "demand.unentitled", `${path}.demand`,
+      "the overall demand is published to a user whose capabilities include lead, and nobody else");
+    validateDemandInto(snapshot.demand, `${path}.demand`, into);
+  }
   if (snapshot.labels !== undefined) validateLabelsInto(snapshot.labels, `${path}.labels`, into);
   const seesPhone = isPlainObject(manifest) && manifest.phoneStatus === true;
   // The ask and the lined-up call need an assignment at work, and give way to any break.
@@ -2455,6 +2460,11 @@ export function validateEventEnvelope(envelope: unknown, manifest: unknown, path
     case "shift-updated":
       validateShiftInto(event.shift, `${at}.shift`, into, "shift");
       break;
+    case "demand-updated":
+      into.require(context.capabilities === undefined || context.capabilities.lead !== undefined, "event.demand.capability", `${at}.demand`,
+        "demand-updated reaches a user whose capabilities include lead, and nobody else");
+      validateDemandInto(event.demand, `${at}.demand`, into);
+      break;
     case "skills-updated":
       validateSkillsInto(event.skills, `${at}.skills`, into);
       break;
@@ -2625,6 +2635,40 @@ function validatePhoneStateInto(value: unknown, path: string, context: ReaderCon
       `a phone that is ${String(value.status)} carries no call`);
   }
   for (const key of Object.keys(value)) into.require(["phone", "status", "muted", "since", "channels"].includes(key), "phone.field", `${path}.${key}`, "unsupported phone state field");
+}
+
+const STAFFING_STATES = new Set<string>(TEAM_AVAILABILITIES.filter(state => state !== "signed-out"));
+
+function validateDemandInto(value: unknown, path: string, into: Collector): void {
+  if (!isPlainObject(value) || !Array.isArray(value.skills)) {
+    into.add("demand.shape", path, "demand is an object carrying the provider's skills as an array: { skills: [...] }");
+    return;
+  }
+  const count = (field: unknown, rule: string, at: string): void =>
+    void into.require(Number.isInteger(field) && (field as number) >= 0, rule, at, "a count is a whole number, zero or more, or omitted when unknown");
+  const ids = new Set<unknown>();
+  value.skills.forEach((skill: unknown, index: number) => {
+    const at = `${path}.skills[${index}]`;
+    if (!isPlainObject(skill)) { into.add("demand.skill.shape", at, "each skill must be an object"); return; }
+    if (into.filled(skill.id, "demand.skill.id", `${at}.id`, "a skill needs an id")) {
+      into.require(!ids.has(skill.id), "demand.skill.unique", `${at}.id`, `${String(skill.id)} is already listed: each skill once`);
+      ids.add(skill.id);
+    }
+    into.filled(skill.name, "demand.skill.name", `${at}.name`, "a skill needs the name its administrator gave it");
+    if (skill.waiting !== undefined) count(skill.waiting, "demand.skill.waiting", `${at}.waiting`);
+    if (skill.longestWaitSeconds !== undefined && into.require(isDurationSeconds(skill.longestWaitSeconds), "demand.skill.longestWaitSeconds",
+      `${at}.longestWaitSeconds`, "longestWaitSeconds must be a whole number of seconds, zero or more")) {
+      into.require(skill.waiting !== 0, "demand.skill.longestWaitSeconds.empty", `${at}.longestWaitSeconds`, "nothing waits for this skill, so nothing has a longest wait");
+    }
+    if (skill.staffing === undefined) return;
+    if (!isPlainObject(skill.staffing)) { into.add("demand.skill.staffing", `${at}.staffing`, "staffing counts agents holding the skill by state: { ready: 3, \"on-task\": 5 }"); return; }
+    for (const [state, agents] of Object.entries(skill.staffing)) {
+      into.require(STAFFING_STATES.has(state), "demand.skill.staffing.state", `${at}.staffing.${state}`,
+        `${state} is not a state an agent holding the skill is counted in; a signed-out agent is not staffing anything`);
+      count(agents, "demand.skill.staffing.count", `${at}.staffing.${state}`);
+    }
+  });
+  if (value.waiting !== undefined) count(value.waiting, "demand.waiting", `${path}.waiting`);
 }
 
 function validateSkillsInto(value: unknown, path: string, into: Collector): void {

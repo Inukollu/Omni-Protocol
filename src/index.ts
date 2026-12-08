@@ -1775,6 +1775,28 @@ export interface Skills {
   waiting?: number;
 }
 
+/** Agents holding a skill, counted by where they stand now; a state nobody is in may be omitted. */
+export type SkillStaffing = Partial<Record<Exclude<TeamMemberAvailability, "signed-out">, number>>;
+
+/** One skill at the provider: its demand, and the agents holding it, across the whole centre. */
+export interface DemandSkill {
+  id: string;
+  /** As the administrator named it. */
+  name: string;
+  /** Work waiting now that needs this skill: the same figure an agent holding it sees. */
+  waiting?: number;
+  /** How long the longest of it has waited, as of this publication; counted on from receipt. */
+  longestWaitSeconds?: DurationSeconds;
+  staffing?: SkillStaffing;
+}
+
+/** The overall demand at the provider, for a lead; replaced whole by `demand-updated`. */
+export interface Demand {
+  skills: DemandSkill[];
+  /** All work waiting at the provider, each item once however many skills it needs. */
+  waiting?: number;
+}
+
 export interface Shift {
   /** The day's first sign-in. */
   signedInAt: IsoTimestamp;
@@ -1965,6 +1987,8 @@ export interface Snapshot<C extends Channel = Channel> {
   shift?: Shift;
   /** The agent's skills and the work waiting on them; replaced whole by `skills-updated`. */
   skills?: Skills;
+  /** For a lead: the overall demand at the provider; replaced whole by `demand-updated`. */
+  demand?: Demand;
   /** The phone as the platform sees it, from a provider that declares `phoneStatus`; replaced whole by `phone-updated`. */
   phone?: PhoneState;
   /** The agent's standing ask for the next call, while it stands; replaced whole by `next-call`. */
@@ -2040,6 +2064,8 @@ export type ProviderEvent<C extends Channel = Channel> =
   | { type: "shift-updated"; shift: Shift }
   /** The agent's skills and the work waiting on them, whole, whenever a figure moves. */
   | { type: "skills-updated"; skills: Skills }
+  /** For a lead: the overall demand, whole, as each change happens. */
+  | { type: "demand-updated"; demand: Demand }
   /** The phone as the platform now sees it, whole. */
   | { type: "phone-updated"; phone: PhoneState }
   /** The agent's ask for the next call; absent once met, withdrawn or outlived. */

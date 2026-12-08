@@ -539,6 +539,7 @@ type Snapshot<C extends Channel = Channel> = {
   colleagueChat?: ColleagueChat;
   shift?: Shift;
   skills?: Skills;
+  demand?: Demand;
   phone?: PhoneState;
   nextCall?: NextCallRequest;
   linedUp?: LinedUpCall;
@@ -1273,6 +1274,21 @@ type Skills = {
   waiting?: number;
 };
 
+type SkillStaffing = Partial<Record<Exclude<TeamMemberAvailability, "signed-out">, number>>;
+
+type DemandSkill = {
+  id: string;
+  name: string;
+  waiting?: number;
+  longestWaitSeconds?: DurationSeconds;
+  staffing?: SkillStaffing;
+};
+
+type Demand = {
+  skills: DemandSkill[];
+  waiting?: number;
+};
+
 type Shift = {
   signedInAt: IsoTimestamp;
   signedOutAt?: IsoTimestamp;
@@ -1511,6 +1527,7 @@ type ProviderEvent<C extends Channel = Channel> =
   | { type: "conversation-removed"; conversationId: ConversationId }
   | { type: "shift-updated"; shift: Shift }
   | { type: "skills-updated"; skills: Skills }
+  | { type: "demand-updated"; demand: Demand }
   | { type: "phone-updated"; phone: PhoneState }
   | { type: "next-call"; nextCall?: NextCallRequest }
   | { type: "lined-up"; linedUp?: LinedUpCall }
@@ -2661,6 +2678,7 @@ a capability it agrees with the user's capabilities: a lead's snapshot carries `
 | `labels` | The signed-in customer's own words for phases, history steps and kinds of work, per language, as its admin set them in the provider. Replaced whole by `labels-updated`. Omitted where the customer set none. See **Presentation labels**. |
 | `shift` | The agent's own day so far, as the provider counts it, cut in this session's zone -- the same instants and count their lead sees on the team member list, cut there by the lead's day. Replaced whole by `shift-updated`. Omitted only where the provider cannot say. See **The agent's day is on the wire** in `guide/lead.md`. |
 | `skills` | The agent's skills and the work waiting now that each could bring them. Replaced whole by `skills-updated`. Omitted where the provider cannot say. See **The agent's skills**. |
+| `demand` | For a lead: the overall demand at the provider, every skill with its demand and the agents holding it. Replaced whole by `demand-updated`. Omitted where the provider cannot say. See **The overall demand** in `guide/lead.md`. |
 | `team` | Required `TeamMembers` when the user's capabilities include `lead` and the lead has the team feature on, `members: []` when nobody is in it. Forbidden otherwise — the user's capabilities are the permission, and a lead who turned the feature off gets nothing of the team. |
 
 ## Live connection
@@ -2708,7 +2726,7 @@ Returns the provider's complete authoritative state at one point in time.
   snapshot is read is held until it lands, and what happens to it then depends on what it is. A
   snapshot restates state, so an event of a state-replacing kind -- `task-offered`, `task-updated`,
   `task-ended`, `task-audio-started`, `task-audio-ended`, `break-state`, `team-updated`,
-  `team-member-updated`, `team-member-removed`, `team-policies-updated`, `shift-updated`, `skills-updated`, `labels-updated`,
+  `team-member-updated`, `team-member-removed`, `team-policies-updated`, `shift-updated`, `skills-updated`, `demand-updated`, `labels-updated`,
   `contacts-updated`, `calendar-updated`, `colleagues-updated`, `conversation-updated`,
   `conversation-removed`, `transport-status`, `snapshot` -- is dropped, because the
   snapshot accounts for it. An event that reports a transaction no snapshot carries --
@@ -3317,6 +3335,13 @@ the agent's lead sees for them on the team member list, so the two screens show 
 The agent's skills and the demand on them, whole, replacing `Snapshot.skills`: emitted as each
 change happens -- a skill added or removed, a waiting figure moving -- idle agents included, and
 never to say nothing changed. See **The agent's skills**.
+
+### `demand-updated`
+
+For a lead: the overall demand, whole, replacing `Snapshot.demand`, emitted as each change happens
+-- work joining or leaving a skill, an agent holding it changing state. It reaches a user whose
+capabilities include `lead` and nobody else (`event.demand.capability`). See **The overall demand**
+in `guide/lead.md`.
 
 ### `labels-updated`
 
