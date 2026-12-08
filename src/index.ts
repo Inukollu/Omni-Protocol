@@ -1732,26 +1732,24 @@ export interface Skills {
   waiting?: number;
 }
 
-/** Agents holding a skill, counted by where they stand now; a state nobody is in may be omitted. */
-export type SkillStaffing = Partial<Record<Exclude<TeamMemberAvailability, "signed-out">, number>>;
+/** Agents who can take a queue's work, counted by where they stand now; a state nobody is in may be omitted. */
+export type QueueStaffing = Partial<Record<Exclude<TeamMemberAvailability, "signed-out">, number>>;
 
-/** One skill: its demand, and the agents holding it, as the provider counts them for this lead. */
-export interface DemandSkill {
+/** One queue: the work waiting in it, and the agents who can take that work. */
+export interface DemandQueue {
   id: string;
   /** As the administrator named it. */
   name: string;
-  /** Work waiting now that needs this skill. */
+  /** Work waiting in this queue now; each item waits in one queue, so the queues add up. */
   waiting?: number;
   /** How long the longest of it has waited, as of this publication; counted on from receipt. */
   longestWaitSeconds?: DurationSeconds;
-  staffing?: SkillStaffing;
+  staffing?: QueueStaffing;
 }
 
-/** The overall demand, as the provider counts it for a lead; replaced whole by `demand-updated`. */
+/** The overall demand, queue by queue, as the provider counts it for a lead; replaced whole by `demand-updated`. */
 export interface Demand {
-  skills: DemandSkill[];
-  /** All work waiting, each item once however many skills it needs. */
-  waiting?: number;
+  queues: DemandQueue[];
 }
 
 export interface Shift {

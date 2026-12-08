@@ -920,10 +920,10 @@ describe("validateTeamMembers", () => {
     expect(labels({ taskTypes: { Support: { singular, plural, referenceLabel: { en: "" } } } })).toEqual(["labels.taskTypes.referenceLabel.text"]);
   });
 
-  it("gives a lead the overall demand: every skill, its demand and the agents holding it", () => {
+  it("gives a lead the overall demand queue by queue: the work waiting in each and the agents who can take it", () => {
     const billing = { id: "billing", name: "Billing", waiting: 6, longestWaitSeconds: 240, staffing: { ready: 0, "on-task": 7, "on-break": 2 } };
     const hindi = { id: "hindi", name: "Hindi", waiting: 4, longestWaitSeconds: 95, staffing: { ready: 1, "on-task": 3 } };
-    const overall = { waiting: 9, skills: [billing, hindi] };
+    const overall = { queues: [billing, hindi] };
     const lead = { capabilities: { lead: EVERY_LEAD_CAPABILITY } };
     const agent = { capabilities: { breaks: true } } as const;
     const check = (demand: unknown, context: object = lead) => rules(validateEventEnvelope(envelope({ type: "demand-updated", demand }), manifest(), "event", context));
@@ -932,23 +932,25 @@ describe("validateTeamMembers", () => {
     // A lead's view and nobody else's.
     expect(rules(validateSnapshot(snapshot({ demand: overall }), manifest(), "snapshot", agent))).toEqual(["demand.unentitled"]);
     expect(check(overall, agent)).toEqual(["event.demand.capability"]);
-    expect(check({ skills: [{ id: "billing", name: "Billing" }] })).toEqual([]);
-    expect(check({ skills: [] })).toEqual([]);
+    expect(check({ queues: [{ id: "billing", name: "Billing" }] })).toEqual([]);
+    // A lead given no queues sees an empty list.
+    expect(check({ queues: [] })).toEqual([]);
     expect(check([billing])).toEqual(["demand.shape"]);
-    expect(check({ skills: ["billing"] })).toEqual(["demand.skill.shape"]);
-    expect(check({ skills: [{ ...billing, id: "" }] })).toEqual(["demand.skill.id"]);
-    expect(check({ skills: [billing, billing] })).toEqual(["demand.skill.unique"]);
-    expect(check({ skills: [{ ...billing, name: "" }] })).toEqual(["demand.skill.name"]);
-    for (const waiting of [-1, 1.5, "6"]) expect(check({ skills: [{ ...billing, waiting }] })).toEqual(["demand.skill.waiting"]);
-    for (const wait of [-1, 1.5, "4:00"]) expect(check({ skills: [{ ...billing, longestWaitSeconds: wait }] })).toEqual(["demand.skill.longestWaitSeconds"]);
-    expect(check({ skills: [{ ...billing, waiting: 0 }] })).toEqual(["demand.skill.longestWaitSeconds.empty"]);
-    expect(check({ skills: [{ ...billing, staffing: 9 }] })).toEqual(["demand.skill.staffing"]);
+    expect(check({ skills: [billing] })).toEqual(["demand.shape"]);
+    expect(check({ queues: ["billing"] })).toEqual(["demand.queue.shape"]);
+    expect(check({ queues: [{ ...billing, id: "" }] })).toEqual(["demand.queue.id"]);
+    expect(check({ queues: [billing, billing] })).toEqual(["demand.queue.unique"]);
+    expect(check({ queues: [{ ...billing, name: "" }] })).toEqual(["demand.queue.name"]);
+    for (const waiting of [-1, 1.5, "6"]) expect(check({ queues: [{ ...billing, waiting }] })).toEqual(["demand.queue.waiting"]);
+    for (const wait of [-1, 1.5, "4:00"]) expect(check({ queues: [{ ...billing, longestWaitSeconds: wait }] })).toEqual(["demand.queue.longestWaitSeconds"]);
+    expect(check({ queues: [{ ...billing, waiting: 0 }] })).toEqual(["demand.queue.longestWaitSeconds.empty"]);
+    expect(check({ queues: [{ ...billing, staffing: 9 }] })).toEqual(["demand.queue.staffing"]);
     // A signed-out agent staffs nothing.
-    expect(check({ skills: [{ ...billing, staffing: { "signed-out": 4 } }] })).toEqual(["demand.skill.staffing.state"]);
-    expect(check({ skills: [{ ...billing, staffing: { lunch: 1 } }] })).toEqual(["demand.skill.staffing.state"]);
-    for (const agents of [-1, 1.5, "2"]) expect(check({ skills: [{ ...billing, staffing: { ready: agents } }] })).toEqual(["demand.skill.staffing.count"]);
-    for (const waiting of [-1, 1.5]) expect(check({ ...overall, waiting })).toEqual(["demand.waiting"]);
+    expect(check({ queues: [{ ...billing, staffing: { "signed-out": 4 } }] })).toEqual(["demand.queue.staffing.state"]);
+    expect(check({ queues: [{ ...billing, staffing: { lunch: 1 } }] })).toEqual(["demand.queue.staffing.state"]);
+    for (const agents of [-1, 1.5, "2"]) expect(check({ queues: [{ ...billing, staffing: { ready: agents } }] })).toEqual(["demand.queue.staffing.count"]);
   });
+
 
   it("lists the agent's skills and the work waiting on each, on the snapshot and on skills-updated", () => {
     const billing = { id: "billing", name: "Billing", waiting: 4, longestWaitSeconds: 192 };

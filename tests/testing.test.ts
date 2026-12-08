@@ -2302,7 +2302,7 @@ describe("testAdapter requires each method the declarations call for", () => {
   });
 
   it("takes a lead's overall demand from the snapshot, and refuses it to anyone else", async () => {
-    const demand = { waiting: 6, skills: [{ id: "billing", name: "Billing", waiting: 6, longestWaitSeconds: 240, staffing: { ready: 0, "on-task": 7 } }] };
+    const demand = { queues: [{ id: "billing", name: "Billing", waiting: 6, longestWaitSeconds: 240, staffing: { ready: 0, "on-task": 7 } }] };
     const asLead = { capabilities: { lead: EVERY_LEAD_CAPABILITY }, snapshot: { ...conformingSnapshot, demand } };
     expect(await rules(asLead)).toEqual([]);
     expect((await testAdapter(makeAdapter(asLead).adapter, context, { collectOnly: true })).notTested).not.toContain("demand");

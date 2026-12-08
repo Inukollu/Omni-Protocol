@@ -144,34 +144,37 @@ with nobody in their team publishes `members: []`, and an agent with no such rol
 
 ### The overall demand
 
-**A lead is the bridge between the work and the people, so they see the demand.**
-Supervisor screens on every platform show it the same way: one row per skill, with how much work
-waits and how many of the agents holding that skill stand where -- ready, on a task, on a break.
-The lead reads where a skill is short and moves people to it. `Snapshot.demand` is that view,
-for a session whose capabilities include `lead` and nobody else (`demand.unentitled`), replaced
-whole by `demand-updated`. Omitted where the provider cannot say.
+**A lead is the bridge between the work and the people, so they see the demand.** Supervisor
+screens on every platform show it the same way: one row per queue, with how much work waits in it
+and how many of the agents who can take that work stand where -- ready, on a task, on a break. The
+lead reads where a queue is short and moves people to it. `Snapshot.demand` is that view, for a
+session whose capabilities include `lead` and nobody else (`demand.unentitled`), replaced whole by
+`demand-updated`. Omitted where the provider cannot say.
 
 ```ts
 demand: {
-  waiting: 9,
-  skills: [
+  queues: [
     { id: "billing", name: "Billing", waiting: 6, longestWaitSeconds: 240, staffing: { ready: 0, "on-task": 7, "on-break": 2 } },
     { id: "hindi", name: "Hindi", waiting: 4, longestWaitSeconds: 95, staffing: { ready: 1, "on-task": 3 } },
   ],
 }
 ```
 
-**It is about the skill, never about a member.** Each skill is a row of demand and staffing; who
-the agents are is not carried, and a lead finds their own people on the team member list. **Which
-skills, queues and agents a figure counts is the provider's to decide, not the protocol's.**
+**A lead's view is by queue; an agent's is by skill.** Each waiting item waits in one queue, so
+the queues' figures add up to the whole, which a lead needs and overlapping skills cannot give.
+The agent's own question -- how much demand is there for my skills -- is `Snapshot.skills`.
+
+**It is about the queue, never about a member.** Who the agents are is not carried; a lead finds
+their own people on the team member list. **Which queues are listed, and which work and agents
+each figure counts, is the provider's to decide, not the protocol's;** a lead with none sees
+`queues: []`.
 
 | Field | Contract |
 | --- | --- |
-| `skills[].id`, `skills[].name` | Each skill once (`demand.skill.id`, `demand.skill.unique`), named as its administrator named it (`demand.skill.name`). |
-| `skills[].waiting` | Work waiting now that needs this skill, a whole number, zero or more (`demand.skill.waiting`). |
-| `skills[].longestWaitSeconds` | How long the longest of it has waited, in whole seconds as of this publication, counted on from receipt (`demand.skill.longestWaitSeconds`); present only while something waits (`.empty`). |
-| `skills[].staffing` | The agents holding the skill, counted by where each stands now: `ready`, `on-task`, `on-break`, `elsewhere`, `banned`, `tools-not-ready` (`demand.skill.staffing.state`), each a whole number (`demand.skill.staffing.count`). A signed-out agent is staffing nothing and is not counted. A state nobody is in may be omitted. The provider counts; the agent computer never derives staffing from a member list. |
-| `waiting` | All work waiting, each item once however many skills it needs (`demand.waiting`). |
+| `queues[].id`, `queues[].name` | Each queue once (`demand.queue.id`, `demand.queue.unique`), named as its administrator named it (`demand.queue.name`). |
+| `queues[].waiting` | Work waiting in this queue now, a whole number, zero or more (`demand.queue.waiting`). |
+| `queues[].longestWaitSeconds` | How long the longest of it has waited, in whole seconds as of this publication, counted on from receipt (`demand.queue.longestWaitSeconds`); present only while something waits (`.empty`). |
+| `queues[].staffing` | The agents who can take this queue's work, counted by where each stands now: `ready`, `on-task`, `on-break`, `elsewhere`, `banned`, `tools-not-ready` (`demand.queue.staffing.state`), each a whole number (`demand.queue.staffing.count`). A signed-out agent is staffing nothing and is not counted. A state nobody is in, or one the platform does not have, is omitted. The provider counts; the agent computer never derives staffing from a member list. |
 
 Every figure goes out as it changes, never gathered into a later update.
 
