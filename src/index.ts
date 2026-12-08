@@ -214,8 +214,6 @@ export interface Manifest<C extends Channel = Channel> {
    * publishes any instant shown as a running duration.
    */
   timeCheck?: true;
-  /** Provider timestamps are authoritative for final records; host timestamps are advisory. */
-  timestampAuthority?: "provider";
   /** The organisation's whole ladder, `person` included, each level labelled per language. */
   orgLevels: LevelDeclaration[];
   /** The dial outcomes this platform distinguishes. Required of a provider that dials; forbidden off voice. */
@@ -496,23 +494,8 @@ export interface HostGuarantees {
   muteUnavailableOnHold?: true;
 }
 
-export interface ProviderTimeScope {
-  providerId: string;
-  sessionId: string;
-}
-
-/** A best-effort host estimate of the provider's clock; the provider may ignore it. */
-export interface ProviderTimeEstimate extends ProviderTimeScope {
-  at: IsoTimestamp;
-  clockId: string;
-  /** Estimated uncertainty only; not a guaranteed error bound. */
-  uncertaintyMs?: number;
-}
-
 /** The host, as an adapter may ask it: a report now, and every change for the life of the connection. */
 export interface Host {
-  /** Optional current provider-clock estimate; undefined when no usable estimate exists. */
-  estimateProviderTime?(scope: ProviderTimeScope): ProviderTimeEstimate | undefined;
   guarantees: HostGuarantees;
   /** What the host's Mute does. Present on a softphone session only. */
   mute?: HostMute;
@@ -2088,14 +2071,6 @@ export interface Refusal {
   /** The envelope refused, where the artefact is an event. */
   envelopeId?: string;
   violations: ProtocolViolation[];
-}
-
-/** Host-local opt-in configuration; no implicit interval or timeout. */
-export interface ProviderTimeCheckPolicy {
-  intervalMs: number;
-  timeoutMs: number;
-  maxRoundTripMs: number;
-  maxSampleAgeMs: number;
 }
 
 export interface ProviderTimeCheckRequest {

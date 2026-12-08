@@ -18,7 +18,7 @@ How a provider's adapter says who it is, what it supports and how its words read
 | One channel per provider: voice, chat or email | `Channel`, `Manifest.channel` (src/index.ts) | media type, medium, interaction type |
 | The organisation's levels, for "who decided" | `Manifest.orgLevels`, `LevelDeclaration`, `Level` (src/index.ts; guide.md **Who decides what an agent may do**) | org hierarchy, tenant / site / team / person, policy inheritance tiers |
 | How long a result takes to show on the wire | `Manifest.settleMs` (src/index.ts) | settle time, eventual-consistency window, propagation delay |
-| Provider's timestamps are final | `Manifest.timestampAuthority` (src/index.ts) | source of truth for time, authoritative clock |
+| Provider's timestamps are final | guide.md **Timestamps** | source of truth for time, authoritative clock |
 | Rename phases, history steps and kinds of work per customer | `Labels`, `labels-updated`, `TaskPhaseLabels`, `HistoryStepLabels`, `TaskTypePresentation`, `DEFAULT_TASK_PHASE_LABELS`, `DEFAULT_TASK_TYPE_PRESENTATION`, `localizedText` (src/index.ts; guide.md **Presentation labels**) | terminology overrides, white-labelling, localisation, i18n, custom status names |
 | Text in the agent's languages | `LocalizedText`, `LanguageTag`, `ConnectContext.languages` (src/index.ts; guide.md **The agent's languages**) | BCP 47 language tag, locale, i18n |
 
