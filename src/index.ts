@@ -1756,13 +1756,13 @@ export interface ShiftRunning {
  * An agent's own history for the day, cut in the viewer's time zone. Totals are present only when
  * the provider knows them.
  */
-/** A skill the agent holds, and the work waiting now that it could bring them. */
+/** A skill the agent holds, and the demand on that skill. */
 export interface AgentSkill {
   /** The id a `skill:<id>` preference names, where the agent may switch it. */
   id: string;
   /** As the administrator named it. */
   name: string;
-  /** Work waiting now that this skill could bring the agent. */
+  /** The skill's demand: work waiting now that needs it, the same for every agent holding it. */
   waiting?: number;
   /** How long the longest of it has waited, as of this publication; counted on from receipt. */
   longestWaitSeconds?: DurationSeconds;
@@ -1771,7 +1771,7 @@ export interface AgentSkill {
 /** The agent's skills and the demand on them; replaced whole by `skills-updated`. */
 export interface Skills {
   skills: AgentSkill[];
-  /** Work waiting now that could come to the agent, each item once however many skills it needs. */
+  /** Work waiting now that could come to this agent, each item once; not derived from the skills' figures. */
   waiting?: number;
 }
 

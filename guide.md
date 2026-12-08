@@ -2558,11 +2558,13 @@ Creates one live provider connection for the signed-in agent.
 
 ### The agent's skills
 
-**An agent wants to know what work can reach them, and how much of it is waiting.** On one
+**An agent wants to know what their skills are, and how much demand there is for each.** On one
 platform a skill is something the agent holds -- *Billing*, *Hindi* -- and a queue needs it; on
 another a skill is the bucket of work itself. Either way the agent's question is the same, so
-`Snapshot.skills` lists each skill the agent holds with the work waiting now that it could bring
-them, and `skills-updated` replaces it whole. Omitted where the provider cannot say.
+`Snapshot.skills` lists each skill the agent holds with the demand on that skill, and
+`skills-updated` replaces it whole. Omitted where the provider cannot say. **The demand is the
+skill's, not the agent's:** every agent holding *Billing* sees the same *Billing* figures, whatever
+queues they themselves take.
 
 ```ts
 skills: {
@@ -2578,9 +2580,9 @@ skills: {
 | --- | --- |
 | `skills[].id` | Unique in the list (`skills.skill.id`, `skills.skill.unique`). Where the person may switch a skill on or off, the preference is `skill:` and this id. |
 | `skills[].name` | The name the administrator gave the skill, shown as it is, as an outcome code's label is (`skills.skill.name`). |
-| `skills[].waiting` | Work waiting now that this skill could bring the agent: a whole number, zero or more (`skills.skill.waiting`). Absent where the provider cannot say. |
+| `skills[].waiting` | The skill's demand: work waiting now that needs this skill, wherever it waits, a whole number, zero or more (`skills.skill.waiting`). The same for every agent holding the skill. Absent where the provider cannot say. |
 | `skills[].longestWaitSeconds` | How long the longest of that work has waited, in whole seconds as of this publication (`skills.skill.longestWaitSeconds`). The agent computer counts it on from receipt, so no clock is compared. Present only while something waits (`skills.skill.longestWaitSeconds.empty`). |
-| `waiting` | Work waiting now that could come to the agent, each item once however many of their skills it needs: never less than the most on one skill (`skills.waiting`, `skills.waiting.range`). One call needing *Billing* and *Hindi* counts on both skills and once here; one needing no particular skill counts here and under no skill, so the total may exceed the skills' counts added up. |
+| `waiting` | The agent's own: work waiting now that could come to this agent, each item once however many of their skills it needs (`skills.waiting`). It is not derived from the skills' figures and need not agree with them either way: a skill's demand counts work this agent will not be offered, and this counts work that needs no particular skill. |
 
 A skill the agent has switched off is still listed, so they see what they are leaving waiting. How
 the skills route work, a skill's level, and service levels are the platform's and the lead's, not
@@ -3312,9 +3314,9 @@ the agent's lead sees for them on the team member list, so the two screens show 
 
 ### `skills-updated`
 
-The agent's skills and the work waiting on them, whole, replacing `Snapshot.skills`: emitted when
-a skill is added or removed and when a waiting figure moves, and never to say nothing changed. A
-provider may gather moves that come close together into one. See **The agent's skills**.
+The agent's skills and the demand on them, whole, replacing `Snapshot.skills`: emitted as each
+change happens -- a skill added or removed, a waiting figure moving -- idle agents included, and
+never to say nothing changed. See **The agent's skills**.
 
 ### `labels-updated`
 
