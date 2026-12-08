@@ -144,7 +144,7 @@ with nobody in their team publishes `members: []`, and an agent with no such rol
 
 ### The overall demand
 
-**A lead is the bridge between the work and the people, so they see the demand within their reach.**
+**A lead is the bridge between the work and the people, so they see the demand.**
 Supervisor screens on every platform show it the same way: one row per skill, with how much work
 waits and how many of the agents holding that skill stand where -- ready, on a task, on a break.
 The lead reads where a skill is short and moves people to it. `Snapshot.demand` is that view,
@@ -163,8 +163,7 @@ demand: {
 
 **It is about the skill, never about a member.** Each skill is a row of demand and staffing; who
 the agents are is not carried, and a lead finds their own people on the team member list. **Which
-skills, queues and agents a figure counts is the provider's, not the protocol's:** the provider
-decides what is within this lead's reach and counts that.
+skills, queues and agents a figure counts is the provider's to decide, not the protocol's.**
 
 | Field | Contract |
 | --- | --- |
@@ -172,7 +171,7 @@ decides what is within this lead's reach and counts that.
 | `skills[].waiting` | Work waiting now that needs this skill, a whole number, zero or more (`demand.skill.waiting`). |
 | `skills[].longestWaitSeconds` | How long the longest of it has waited, in whole seconds as of this publication, counted on from receipt (`demand.skill.longestWaitSeconds`); present only while something waits (`.empty`). |
 | `skills[].staffing` | The agents holding the skill, counted by where each stands now: `ready`, `on-task`, `on-break`, `elsewhere`, `banned`, `tools-not-ready` (`demand.skill.staffing.state`), each a whole number (`demand.skill.staffing.count`). A signed-out agent is staffing nothing and is not counted. A state nobody is in may be omitted. The provider counts; the agent computer never derives staffing from a member list. |
-| `waiting` | All work waiting within the lead's reach, each item once however many skills it needs (`demand.waiting`). |
+| `waiting` | All work waiting, each item once however many skills it needs (`demand.waiting`). |
 
 Every figure goes out as it changes, never gathered into a later update.
 
