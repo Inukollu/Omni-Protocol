@@ -199,7 +199,8 @@ const immediateProviderCompletion = {
 | `connectBack` | Completing-task button: Reconnect | Omni may have the provider connect the agent back to the task's party while the task is `completing`, returning it to `in-progress` on the same task. Not offered where there is no `completing` window: `provider-automatic` with a zero allowance completes the task at provider end. See **Connecting back during completion**. |
 | `schedule` | Secondary menu item: Schedule | Omni may put a follow-up for this party on the calendar, from the call or from its wrap: a time, and a note. See **Scheduling a follow-up** in `guide/agent.md`. |
 | `leadAssist` | Secondary menu item: Lead assist | Omni may ask a lead to join this call, with a note. The lead's decision reaches the agent on `Task.leadAssist`. See **Lead assist** in `guide/lead.md`. |
-| `addToCall` | Secondary button: Add to call | Omni may dial a contact or a typed number into the active call (`add-to-call`), and remove one person from it (`remove-from-call`) -- an added entry, one still ringing included, which calls the dial off, or the party, leaving the agent with the colleague. See **Ending a call, and removing one person from it**. |
+| `addToCall` | Secondary button: Add to call | Omni may dial a contact or a typed number into the active call (`add-to-call`). |
+| `removeFromCall` | Secondary button: Remove, on a person on the call | Omni may take one person off the call (`remove-from-call`) -- an added entry, one still ringing included, which calls the dial off, or the party, leaving the agent with the colleague. Offered with or without `addToCall`. See **Ending a call, and removing one person from it**. |
 | `recording` | Overflow menu item: Recording | Per-task provider and agent application policies expose only their permitted recording actions; each has independent state and routing. |
 | `outcomes` | Primary button: Complete | Omni may request task completion with a provider outcome and notes. |
 
@@ -282,9 +283,9 @@ capabilities** sets out. The provider knows which channels are the agent's and w
 the agent application sends the command and no channel list, and the provider rechecks ownership
 when it acts.
 
-`addToCall` `remove` takes one person off, named as the room names them, and the call goes on
-for the rest; it is gated by `addToCall`, since it only means something with a third person on
-the line. Removing the party leaves the agent with the colleague. A
+`remove-from-call` takes one person off, named as the room names them, and the call goes on
+for the rest. It is gated by `removeFromCall`, its own permission: a task may let the agent take
+someone off without letting them dial anyone in. Removing the party leaves the agent with the colleague. A
 remove that would leave the agent alone is not a remove but an `end-call`, and a provider answers
 it `failed`.
 
@@ -457,8 +458,8 @@ task may remain open for wrap. Completion is a separate task action, not the cal
 each transition from what is true after it, never by spreading the last task.
 
 **A dialled entry is listed from the moment the dial is placed, not from the answer.** The entry is
-what `addToCall` `remove` names. The `added` entry appears with its `dialId` when the dial is
-placed, and an `addToCall` `remove` naming a still-ringing `contactId` calls that dial off, with
+what `remove-from-call` names. The `added` entry appears with its `dialId` when the dial is
+placed, and a `remove-from-call` naming a still-ringing `contactId` calls that dial off, with
 `cancelled` as its outcome.
 
 **The entry says where it stands.** A dialled entry carries `stage`: `ringing` until its dial is

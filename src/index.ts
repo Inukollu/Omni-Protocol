@@ -628,6 +628,8 @@ export type TaskCapabilities<C extends Channel = Channel> =
         /** Ask a lead to join this call, with a note. The lead's decision arrives on `Task.leadAssist`. */
         leadAssist?: Lockable<true>;
         addToCall?: Lockable<AddToCallCapability>;
+        /** Take one person off the call, the party or an added entry, while somebody else stays on it. */
+        removeFromCall?: Lockable<true>;
         recording?: Lockable<RecordingActions>;
       }
     : C extends "chat"
@@ -993,8 +995,8 @@ export type VoiceTaskCommand =
   | { type: "add-to-call"; dialId: DialId; contactId: string; number?: never }
   | { type: "add-to-call"; dialId: DialId; number: string; contactId?: never }
   /**
-   * Remove one person from the call, by `contactId` or the `party`. A remove that would leave the
-   * agent alone fails.
+   * Remove one person from the call, by `contactId` or the `party`. Gated by `removeFromCall`. A
+   * remove that would leave the agent alone fails.
    */
   | { type: "remove-from-call"; contactId: string; party?: never }
   | { type: "remove-from-call"; party: true; contactId?: never }
