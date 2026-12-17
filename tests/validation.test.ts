@@ -1555,6 +1555,12 @@ describe("the other direction, everywhere", () => {
     expect(addToCall({ destinations: "anyone" })).toEqual(["task.addToCall.destinations"]);
     expect(addToCall({})).toEqual(["task.addToCall.destinations"]);
     expect(addToCall(true)).toEqual(["task.addToCall.shape"]);
+    const newCall = (over: unknown) => rules(validateTask(task({ capabilities: { newCall: over } }), { ...voice, levels: LEVELS }));
+    expect(newCall({ destinations: "contacts-only" })).toEqual([]);
+    expect(newCall({ destinations: "any-number" })).toEqual([]);
+    expect(newCall({ destinations: "anyone" })).toEqual(["task.newCall.destinations"]);
+    expect(newCall(true)).toEqual(["task.newCall.shape"]);
+    expect(newCall({ lockedBy: "team" })).toEqual([]);
     // A task may narrow the contacts it offers, by id.
     expect(addToCall({ destinations: "contacts-only", contactIds: ["c-17", "c-31"] })).toEqual([]);
     expect(addToCall({ destinations: "contacts-only", contactIds: [] })).toEqual(["task.addToCall.contactIds"]);
@@ -2146,6 +2152,14 @@ describe("who is on the call", () => {
     expect(onCall([party, agent, { role: "agent", userId: "L-9", coaching: true, since }])).toEqual([]);
     expect(onCall([{ role: "agent", userId: "L-9", coaching: false, since }])).toEqual(["task.onCall.coaching"]);
     expect(onCall([{ ...party, coaching: true }])).toEqual(["task.onCall.coaching.unexpected"]);
+    // A new call is consulted, by presence, one at a time, while the party is on hold.
+    const consulted = { ...added, consulting: true };
+    expect(onCall([{ ...party, held: true }, agent, consulted])).toEqual([]);
+    expect(onCall([{ ...party, held: true }, { ...added, consulting: false }])).toEqual(["task.onCall.consulting"]);
+    expect(onCall([{ ...party, held: true, consulting: true }])).toEqual(["task.onCall.consulting.unexpected"]);
+    expect(onCall([{ ...party, held: true }, consulted, { ...consulted, contactId: "c-20" }])).toEqual(["task.onCall.consulting.single"]);
+    expect(onCall([party, consulted])).toEqual(["task.onCall.consulting.held"]);
+    expect(onCall([consulted])).toEqual(["task.onCall.consulting.held"]);
     expect(onCall([{ ...added, dialId: "" }])).toEqual(["task.onCall.dialId"]);
     expect(onCall([{ ...added, label: "" }])).toEqual(["task.onCall.label"]);
     expect(onCall([party, party])).toEqual(["task.onCall.party.single"]);
@@ -2196,7 +2210,7 @@ describe("every dial has an outcome", () => {
   });
 
   it("requires a task that may dial to come from a manifest that says how a dial ends", () => {
-    for (const name of ["connectBack", "addToCall"]) {
+    for (const name of ["connectBack", "addToCall", "newCall"]) {
       const dials = task({ capabilities: { [name]: name === "connectBack" ? true : { destinations: "contacts-only" } } });
       expect(rules(validateSnapshot(snapshot({ tasks: [dials], providerTime: CLOCK }), dialling({ timeCheck: true })))).toEqual([]);
       expect(rules(validateSnapshot(snapshot({ tasks: [dials], providerTime: CLOCK }), timed()))).toEqual(["task.capability.dialOutcomes.required"]);
@@ -2525,6 +2539,41 @@ describe("validateTaskCommand", () => {
     // Another system is closing it: the agent is not offered Complete.
     expect(cmd({ type: "complete" }, task({ phase: "completing", externalClosure: { system: "the CRM" } }))).toEqual(["command.complete.externalClosure"]);
     expect(cmd({ type: "complete" }, task({ phase: "completing", externalClosure: {} }))).toEqual(["command.complete.externalClosure"]);
+  });
+
+  it("places a new call with the party on hold, as a consultation on the same task, under the call's own terms", () => {
+    const held = (capabilities: unknown, phase = "paused") => task({ ...voice, capabilities, phase });
+    const contactsOnly = { hold: true, newCall: { destinations: "contacts-only" } };
+    const anyNumber = { hold: true, newCall: { destinations: "any-number" } };
+    const toContact = { type: "new-call", dialId: "dial-3", contactId: "c-17" };
+    const typed = { type: "new-call", dialId: "dial-3", number: "+914023456789" };
+    expect(cmd(toContact, held(contactsOnly))).toEqual([]);
+    expect(cmd(typed, held(anyNumber))).toEqual([]);
+    // Hold first, so the party does not hear it.
+    expect(cmd(toContact, held(contactsOnly, "in-progress"))).toEqual(["command.newCall.held"]);
+    expect(cmd(toContact, held(contactsOnly, "completing"))).toEqual(["command.phase.interaction"]);
+    expect(cmd(typed, held(contactsOnly))).toEqual(["command.newCall.number.contactsOnly"]);
+    expect(cmd({ ...typed, contactId: "c-17" }, held(anyNumber))).toEqual(["command.newCall.number.both"]);
+    expect(cmd({ type: "new-call", dialId: "dial-3" }, held(anyNumber))).toEqual(["command.newCall.contactId"]);
+    expect(cmd({ type: "new-call", contactId: "c-17" }, held(anyNumber))).toEqual(["command.newCall.dialId"]);
+    // Its own permission: neither the dialpad nor addToCall stands in for it.
+    expect(cmd(toContact, held({ hold: true, addToCall: { destinations: "any-number" } }))).toEqual(["command.capability.newCall"]);
+    // Not offered, the permission is the only answer, whatever the call is doing.
+    expect(cmd(typed, held({ hold: true }, "in-progress"))).toEqual(["command.capability.newCall"]);
+    expect(cmd(toContact, held({ hold: true, newCall: { lockedBy: "team" } }))).toEqual(["command.capability.locked"]);
+    expect(cmd({ ...toContact, party: true }, held(contactsOnly))).toEqual(["command.field"]);
+    // The person called is consulted on this task: one at a time, ended before the party is resumed.
+    const consulting = (capabilities: unknown) => ({ ...held(capabilities), onCall: [
+      { role: "party", since, held: true },
+      { role: "added", contactId: "c-17", stage: "joined", dialId: "dial-3", consulting: true, since },
+    ] });
+    expect(cmd({ ...toContact, dialId: "dial-4" }, consulting(contactsOnly))).toEqual(["command.newCall.single"]);
+    expect(cmd({ type: "resume" }, consulting(contactsOnly))).toEqual(["command.resume.consulting"]);
+    expect(cmd({ type: "resume" }, held(contactsOnly))).toEqual([]);
+    // Ending the new call needs newCall alone; anybody else still needs removeFromCall.
+    expect(cmd({ type: "remove-from-call", contactId: "c-17" }, consulting(contactsOnly))).toEqual([]);
+    expect(cmd({ type: "remove-from-call", party: true }, consulting(contactsOnly))).toEqual(["command.capability.removeFromCall"]);
+    expect(cmd({ type: "remove-from-call", contactId: "c-17" }, consulting({ hold: true, newCall: { lockedBy: "team" } }))).toEqual(["command.capability.removeFromCall"]);
   });
 
   it("lets a remove take one person off a call with somebody else still on it, never the last", () => {

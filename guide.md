@@ -620,6 +620,8 @@ type TaskCapabilities<C extends Channel = Channel> =
         addToCall?: Lockable<AddToCallCapability>;
         /** Take one person off the call, the party or an added entry, while somebody else stays on it. */
         removeFromCall?: Lockable<true>;
+        /** From this call on hold, call somebody else for a moment, under this call's terms: `new-call`. */
+        newCall?: Lockable<DialCapability>;
         recording?: Lockable<RecordingActions>;
       }
     : C extends "chat"
@@ -773,7 +775,7 @@ type OnCall = { since: IsoTimestamp; held?: true } & (
   | { role: "party"; dialId?: never; stage?: never }
   | { role: "party"; stage: OnCallStage; dialId?: DialId }
   | { role: "agent"; userId: UserId; coaching?: true }
-  | { role: "added"; contactId: string; stage: OnCallStage; dialId?: DialId; label?: string }
+  | { role: "added"; contactId: string; stage: OnCallStage; dialId?: DialId; label?: string; consulting?: true }
 );
 
 type TaskLeadAssist = { note?: string; since: IsoTimestamp } & (
@@ -867,6 +869,7 @@ const TASK_COMMAND_NAMES = {
     "lead-assist",
     "add-to-call",
     "remove-from-call",
+    "new-call",
     "recording",
     "schedule",
     "complete",
@@ -896,6 +899,8 @@ type VoiceTaskCommand =
   | { type: "add-to-call"; dialId: DialId; number: string; contactId?: never }
   | { type: "remove-from-call"; contactId: string; party?: never }
   | { type: "remove-from-call"; party: true; contactId?: never }
+  | { type: "new-call"; dialId: DialId; contactId: string; number?: never }
+  | { type: "new-call"; dialId: DialId; number: string; contactId?: never }
   | RecordingCommand
   | ({ type: "complete" } & OutcomePayload);
 
@@ -2033,7 +2038,7 @@ compile time.
 | `orgLevels` | The organisation's whole ladder as the provider calls it, each level with the label an agent computer shows for "who decided", one text per language as `{ en: "Your region", hi: "आपका क्षेत्र" }`, from which the agent application picks with `localizedText()` (`manifest.orgLevel.label`, `.language`, `.text`). Required of every provider (`manifest.orgLevels.required`), stated outright, `person` included: what it leaves out does not exist. There is no default ladder. See **Who decides what an agent may do**. |
 | `phones` | Voice only, and required there: the phones this platform can put an agent on, `softphone` (the call's audio lands in the agent application) and/or `hardphone` (a handset the platform rings; the agent application shows the call and opens nothing). The agent application picks one per session. See **How the agent hears the call** in `guide/phone.md`. |
 | `phoneStatus` | Voice only, declared by presence as `true`: the platform sees the phone itself -- its registration, its do-not-disturb, its hook, its calls -- and publishes it as `Snapshot.phone` and `phone-updated`. A platform that cannot see the phone omits it, and then publishes no phone (`manifest.phoneStatus`). See **The phone's own view** in `guide/phone.md`. |
-| `dialOutcomes` | Voice only. How a dial can end on this platform, as it distinguishes them: `answered` and at least one way of not reaching the destination. Required of a provider that dials at all — an idle dialpad, or tasks that add to the call or call back — and a `dial-outcome` carries only a declared member. See **Every dial has an outcome** in `guide/voice.md`. |
+| `dialOutcomes` | Voice only. How a dial can end on this platform, as it distinguishes them: `answered` and at least one way of not reaching the destination. Required of a provider that dials at all — an idle dialpad, or tasks that add to the call, call back or place a new call — and a `dial-outcome` carries only a declared member. See **Every dial has an outcome** in `guide/voice.md`. |
 | `timeCheck` | `true`: implements `checkTime` and states `providerTime` on every snapshot. Required of a provider that publishes an instant the agent computer renders as a running duration -- a member's `since`, a break's `since`, a `listening[].since`, an `onCall.since`, a task's `completingSince`, a shift's `signedInAt`, the `answered` step of a call under way, or a hold or mute still running -- so every screen counts from the provider's clock (`manifest.timeCheck.required`). See **Every screen counts from the provider's clock** and **`checkTime`**. |
 | `runningStepReports` | The provider takes running reports of an agent application-performed step — `recordStep` with `seconds` so far and no `ended`. Omitted, the agent application sends exactly two reports per leg, when it began and when it ended, and a running one is refused. See **The agent application records what it performs** in `guide/agent.md`. |
 | `settleMs` | Required. How long after `applied` the wire shows what the provider did: the `task-ended` after a `complete`, the `calendar-updated` after a `schedule`. A positive whole number of milliseconds (`manifest.settleMs`). Stated per provider, since platforms settle at different speeds. See **`task-ended`**. |

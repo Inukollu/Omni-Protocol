@@ -630,6 +630,8 @@ export type TaskCapabilities<C extends Channel = Channel> =
         addToCall?: Lockable<AddToCallCapability>;
         /** Take one person off the call, the party or an added entry, while somebody else stays on it. */
         removeFromCall?: Lockable<true>;
+        /** From this call on hold, call somebody else for a moment, under this call's terms: `new-call`. */
+        newCall?: Lockable<DialCapability>;
         recording?: Lockable<RecordingActions>;
       }
     : C extends "chat"
@@ -828,13 +830,14 @@ export const ON_CALL_ROLES = ["party", "agent", "added"] as const satisfies read
 
 /**
  * Somebody on the call, or being dialled onto it; at most one `party`. `stage` is `ringing` until
- * the dial is answered and `joined` after; no stage means on the call.
+ * the dial is answered and `joined` after; no stage means on the call. `consulting` marks the
+ * person a `new-call` dialled, whom the party, on hold, does not hear.
  */
 export type OnCall = { since: IsoTimestamp; held?: true } & (
   | { role: "party"; dialId?: never; stage?: never }
   | { role: "party"; stage: OnCallStage; dialId?: DialId }
   | { role: "agent"; userId: UserId; coaching?: true }
-  | { role: "added"; contactId: string; stage: OnCallStage; dialId?: DialId; label?: string }
+  | { role: "added"; contactId: string; stage: OnCallStage; dialId?: DialId; label?: string; consulting?: true }
 );
 
 /**
@@ -960,7 +963,7 @@ export type TaskOutcome =
 
 export const TASK_COMMAND_NAMES = {
   voice: ["accept", "decline", "dial", "hold", "resume", "end-call", "terminate-call",
-          "connect-back", "lead-assist", "add-to-call", "remove-from-call", "recording", "schedule", "complete"],
+          "connect-back", "lead-assist", "add-to-call", "remove-from-call", "new-call", "recording", "schedule", "complete"],
   chat: ["accept", "decline", "hold", "resume", "schedule", "send", "typing", "mark-read", "end-chat", "transfer", "invite", "complete"],
   email: ["accept", "decline", "schedule", "send", "mark-read", "transfer", "complete"],
 } as const;
@@ -1000,6 +1003,12 @@ export type VoiceTaskCommand =
    */
   | { type: "remove-from-call"; contactId: string; party?: never }
   | { type: "remove-from-call"; party: true; contactId?: never }
+  /**
+   * From this call on hold, call a contact or a typed number under `any-number`. The person joins
+   * this task's `onCall` as a `consulting` entry carrying `dialId`. Gated by `newCall`.
+   */
+  | { type: "new-call"; dialId: DialId; contactId: string; number?: never }
+  | { type: "new-call"; dialId: DialId; number: string; contactId?: never }
   | RecordingCommand
   | ({ type: "complete" } & OutcomePayload);
 
@@ -1099,7 +1108,7 @@ export type TaskCommandResult =
 /** The dial a command places, by the host's identity for it; `undefined` for a command that dials nothing. */
 export function commandDialId(command: TaskCommand): DialId | undefined {
   if (command.type === "connect-back" || command.type === "dial") return command.dialId;
-  if (command.type === "add-to-call") return command.dialId;
+  if (command.type === "add-to-call" || command.type === "new-call") return command.dialId;
   return undefined;
 }
 
