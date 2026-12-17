@@ -309,6 +309,7 @@ describe("validateTask", () => {
     expect(caps({ recording: { lockedBy: "team", reason: "" } })).toEqual(["task.capability.locked.reason"]);
     expect(caps({ browsers: { lockedBy: "team" } })).toEqual(["task.capability.locked.unexpected"]);
     expect(caps({ addToCall: { destinations: "contacts-only" } })).toEqual([]);
+    expect(caps({ removeFromCall: true })).toEqual([]);
     expect(caps({ addToCall: { lockedBy: "org" } })).toEqual([]);
     // Schedule is a flag control: present, or locked in its place.
     expect(caps({ schedule: true })).toEqual([]);
@@ -2322,7 +2323,7 @@ describe("consulting a lead", () => {
 });
 
 describe("validateTaskCommand", () => {
-  const voice = task({ capabilities: { hold: true, endCall: true, recording: { start: true }, addToCall: { destinations: "contacts-only" }, schedule: true } });
+  const voice = task({ capabilities: { hold: true, endCall: true, recording: { start: true }, addToCall: { destinations: "contacts-only" }, removeFromCall: true, schedule: true } });
   const since = "2026-08-21T09:05:00Z";
   const cmd = (command: unknown, on: unknown = voice) => rules(validateTaskCommand(command, on, "command", { levels: LEVELS }));
 
@@ -2539,7 +2540,15 @@ describe("validateTaskCommand", () => {
     expect(cmd({ type: "remove-from-call", contactId: "tier9" }, room(party, agent, colleague))).toEqual(["command.removeFromCall.unknown"]);
     // Never the party and a contact at once.
     expect(cmd({ type: "remove-from-call", party: true, contactId: "tier2" }, room(party, agent, colleague))).toEqual(["command.removeFromCall.target"]);
-    expect(cmd({ type: "remove-from-call", party: true }, { ...task({ capabilities: {} }), onCall: [party, agent, colleague] })).toEqual(["command.capability.addToCall"]);
+    // Its own permission: offered without addToCall, and not implied by it.
+    const removeOnly = { ...task({ capabilities: { removeFromCall: true } }), onCall: [party, agent, colleague] };
+    expect(cmd({ type: "remove-from-call", party: true }, removeOnly)).toEqual([]);
+    expect(cmd({ type: "add-to-call", dialId: "dial-4", contactId: "tier2" }, removeOnly)).toEqual(["command.capability.addToCall"]);
+    const addOnly = { ...task({ capabilities: { addToCall: { destinations: "contacts-only" } } }), onCall: [party, agent, colleague] };
+    expect(cmd({ type: "remove-from-call", party: true }, addOnly)).toEqual(["command.capability.removeFromCall"]);
+    // Not offered, the permission is the only answer, whoever is on the call.
+    expect(cmd({ type: "remove-from-call", party: true }, { ...addOnly, onCall: [party, agent] })).toEqual(["command.capability.removeFromCall"]);
+    expect(cmd({ type: "remove-from-call", party: true }, { ...task({ capabilities: { removeFromCall: { lockedBy: "team" } } }), onCall: [party, agent, colleague] })).toEqual(["command.capability.locked"]);
   });
 });
 

@@ -618,6 +618,8 @@ type TaskCapabilities<C extends Channel = Channel> =
         schedule?: Lockable<true>;
         leadAssist?: Lockable<true>;
         addToCall?: Lockable<AddToCallCapability>;
+        /** Take one person off the call, the party or an added entry, while somebody else stays on it. */
+        removeFromCall?: Lockable<true>;
         recording?: Lockable<RecordingActions>;
       }
     : C extends "chat"

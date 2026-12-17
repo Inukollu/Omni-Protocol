@@ -165,7 +165,7 @@ const ISOLATION_SCHEME_VALUES: readonly string[] = Object.values(BROWSER_ISOLATI
 const TASK_CAPABILITIES: Readonly<Record<Channel, readonly string[]>> = {
   voice: membersOf<keyof TaskCapabilities<"voice">>({
     browsers: true, outcomes: true, custom: true, decline: true, hold: true,
-    endCall: true, terminateCall: true, connectBack: true, schedule: true, leadAssist: true, addToCall: true, recording: true,
+    endCall: true, terminateCall: true, connectBack: true, schedule: true, leadAssist: true, addToCall: true, removeFromCall: true, recording: true,
   }),
   chat: membersOf<keyof TaskCapabilities<"chat">>({
     browsers: true, outcomes: true, custom: true, decline: true, hold: true, schedule: true,
@@ -3221,31 +3221,33 @@ export function validateTaskCommand(command: unknown, task?: unknown, path = "co
           "cancel needs a request standing: leadAssist with stage requested");
       }
       break;
-    case "add-to-call": case "remove-from-call": {
+    case "add-to-call": {
       interaction();
-      const adding = offered("addToCall");
-      if (adding && type === "add-to-call" && command.contactId !== undefined) {
-        const declared = capabilities.addToCall;
+      if (!offered("addToCall")) break;
+      const declared = capabilities.addToCall;
+      if (command.contactId !== undefined) {
         const narrowed = isPlainObject(declared) && Array.isArray(declared.contactIds) ? declared.contactIds : undefined;
         into.require(narrowed === undefined || narrowed.includes(command.contactId), "command.addToCall.contactId.unlisted", `${path}.contactId`,
           `${describeValue(command.contactId)} is not among the contacts this task offers to add`);
       }
-      if (adding && type === "add-to-call" && command.number !== undefined) {
-        const declared = capabilities.addToCall;
+      if (command.number !== undefined) {
         into.require(isPlainObject(declared) && declared.destinations === "any-number", "command.addToCall.number.contactsOnly", `${path}.number`,
           "this task adds contacts only: a typed number needs any-number");
       }
-      if (adding && type === "remove-from-call") {
-        const others = onCall.filter(entry => entry.role !== "agent");
-        if (command.party === true) {
-          into.require(others.some(entry => entry.role !== "party"), "command.removeFromCall.alone", path,
-            "removing the party would leave the agent alone: that is end-call");
-        } else if (isFilled(command.contactId)) {
-          into.require(onCall.some(entry => entry.role === "added" && entry.contactId === command.contactId), "command.removeFromCall.unknown", path,
-            `no added entry on onCall has contactId ${describeValue(command.contactId)}`);
-          into.require(others.length > 1, "command.removeFromCall.alone", path,
-            "removing the last other person would leave the agent alone: that is end-call");
-        }
+      break;
+    }
+    case "remove-from-call": {
+      interaction();
+      if (!offered("removeFromCall")) break;
+      const others = onCall.filter(entry => entry.role !== "agent");
+      if (command.party === true) {
+        into.require(others.some(entry => entry.role !== "party"), "command.removeFromCall.alone", path,
+          "removing the party would leave the agent alone: that is end-call");
+      } else if (isFilled(command.contactId)) {
+        into.require(onCall.some(entry => entry.role === "added" && entry.contactId === command.contactId), "command.removeFromCall.unknown", path,
+          `no added entry on onCall has contactId ${describeValue(command.contactId)}`);
+        into.require(others.length > 1, "command.removeFromCall.alone", path,
+          "removing the last other person would leave the agent alone: that is end-call");
       }
       break;
     }
