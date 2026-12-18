@@ -20,7 +20,7 @@ How a provider's adapter says who it is, what it supports and how its words read
 | How long a result takes to show on the wire | `Manifest.settleMs` (src/index.ts) | settle time, eventual-consistency window, propagation delay |
 | Provider's timestamps are final | guide.md **Timestamps** | source of truth for time, authoritative clock |
 | Rename phases, history steps and kinds of work per customer | `Labels`, `labels-updated`, `TaskPhaseLabels`, `HistoryStepLabels`, `TaskTypePresentation`, `DEFAULT_TASK_PHASE_LABELS`, `DEFAULT_TASK_TYPE_PRESENTATION`, `localizedText` (src/index.ts; guide.md **Presentation labels**) | terminology overrides, white-labelling, localisation, i18n, custom status names |
-| Text in the agent's languages | `LocalizedText`, `LanguageTag`, `ConnectContext.languages` (src/index.ts; guide.md **The agent's languages**) | BCP 47 language tag, locale, i18n |
+| Text in the agent's languages, and right-to-left text | `LocalizedText`, `LanguageTag`, `ConnectContext.languages`, `Snapshot.textLanguage`, `MessageBase.language` (src/index.ts; guide.md **The agent's languages**) | BCP 47 language tag, locale, i18n, RTL, Arabic, Hebrew, text direction, bidi |
 
 ## Signing in and the session
 

@@ -2138,6 +2138,8 @@ export function validateSnapshot(snapshot: unknown, manifest: unknown, path = "s
       });
     }
   }
+  into.require(isLanguageTag(snapshot.textLanguage), "snapshot.textLanguage", `${path}.textLanguage`,
+    "a snapshot says which language the provider writes this agent's text in: a BCP 47 tag such as ar, en or hi-IN");
   if (into.filled(snapshot.sessionId, "snapshot.sessionId", `${path}.sessionId`, "a snapshot needs the session id it belongs to")
     && context.sessionId !== undefined) {
     into.require(snapshot.sessionId === context.sessionId, "snapshot.sessionId.mismatch", `${path}.sessionId`,
@@ -3653,6 +3655,7 @@ function validateMessageInto(value: unknown, path: string, channel: "chat" | "em
   into.require(typeof value.text === "string" && (value.text.trim().length > 0 || files.length > 0), "message.text", `${path}.text`,
     "a message has text; one that carries files may have empty text");
   if (value.sendId !== undefined) into.filled(value.sendId, "message.sendId", `${path}.sendId`, "sendId, when present, is the agent application's id for the send");
+  if (value.language !== undefined) into.require(isLanguageTag(value.language), "message.language", `${path}.language`, `${describeValue(value.language)} is not a BCP 47 language tag`);
   if (value.internal !== undefined) {
     into.require(value.internal === true && isPlainObject(value.from) && value.from.role === "agent", "message.internal", `${path}.internal`,
       "internal is declared by presence, and only an agent writes an internal note");
@@ -3956,6 +3959,7 @@ function validateColleagueMessageInto(value: unknown, path: string, members: rea
   into.timestamp(value.sentAt, "colleagueChat.message.sentAt", `${path}.sentAt`);
   into.filled(value.text, "colleagueChat.message.text", `${path}.text`, "a message has text");
   if (value.sendId !== undefined) into.filled(value.sendId, "colleagueChat.message.sendId", `${path}.sendId`, "sendId, when present, is the agent application's id for the send");
+  if (value.language !== undefined) into.require(isLanguageTag(value.language), "colleagueChat.message.language", `${path}.language`, `${describeValue(value.language)} is not a BCP 47 language tag`);
   if (value.receipts !== undefined) validateReceiptsInto(value.receipts, `${path}.receipts`, value.from, members, self, into);
 }
 

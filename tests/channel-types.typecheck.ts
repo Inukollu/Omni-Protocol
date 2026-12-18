@@ -349,7 +349,7 @@ export const expiredWithCapabilities: AuthenticationState = { status: "expired",
 export const completed: CompleteAuthenticationResult = { status: "authenticated", identity: asha, capabilities: { breaks: true } };
 // @ts-expect-error Completion states capabilities.
 export const completedSilently: CompleteAuthenticationResult = { status: "authenticated", identity: asha };
-export const bareSnapshot: Snapshot<"voice"> = { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [] };
+export const bareSnapshot: Snapshot<"voice"> = { transport: "active", sessionId: "session-1", textLanguage: "en", break: { status: "not-requested", canRequestBreak: true }, tasks: [] };
 export const teamMembers: TeamMembers = { members: [] };
 export const askingMember: TeamMembers = { members: [{ id: "A-2", availability: "on-task", request: { assignmentId: "alloc-7", note: "Refund dispute", since: "2026-08-21T09:04:00Z" } }] };
 export const providerBlock: Ban = { by: "provider", reason: "Phone not registered" };
@@ -359,7 +359,7 @@ export const trainingAsk: PendingPrompt = { id: "prompt-1", by: "L-9", reasonId:
 export const providerAsk: PendingPrompt = { id: "prompt-2", by: undefined, since: "2026-11-25T14:00:00Z" };
 export const twoLeadsListening: TeamMembers = { members: [{ id: "A-2", availability: "on-task", listening: [{ leadId: "L-9", assignmentId: "alloc-7", mode: "coach", since: "2026-08-21T09:04:00Z" }, { leadId: "L-4", assignmentId: "alloc-7", mode: "listen", since: "2026-08-21T09:05:00Z" }] }] };
 export const lining: AuthenticationState = { status: "authenticated", identity: asha, capabilities: { nextCall: true } };
-export const askedForNext: Snapshot<"voice"> = { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [], nextCall: { since: "2026-08-21T09:04:00Z" } };
+export const askedForNext: Snapshot<"voice"> = { transport: "active", sessionId: "session-1", textLanguage: "en", break: { status: "not-requested", canRequestBreak: true }, tasks: [], nextCall: { since: "2026-08-21T09:04:00Z" } };
 export const nextLinedUp: ProviderEvent<"voice"> = { type: "lined-up", linedUp: { party: { name: "Priya S" }, queue: "Billing", queuedSince: "2026-08-21T09:02:00Z", since: "2026-08-21T09:04:30Z", release: true } };
 export const queueEmptied: ProviderEvent<"voice"> = { type: "lined-up" };
 // @ts-expect-error A lined-up call has no assignment.
@@ -373,7 +373,7 @@ export const seesThePhone: Manifest<"voice"> = { id: "acme", displayName: "Acme"
 export const chatSeesThePhone: Manifest<"chat"> = { id: "acme", displayName: "Acme", channel: "chat", supportedProtocolVersions: [1], authenticationMethods: ["credentials"], settleMs: 5000, orgLevels: [{ id: "org", label: { en: "Your organisation" } }, { id: "site", label: { en: "Your site" } }, { id: "team", label: { en: "Your team" } }, { id: "person", label: { en: "You" } }], phoneStatus: true };
 // @ts-expect-error A channel is one of ringing, active or held.
 export const parkedChannel: PhoneChannel = { state: "parked", since: "2026-08-21T09:00:00Z" };
-export const myDay: Snapshot<"voice"> = { transport: "active", sessionId: "session-1", providerTime: "2026-08-21T09:00:00Z", break: { status: "not-requested", canRequestBreak: true }, tasks: [], shift: { signedInAt: "2026-08-21T08:58:12Z", talkSeconds: 4210, tasksHandled: 12 } };
+export const myDay: Snapshot<"voice"> = { transport: "active", sessionId: "session-1", textLanguage: "en", providerTime: "2026-08-21T09:00:00Z", break: { status: "not-requested", canRequestBreak: true }, tasks: [], shift: { signedInAt: "2026-08-21T08:58:12Z", talkSeconds: 4210, tasksHandled: 12 } };
 export const skillsMoved: ProviderEvent<"voice"> = { type: "skills-updated", skills: { waiting: 5, skills: [{ id: "billing", name: "Billing", waiting: 4, longestWaitSeconds: 192 }] } };
 export const demandMoved: ProviderEvent<"voice"> = { type: "demand-updated", demand: { queues: [{ id: "billing", name: "Billing", waiting: 6, longestWaitSeconds: 240, staffing: { ready: 0, "on-task": 7 } }] } };
 export const dayMoved: ProviderEvent<"voice"> = { type: "shift-updated", shift: { signedInAt: "2026-08-21T08:58:12Z", talkSeconds: 4482, tasksHandled: 13 } };

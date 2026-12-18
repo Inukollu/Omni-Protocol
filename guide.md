@@ -501,6 +501,7 @@ type PreferenceResult =
 type Snapshot<C extends Channel = Channel> = {
   transport: TransportStatus;
   sessionId: string;
+  textLanguage: LanguageTag;
   providerTime?: IsoTimestamp;
   break: BreakState;
   tasks: Task<C>[];
@@ -1387,6 +1388,7 @@ type MessageBase = {
   id: string;
   sentAt: IsoTimestamp;
   text: string;
+  language?: LanguageTag;
   sendId?: SendId;
 };
 
@@ -1680,7 +1682,9 @@ replaced whole by `labels-updated` when the admin changes them. Customer A's age
 call* where customer B's read *Entered*, on the same adapter. The manifest carries no labels.
 `labels` is omitted, or `labels-updated` carries `{}`, when the customer set nothing, and the agent
 application shows the protocol's defaults: `DEFAULT_TASK_PHASE_LABELS`, `DEFAULT_HISTORY_STEP_LABELS`
-and `DEFAULT_TASK_TYPE_PRESENTATION`.
+and `DEFAULT_TASK_TYPE_PRESENTATION`. The defaults are English. Like every word the agent application
+shows of its own -- its buttons, and the sentences this guide gives it -- the agent application
+translates them into the agent's languages.
 
 ```ts
 labels: {
@@ -2623,14 +2627,34 @@ No figure is cut by it.
 
 ### The agent's languages
 
-Everything the provider writes for the agent to read -- a failure's `message`, a transport
-`message`, a refusal's reason -- is written for one person, and the agent application says which
+Everything the provider writes for the agent to read is written for one person: a failure's
+`message`, a transport `message`, a task's title, an outcome's or a custom control's label, a break
+reason, a saved reply, a lock's reason, a calendar activity's title, and any other text it sends as a
+plain string. The agent application says which
 languages that person reads: `languages`, BCP 47 tags in order of preference, on both contexts and
 the same value in each. It is stated, never assumed, as the zone is, and never empty. The
 provider's own default is the fallback only when no tag it was given matches. The provider picks a language the way
 `localizedText()` does -- each tag whole, then without its last subtag, in the agent's order -- and
-words its messages in the first it has. Each is a full, plain sentence for the agent, never a code
-or a system's internal name. The harness holds the host to the shape (`validateLanguages`).
+words all of that text in the first it has. A message is a full, plain sentence for the agent and a
+label is plain words; neither is a code or a system's internal name. The harness holds the host to the shape (`validateLanguages`).
+
+**The snapshot says which language that is**, as `textLanguage` (`snapshot.textLanguage`), so the
+agent application knows the direction of every text the provider writes for the agent -- Arabic,
+Hebrew and Urdu run right to left -- and never guesses it. A provider:
+
+- sends text in the order it is read, as plain Unicode: never stored reversed, and with no
+  direction marks or markup of its own. Direction is the agent application's to set.
+- keeps a number, an id, a phone number or an amount in the field the protocol gives it, not in a
+  sentence, wherever there is one.
+- states a customer's message's `language` where its platform knows it (`message.language`). A
+  customer writes in their own language, whatever the agent reads.
+
+The agent application lays its screen out in the agent's language, and its own words -- buttons,
+defaults, the sentences this guide gives it -- run that way. It sets each text from the provider
+or a customer apart from what is around it, so neither can scramble the other, and gives it the
+direction of its language: `textLanguage`, a message's `language`, or a `LocalizedText`'s tag. A
+message with no `language` takes its direction from its own text. Numbers, ids, phone numbers and
+email addresses always read left to right.
 
 ### Who the agent is
 
@@ -2653,6 +2677,7 @@ a capability it agrees with the user's capabilities: a lead's snapshot carries `
 | --- | --- |
 | `transport` | Current `TransportStatus` — whether this provider's transport can serve the session. Defined under **`transport-status`**. |
 | `sessionId` | Identity of this session. It must match the connection context. |
+| `textLanguage` | Required. The language every text the provider writes for this agent is in: the first of the agent's `languages` it has, or its own default (`snapshot.textLanguage`). The agent application takes each text's direction from it. See **The agent's languages**. |
 | `providerTime` | The provider's own instant of this read. Required of a provider that declares `timeCheck` (`snapshot.providerTime`), forbidden of one that does not (`snapshot.providerTime.unexpected`): a clock sample the agent computer counts durations from, saving it a `checkTime`. |
 | `break` | Complete break state, including status, its type -- the agent's own break, a ban, or tools not ready -- whether the agent may ask, reasons, retry details, a ban's terms, and any lead's prompt. See **Breaks** in `guide/breaks.md`. |
 | `tasks` | Complete set of tasks currently offered to or owned by this agent. |

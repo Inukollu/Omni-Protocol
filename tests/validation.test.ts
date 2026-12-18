@@ -163,6 +163,7 @@ const emailConversation = { subject: "Refund", unread: 0 };
 const snapshot = (over: Record<string, unknown> = {}) => ({
   transport: "active",
   sessionId: "session-1",
+  textLanguage: "en",
   break: { status: "not-requested", canRequestBreak: true },
   tasks: [],
   ...over,
@@ -1124,11 +1125,15 @@ describe("validateSnapshot", () => {
 
   it("accepts a conforming snapshot", () => {
     expect(validateSnapshot(snapshot(), manifest())).toEqual([]);
+    // Any tag the provider settled on: one of the agent's, or its own default.
+    expect(validateSnapshot(snapshot({ textLanguage: "ar" }), manifest())).toEqual([]);
     expect(validateSnapshot(snapshot({ tasks: [task()], providerTime: CLOCK }), timed())).toEqual([]);
   });
 
   it.each([
     ["no session id", snapshot({ sessionId: "" }), "snapshot.sessionId"],
+    ["no text language", snapshot({ textLanguage: undefined }), "snapshot.textLanguage"],
+    ["a text language that is no tag", snapshot({ textLanguage: "ar_SA" }), "snapshot.textLanguage"],
     ["two tasks with one id", snapshot({ tasks: [task(), task()] }), "task.assignmentId.unique"],
   ])("rejects %s", (_label, value, rule) => {
     expect(rules(validateSnapshot(value, manifest()))).toContain(rule);
@@ -3197,6 +3202,7 @@ describe("colleague chat", () => {
       [chat({ conversations: [{ ...direct, lastMessage: { ...message, sentAt: "2026-12-03T10:00:00" } }] }), "colleagueChat.message.sentAt"],
       [chat({ conversations: [{ ...direct, lastMessage: { ...message, text: "" } }] }), "colleagueChat.message.text"],
       [chat({ conversations: [{ ...direct, lastMessage: { ...message, sendId: "" } }] }), "colleagueChat.message.sendId"],
+      [chat({ conversations: [{ ...direct, lastMessage: { ...message, language: "" } }] }), "colleagueChat.message.language"],
     ];
     for (const [broken, rule] of cases) expect(read(broken), rule).toEqual([rule]);
     // The signed-in user's own message is from a member of every conversation they are in.
@@ -3363,6 +3369,9 @@ describe("customer chat", () => {
     expect(last({ text: "" })).toEqual(["message.text"]);
     expect(last({ sentAt: "now" })).toEqual(["message.sentAt"]);
     expect(last({ sendId: "" })).toEqual(["message.sendId"]);
+    // A message's language is stated where the provider knows it.
+    expect(last({ language: "he" })).toEqual([]);
+    expect(last({ language: "he_IL" })).toEqual(["message.language"]);
     expect(check(conversation({ lastMessage: "Hello" }))).toEqual(["message.shape"]);
   });
 
