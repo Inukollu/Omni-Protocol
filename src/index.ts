@@ -1188,6 +1188,8 @@ export interface MessageBase {
   id: string;
   sentAt: IsoTimestamp;
   text: string;
+  /** The language the text is in, where the provider knows it. */
+  language?: LanguageTag;
   /** On a message this agent application sent: the `sendId` it sent it under. */
   sendId?: SendId;
 }
@@ -1955,6 +1957,8 @@ export type PreferenceResult =
 export interface Snapshot<C extends Channel = Channel> {
   transport: TransportStatus;
   sessionId: string;
+  /** The language the provider writes this agent's text in: the first of `languages` it has, or its own default. */
+  textLanguage: LanguageTag;
   /** The provider's instant for this read. Required when the manifest declares `timeCheck`. */
   providerTime?: IsoTimestamp;
   break: BreakState;

@@ -87,7 +87,7 @@ describe("assertCapabilityWithdrawal", () => {
   const ada = { id: "A-1", displayName: "Ada", timeZone: "Pacific/Chatham" };
   const lead = { status: "authenticated", identity: ada, capabilities: { breaks: true, lead: EVERY_LEAD_CAPABILITY } } satisfies AuthenticationState;
   const demoted = { status: "authenticated", identity: ada, capabilities: { breaks: true } } satisfies AuthenticationState;
-  const bare: Snapshot<"voice"> = { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [] };
+  const bare: Snapshot<"voice"> = { transport: "active", sessionId: "session-1", textLanguage: "en", break: { status: "not-requested", canRequestBreak: true }, tasks: [] };
   const withMembers: Snapshot<"voice"> = { ...bare, team: { members: [{ id: "A-2", availability: "ready" }] } };
 
   it("accepts a team member list gone with the lead flag that entitled it, and rejects one that stayed", () => {
@@ -206,11 +206,11 @@ describe("assertDuplicateEventDelivery", () => {
 });
 
 describe("assertReconnectWithMissedAssignments", () => {
-  const before: Snapshot<"voice"> = { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [] };
+  const before: Snapshot<"voice"> = { transport: "active", sessionId: "session-1", textLanguage: "en", break: { status: "not-requested", canRequestBreak: true }, tasks: [] };
   const reconnect = {
     id: "event-2", sessionId: "session-1",
     occurredAt: "2026-08-21T01:01:00Z",
-    event: { type: "snapshot", reason: "reconnected", snapshot: { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [voiceTask] } },
+    event: { type: "snapshot", reason: "reconnected", snapshot: { transport: "active", sessionId: "session-1", textLanguage: "en", break: { status: "not-requested", canRequestBreak: true }, tasks: [voiceTask] } },
   } as const satisfies ProviderEventEnvelope<"voice">;
 
   it("accepts a reconnect snapshot carrying the missed assignment", () => {
@@ -237,7 +237,7 @@ describe("assertBreakFollowsItsRequests", () => {
   const state = (status: BreakStatus, over: Record<string, unknown> = {}, id: string = status): ProviderEventEnvelope<"voice"> =>
     ({ id, sessionId: "session-1", occurredAt: at, event: { type: "break-state", break: { status, canRequestBreak: true, ...(status === "on-break" || status === "starting-after-task" ? { type: "break" } : {}), ...over } } }) as ProviderEventEnvelope<"voice">;
   const rulesOf = (run: () => void): string[] => { try { run(); return []; } catch (error) { return (error as { violations?: { rule: string }[] }).violations?.map(v => v.rule) ?? [String(error)]; } };
-  const idle: Snapshot<"voice"> = { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [] };
+  const idle: Snapshot<"voice"> = { transport: "active", sessionId: "session-1", textLanguage: "en", break: { status: "not-requested", canRequestBreak: true }, tasks: [] };
 
   it("accepts every move the guide describes", () => {
     // Asked, decided, committed while working, begun when the work ended, ended.
@@ -288,7 +288,7 @@ describe("assertAudioFollowsTheTask", () => {
   it("rejects audio events on non-voice tasks without changing their state", () => {
     for (const channel of ["chat", "email"] as const) {
       const work: Task = { ...voiceTask, channel, capabilities: {}, browsers: [], phase: "in-progress" };
-      const initial: Snapshot = { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [work] };
+      const initial: Snapshot = { transport: "active", sessionId: "session-1", textLanguage: "en", break: { status: "not-requested", canRequestBreak: true }, tasks: [work] };
       expect(rulesOf(() => assertAudioFollowsTheTask([audioReady(), audioEnded, ended], initial))).toEqual([
         "stream.taskAudio.channel", "stream.taskAudio.channel",
       ]);
@@ -298,7 +298,7 @@ describe("assertAudioFollowsTheTask", () => {
   it("accepts a call offered, started, made ready, whose audio ends, completing, then ending", () => {
     expect(rulesOf(() => assertAudioFollowsTheTask([offered(), updated("in-progress"), audioReady(), audioEnded, updated("completing", "e5"), ended]))).toEqual([]);
     // A snapshot may carry the task in with its audio ready; connecting back puts audio back and it ends again.
-    expect(rulesOf(() => assertAudioFollowsTheTask([audioEnded, updated("completing"), connectingBack("e5"), audioReady("e5b"), { ...audioEnded, id: "e6" }, updated("completing", "e7"), ended], { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [{ ...call("in-progress"), audio: "started" }] }))).toEqual([]);
+    expect(rulesOf(() => assertAudioFollowsTheTask([audioEnded, updated("completing"), connectingBack("e5"), audioReady("e5b"), { ...audioEnded, id: "e6" }, updated("completing", "e7"), ended], { transport: "active", sessionId: "session-1", textLanguage: "en", break: { status: "not-requested", canRequestBreak: true }, tasks: [{ ...call("in-progress"), audio: "started" }] }))).toEqual([]);
   });
 
   it("refuses a task that completes around its audio: completing while the audio the stream holds is still started", () => {
@@ -373,7 +373,7 @@ describe("assertAudioFollowsTheTask", () => {
 
   it("holds a resync snapshot to what the stream knew: no phase backwards, and no audio forgotten on a task still at work", () => {
     const resync = (task: Record<string, unknown>, id = "s1") => ({ id, sessionId: "session-1", occurredAt: at,
-      event: { type: "snapshot", reason: "reconnected", snapshot: { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [task] } } }) as unknown as ProviderEventEnvelope<"voice">;
+      event: { type: "snapshot", reason: "reconnected", snapshot: { transport: "active", sessionId: "session-1", textLanguage: "en", break: { status: "not-requested", canRequestBreak: true }, tasks: [task] } } }) as unknown as ProviderEventEnvelope<"voice">;
     // A snapshot that carries the task at work without its audio lost state.
     expect(rulesOf(() => assertAudioFollowsTheTask([offered(), updated("in-progress"), audioReady(), resync(call("in-progress"))]))).toEqual(["stream.snapshot.audio"]);
     expect(rulesOf(() => assertAudioFollowsTheTask([offered(), updated("in-progress"), audioReady(), resync({ ...call("paused") })]))).toEqual(["stream.snapshot.audio"]);
@@ -527,7 +527,7 @@ describe("TaskStream holds a record once read", () => {
   const update = (steps: unknown[] | undefined): ProviderEventEnvelope<"voice"> =>
     ({ id: "e1", sessionId: "session-1", occurredAt: at, event: { type: "task-updated", task: withRecord(steps) } });
   const resync = (steps: unknown[] | undefined): ProviderEventEnvelope<"voice"> =>
-    ({ id: "s1", sessionId: "session-1", occurredAt: at, event: { type: "snapshot", reason: "reconnected", snapshot: { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [withRecord(steps)] } } });
+    ({ id: "s1", sessionId: "session-1", occurredAt: at, event: { type: "snapshot", reason: "reconnected", snapshot: { transport: "active", sessionId: "session-1", textLanguage: "en", break: { status: "not-requested", canRequestBreak: true }, tasks: [withRecord(steps)] } } });
 
   it("lets a record grow or stand, and refuses its loss on an update", () => {
     expect(rulesOf(seeded([answered]).apply(update([answered, held])))).toEqual([]);
@@ -576,7 +576,7 @@ describe("TaskStream holds terms once read", () => {
 
   it("holds a snapshot to the same rule: a resync may not say a task lost the terms it had", () => {
     const resync = (capabilitySource: Task["capabilitySource"]): ProviderEventEnvelope<"voice"> =>
-      ({ id: "s1", sessionId: "session-1", occurredAt: at, event: { type: "snapshot", reason: "reconnected", snapshot: { transport: "active", sessionId: "session-1", break: { status: "not-requested", canRequestBreak: true }, tasks: [{ ...voiceTask, capabilitySource }] } } });
+      ({ id: "s1", sessionId: "session-1", occurredAt: at, event: { type: "snapshot", reason: "reconnected", snapshot: { transport: "active", sessionId: "session-1", textLanguage: "en", break: { status: "not-requested", canRequestBreak: true }, tasks: [{ ...voiceTask, capabilitySource }] } } });
     expect(rulesOf(seeded("queue").apply(resync("not-yet-read")))).toEqual(["stream.snapshot.capabilitySource"]);
     expect(rulesOf(seeded("nobody").apply(resync("not-yet-read")))).toEqual(["stream.snapshot.capabilitySource"]);
     // The control: a snapshot may bring or restate the terms.
@@ -860,6 +860,7 @@ const conformingManifest = {
 const conformingSnapshot = {
   transport: "active",
   sessionId: "session-1",
+  textLanguage: "en",
   providerTime: "2026-08-21T09:00:00Z",
   break: { status: "not-requested", canRequestBreak: true },
   shift: { signedInAt: "2026-08-21T08:58:12Z", talkSeconds: 4210, holdSeconds: 305, breakSeconds: 900, tasksHandled: 12 },
@@ -899,6 +900,7 @@ const conformingSnapshot = {
 const minimalSnapshot = {
   transport: "active",
   sessionId: "session-1",
+  textLanguage: "en",
   providerTime: "2026-08-21T09:00:00Z",
   break: { status: "not-requested", canRequestBreak: true },
   tasks: [],
