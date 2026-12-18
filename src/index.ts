@@ -150,14 +150,15 @@ export interface PhoneState {
   channels?: PhoneChannel[];
 }
 
-/** Every idle capability a provider may declare. Only voice may `dial` or keep a `callHistory`. */
-export const IDLE_CAPABILITIES = ["dial", "personalBrowser", "calendar", "contacts", "callHistory", "colleagueChat"] as const;
+/** Every idle capability a provider may declare. Only voice may `dial`, `scheduleCall` or keep a `callHistory`. */
+export const IDLE_CAPABILITIES = ["dial", "scheduleCall", "personalBrowser", "calendar", "contacts", "callHistory", "colleagueChat"] as const;
 
 export type IdleCapability = (typeof IDLE_CAPABILITIES)[number];
 
 /** What Omni calls each idle capability. */
 export const IDLE_CAPABILITY_UI = {
   dial: "Dialpad",
+  scheduleCall: "Schedule a call",
   personalBrowser: "Browser",
   calendar: "Calendar",
   contacts: "Contacts",
@@ -171,7 +172,9 @@ export type IdleCapabilities<C extends Channel = Channel> = {
   calendar?: true;
   contacts?: true;
   colleagueChat?: ColleagueChatCapability;
-} & (C extends "voice" ? { dial?: DialCapability; callHistory?: true } : { dial?: never; callHistory?: never });
+} & (C extends "voice"
+  ? { dial?: DialCapability; scheduleCall?: DialCapability; callHistory?: true }
+  : { dial?: never; scheduleCall?: never; callHistory?: never });
 
 /** A BCP 47 language tag: `en`, `hi`, `en-IN`. */
 export type LanguageTag = string;
@@ -1120,6 +1123,18 @@ export interface DialRequest {
 /** `dialling` says accepted and being placed, nothing more; the outcome arrives on `dial-outcome`. */
 export type DialResult =
   | { status: "dialling"; dialId: DialId }
+  | { status: "failed"; failure: ProtocolFailure };
+
+/** A call booked from the idle calendar, with no task open: whom, when, and the agent's note. */
+export interface ScheduleCallRequest {
+  destination: string;
+  at: IsoTimestamp;
+  note?: string;
+}
+
+/** `applied` says the call is on the calendar; the `calendar-updated` showing it follows within `settleMs`. */
+export type ScheduleCallResult =
+  | { status: "applied" }
   | { status: "failed"; failure: ProtocolFailure };
 
 // ---------------------------------------------------------------------------
@@ -2117,6 +2132,8 @@ export interface Connection<C extends Channel = Channel> {
   getUserDetails?(ids: UserId[]): Promise<User[]>;
   /** Required when the manifest declares `idleCapabilities.dial`. */
   dial?(request: DialRequest): Promise<DialResult>;
+  /** Required when the manifest declares `idleCapabilities.scheduleCall`. */
+  scheduleCall?(request: ScheduleCallRequest): Promise<ScheduleCallResult>;
   /** Required when the manifest declares `idleCapabilities.callHistory`. */
   getCallHistory?(request: CallHistoryRequest): Promise<CallHistoryResult>;
   /** Required of every chat and email provider. */

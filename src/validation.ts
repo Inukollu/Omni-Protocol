@@ -185,8 +185,8 @@ true satisfies [keyof IdleCapabilities<"voice">] extends [IdleCapability]
 /** Idle capabilities each channel may declare. Only voice may dial. */
 const IDLE_CAPABILITIES_BY_CHANNEL: Readonly<Record<Channel, readonly string[]>> = {
   voice: IDLE_CAPABILITIES,
-  chat: IDLE_CAPABILITIES.filter(name => name !== "dial" && name !== "callHistory"),
-  email: IDLE_CAPABILITIES.filter(name => name !== "dial" && name !== "callHistory"),
+  chat: IDLE_CAPABILITIES.filter(name => name !== "dial" && name !== "scheduleCall" && name !== "callHistory"),
+  email: IDLE_CAPABILITIES.filter(name => name !== "dial" && name !== "scheduleCall" && name !== "callHistory"),
 };
 
 const isChannel = (value: string): value is Channel => (CHANNELS as readonly string[]).includes(value);
@@ -396,6 +396,16 @@ function validateIdleCapabilities(value: unknown, channel: string, path: string,
       into.oneOf(value.dial.destinations, DIAL_DESTINATION_POLICIES,
         "manifest.dial.destinations", `${path}.dial.destinations`);
     }
+  }
+  if (value.scheduleCall !== undefined) {
+    if (!isPlainObject(value.scheduleCall)) {
+      into.add("manifest.scheduleCall.shape", `${path}.scheduleCall`, "scheduleCall must be an object when present");
+    } else {
+      into.oneOf(value.scheduleCall.destinations, DIAL_DESTINATION_POLICIES,
+        "manifest.scheduleCall.destinations", `${path}.scheduleCall.destinations`);
+    }
+    into.require(value.calendar === true, "manifest.scheduleCall.calendar", `${path}.scheduleCall`,
+      "a booked call lands on the calendar: declare calendar with it");
   }
   if (value.colleagueChat !== undefined) {
     if (!isPlainObject(value.colleagueChat)) {
@@ -3374,10 +3384,35 @@ export function validateTaskCommand(command: unknown, task?: unknown, path = "co
   return into.violations;
 }
 
+/**
+ * What a call booked from the idle calendar needs: a destination, a time and at most a note, held to
+ * the manifest's `scheduleCall` where one is given.
+ */
+export function validateScheduleCallRequest(request: unknown, manifest?: unknown, path = "scheduleCall"): ProtocolViolation[] {
+  const into = new Collector();
+  if (!isPlainObject(request)) {
+    into.add("scheduleCall.shape", path, "scheduleCall takes { destination, at, note? }");
+    return into.violations;
+  }
+  for (const field of Object.keys(request)) {
+    into.require(["destination", "at", "note"].includes(field), "scheduleCall.field", `${path}.${field}`,
+      `scheduleCall carries a destination, a time and a note, not ${field}`);
+  }
+  into.filled(request.destination, "scheduleCall.destination", `${path}.destination`, "a booked call names the number it is for");
+  into.timestamp(request.at, "scheduleCall.at", `${path}.at`);
+  if (request.note !== undefined) into.filled(request.note, "scheduleCall.note", `${path}.note`, "a note must not be empty when present");
+  if (manifest !== undefined) {
+    const declared = isPlainObject(manifest) && isPlainObject(manifest.idleCapabilities) ? manifest.idleCapabilities.scheduleCall : undefined;
+    into.require(declared !== undefined, "scheduleCall.capability", path, "the manifest does not declare scheduleCall");
+  }
+  return into.violations;
+}
+
 /** The connection methods whose results `validateResult` knows. */
 export type ResultMethod =
   | "execute"
   | "dial"
+  | "scheduleCall"
   | "setCapacity"
   | "requestBreak"
   | "commitBreak"
@@ -3396,6 +3431,7 @@ export type ResultMethod =
 const RESULT_STATUSES: Record<ResultMethod, { success: string; failure: string | undefined }> = {
   execute: { success: "applied", failure: "failed" },
   dial: { success: "dialling", failure: "failed" },
+  scheduleCall: { success: "applied", failure: "failed" },
   // A statement, not a request: taken, never refused.
   setCapacity: { success: "applied", failure: undefined },
   requestBreak: { success: "requested", failure: "failed" },
