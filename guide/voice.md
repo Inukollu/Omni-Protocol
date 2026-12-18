@@ -385,7 +385,10 @@ A booked call lands on the calendar, so `scheduleCall` needs `calendar`
 `any-number`, a number the agent types as well.
 
 ```ts
-scheduleCall({ destination: "+919876543210", at: "2026-12-22T10:00:00Z", note: "Call back about the refund" })
+// Present where the manifest declares scheduleCall.
+declare const scheduleCall: NonNullable<Connection<"voice">["scheduleCall"]>;
+
+await scheduleCall({ destination: "+919876543210", at: "2026-12-22T10:00:00Z", note: "Call back about the refund" })
 ```
 
 - `destination` is the number the agent picked from contacts or call history, or typed
