@@ -2159,7 +2159,8 @@ describe("who is on the call", () => {
     expect(onCall([{ ...party, held: true, consulting: true }])).toEqual(["task.onCall.consulting.unexpected"]);
     expect(onCall([{ ...party, held: true }, consulted, { ...consulted, contactId: "c-20" }])).toEqual(["task.onCall.consulting.single"]);
     expect(onCall([party, consulted])).toEqual(["task.onCall.consulting.held"]);
-    expect(onCall([consulted])).toEqual(["task.onCall.consulting.held"]);
+    // The party hung up on hold: the new call carries on.
+    expect(onCall([agent, consulted])).toEqual([]);
     expect(onCall([{ ...added, dialId: "" }])).toEqual(["task.onCall.dialId"]);
     expect(onCall([{ ...added, label: "" }])).toEqual(["task.onCall.label"]);
     expect(onCall([party, party])).toEqual(["task.onCall.party.single"]);
@@ -2574,6 +2575,9 @@ describe("validateTaskCommand", () => {
     expect(cmd({ type: "remove-from-call", contactId: "c-17" }, consulting(contactsOnly))).toEqual([]);
     expect(cmd({ type: "remove-from-call", party: true }, consulting(contactsOnly))).toEqual(["command.capability.removeFromCall"]);
     expect(cmd({ type: "remove-from-call", contactId: "c-17" }, consulting({ hold: true, newCall: { lockedBy: "team" } }))).toEqual(["command.capability.removeFromCall"]);
+    // With the party gone, the consulted person is the last one: the agent ends their part.
+    const partyGone = { ...held(contactsOnly, "in-progress"), onCall: [{ role: "added", contactId: "c-17", stage: "joined", dialId: "dial-3", consulting: true, since }] };
+    expect(cmd({ type: "remove-from-call", contactId: "c-17" }, partyGone)).toEqual(["command.removeFromCall.alone"]);
   });
 
   it("lets a remove take one person off a call with somebody else still on it, never the last", () => {

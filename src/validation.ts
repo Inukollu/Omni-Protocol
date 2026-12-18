@@ -1174,8 +1174,8 @@ function validateOnCall(value: unknown, channel: string, path: string, into: Col
   into.require(parties <= 1, "task.onCall.party.single", path, "a call has one party; a second is somebody else's role");
   into.require(consulting <= 1, "task.onCall.consulting.single", path, "one new call at a time");
   if (consulting > 0) {
-    into.require(value.some(entry => isPlainObject(entry) && entry.role === "party" && entry.held === true), "task.onCall.consulting.held", path,
-      "a new call lasts while the party waits on hold: it ends before they are resumed, and with them if they leave");
+    into.require(value.every(entry => !isPlainObject(entry) || entry.role !== "party" || entry.held === true), "task.onCall.consulting.held", path,
+      "the party waits on hold while the agent consults: the new call ends before they are resumed");
   }
 }
 

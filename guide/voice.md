@@ -332,7 +332,7 @@ is sent (`command.newCall.number.contactsOnly`), and a new call names one of the
 ended arrives on `dial-outcome` under the same `dialId`. There is no `task-offered`, no second
 task, no record or wrap of its own, and nothing counts against the agent's capacity: the agent is
 on one call, with its party on hold. One entry is consulting at a time
-(`task.onCall.consulting.single`), and only while the party is on hold
+(`task.onCall.consulting.single`), and the party stays on hold while it is
 (`task.onCall.consulting.held`).
 
 ```ts
@@ -345,8 +345,10 @@ onCall: [
 **The agent ends the new call, then resumes the party.** `remove-from-call` naming the consulting
 entry ends it; `newCall` alone allows that, since ending a call is part of placing it. `resume` is
 held back while the entry is on (`command.resume.consulting`), so the party never joins a call
-they were not meant to hear. If the party hangs up while on hold, the call ends as any call does,
-and the new call ends with it.
+they were not meant to hear. If the party hangs up while on hold, the new call carries on: the
+party's entry goes, nobody is held, and the task returns to `in-progress` with the agent and the
+person called. The agent ends it as any call with one person left, with `end-call`. If the person
+called hangs up, their entry goes and the agent resumes the party.
 
 ## Idle actions
 
