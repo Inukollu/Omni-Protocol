@@ -765,6 +765,7 @@ type TaskHistoryStep = {
   at: IsoTimestamp;
   dialId?: DialId;
   contactId?: string;
+  outcome?: DialOutcome;
   seconds?: DurationSeconds;
   by?: UserId;
   mutedBy?: MutedBy;
@@ -1742,7 +1743,7 @@ const DEFAULT_HISTORY_STEP_LABELS = {
   transferred: "Transferred",
   added: "Added",
   unanswered: "No answer",
-  "connected-back": "Reconnected",
+  "connected-back": "Called back",
   "callback-requested": "Callback requested",
 } as const satisfies Readonly<Record<HistoryStep, string>>;
 ```

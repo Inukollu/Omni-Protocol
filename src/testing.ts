@@ -1345,15 +1345,25 @@ export class TaskStream {
   /** The dials the test placed that never got their outcome. */
   dialsWithoutOutcome(): string[] { return [...this.placedHere].filter(id => this.dials.get(id) === "placed"); }
 
-  private noteDials(task: unknown): void {
+  // How each dial ended, as its dial-outcome said and as the record says.
+  private readonly announced = new Map<string, unknown>();
+  private readonly recorded = new Map<string, unknown>();
+
+  private noteDials(task: unknown, at?: string, refuse?: (rule: string, where: string, message: string) => void): void {
     if (!isRecord(task)) return;
-    const entries = [
-      ...(Array.isArray(task.onCall) ? task.onCall : []),
-      ...(isRecord(task.history) && Array.isArray(task.history.steps) ? task.history.steps : []),
-    ];
-    for (const entry of entries) {
+    const steps = isRecord(task.history) && Array.isArray(task.history.steps) ? task.history.steps : [];
+    for (const entry of [...(Array.isArray(task.onCall) ? task.onCall : []), ...steps]) {
       if (isRecord(entry) && typeof entry.dialId === "string") this.dialled(entry.dialId);
     }
+    steps.forEach((entry, index) => {
+      if (!isRecord(entry) || typeof entry.dialId !== "string" || entry.outcome === undefined) return;
+      const said = this.announced.get(entry.dialId);
+      if (refuse !== undefined && said !== undefined && said !== entry.outcome) {
+        refuse("stream.history.outcome", `${at}.history.steps[${index}].outcome`,
+          `${entry.dialId} ended as ${String(said)} on its dial-outcome, and the record says ${String(entry.outcome)}: they say the same`);
+      }
+      this.recorded.set(entry.dialId, entry.outcome);
+    });
   }
 
   /** Names an event's assignment as ended or unknown; either way the event is not applied. */
@@ -1492,7 +1502,7 @@ export class TaskStream {
         this.assignments.add(id);
         this.offered.add(id);
         this.tasks.set(id, TaskStream.stated(event.task));
-        this.noteDials(event.task);
+        this.noteDials(event.task, `${at}.task`, refuse);
         this.holdCountdowns(id, event.task, isRecord(envelope) ? envelope.occurredAt : undefined, `${at}.task`, refuse);
         break;
       }
@@ -1566,7 +1576,7 @@ export class TaskStream {
           }
           this.tasks.set(id, next);
         }
-        this.noteDials(event.task);
+        this.noteDials(event.task, `${at}.task`, refuse);
         break;
       case "task-audio-started":
         ruleTested("stream.taskAudioStarted.beforeWork", "stream.taskAudioStarted.duplicate", "stream.taskAudio.channel", "stream.assignment.ended", "stream.assignment.unknown");
@@ -1653,6 +1663,13 @@ export class TaskStream {
           refuse("stream.dialOutcome.duplicate", `${at}.dialId`, `${event.dialId} already has its outcome; a dial ends once`);
         }
         this.dials.set(event.dialId, event.outcome === "answered" ? "answered" : "ended");
+        ruleTested("stream.history.outcome");
+        const recorded = this.recorded.get(event.dialId);
+        if (recorded !== undefined && recorded !== event.outcome) {
+          refuse("stream.history.outcome", `${at}.outcome`,
+            `the record says ${event.dialId} ended as ${String(recorded)}, and its dial-outcome says ${String(event.outcome)}: they say the same`);
+        }
+        this.announced.set(event.dialId, event.outcome);
         break;
       }
       default:

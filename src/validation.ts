@@ -19,6 +19,7 @@ import {
   BREAK_TYPES,
   BROWSER_ISOLATION_SCHEMES,
   HISTORY_STEPS_THAT_DIAL,
+  HISTORY_STEPS_WITH_OUTCOME,
   IDLE_CAPABILITIES,
   OMNI_FAILURE_CODES,
   OMNI_SUPPORTED_PROTOCOL_VERSIONS,
@@ -1016,7 +1017,7 @@ function validateTaskAttributes(value: unknown, path: string, into: Collector, l
 /** Steps that belong to a call or a chat, and never to an email. */
 const NOT_EMAIL_STEPS: readonly HistoryStep[] = ["held", "muted", "added", "unanswered", "connected-back", "callback-requested"];
 
-function validateHistory(value: unknown, path: string, into: Collector, task: { phase?: unknown; audio?: unknown; channel?: string } = {}): void {
+function validateHistory(value: unknown, path: string, into: Collector, task: { phase?: unknown; audio?: unknown; channel?: string; onCall?: unknown } = {}): void {
   if (value === undefined) return;
   if (!isPlainObject(value)) {
     into.add("task.history.shape", path, "history must be an object with its steps when present");
@@ -1037,6 +1038,7 @@ function validateHistory(value: unknown, path: string, into: Collector, task: { 
     return;
   }
   let previous: number | undefined;
+  const outcomes = new Map<unknown, unknown>();
   value.steps.forEach((entry: unknown, index: number) => {
     const at = `${path}.steps[${index}]`;
     if (!isPlainObject(entry)) {
@@ -1093,7 +1095,42 @@ function validateHistory(value: unknown, path: string, into: Collector, task: { 
           `${describeValue(entry.step)} dialled nothing; ${field} belongs on transferred, added, or unanswered`);
       }
     }
+    validateStepOutcome(entry, at, into, task.onCall, outcomes);
   });
+}
+
+/** How a dialling step's dial ended: stated once it ended, never while a reconnect still rings. */
+function validateStepOutcome(entry: Record<string, unknown>, at: string, into: Collector, onCall: unknown, outcomes: Map<unknown, unknown>): void {
+  const ends = (HISTORY_STEPS_WITH_OUTCOME as readonly unknown[]).includes(entry.step);
+  if (entry.outcome !== undefined) {
+    if (!into.oneOf(entry.outcome, DIAL_OUTCOMES, "task.history.outcome", `${at}.outcome`)) return;
+    if (!into.require(ends, "task.history.outcome.unexpected", `${at}.outcome`,
+      `${describeValue(entry.step)} ends no dial; outcome belongs on added, unanswered, or connected-back`)) return;
+  }
+  if (!ends) return;
+  const ringing = entry.step === "connected-back" && isFilled(entry.dialId) && Array.isArray(onCall) && onCall.some(person =>
+    isPlainObject(person) && person.role === "party" && person.stage === "ringing" && person.dialId === entry.dialId);
+  if (ringing) {
+    into.require(entry.outcome === undefined, "task.history.outcome.ringing", `${at}.outcome`,
+      "the reconnect still rings on onCall, so its dial has not ended: outcome is stated once it has");
+    return;
+  }
+  if (!into.require(entry.outcome !== undefined, "task.history.outcome.required", `${at}.outcome`,
+    `${describeValue(entry.step)} ends a dial, so it says how: the outcome its dial-outcome stated`)) return;
+  if (entry.step === "added") {
+    into.require(entry.outcome === "answered", "task.history.outcome.added", `${at}.outcome`,
+      "added is somebody brought onto the call: their dial was answered");
+  }
+  if (entry.step === "unanswered") {
+    into.require(entry.outcome !== "answered", "task.history.outcome.unanswered", `${at}.outcome`,
+      "unanswered is a dial that reached nobody: its outcome is any but answered");
+  }
+  if (isFilled(entry.dialId)) {
+    const stated = outcomes.get(entry.dialId);
+    into.require(stated === undefined || stated === entry.outcome, "task.history.outcome.agrees", `${at}.outcome`,
+      `${String(entry.dialId)} ended once, as ${describeValue(stated)}: every step of that dial says the same`);
+    outcomes.set(entry.dialId, entry.outcome);
+  }
 }
 
 /** Present only while consulting, and only on voice: elsewhere there is nobody to consult. */
@@ -1396,7 +1433,7 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
   }
   if (context.member !== true) validateBrowsers(task.browsers, `${path}.browsers`, into);
   validateTaskAttributes(task.attributes, `${path}.attributes`, into, context.levels);
-  validateHistory(task.history, `${path}.history`, into, { phase: task.phase, audio: task.audio, channel: context.channel });
+  validateHistory(task.history, `${path}.history`, into, { phase: task.phase, audio: task.audio, channel: context.channel, onCall: task.onCall });
   if (context.channel === "voice" && (task.phase === "in-progress" || task.phase === "paused")) {
     into.require(isPlainObject(task.history) && Array.isArray(task.history.steps)
       && task.history.steps.some((entry: unknown) => isPlainObject(entry) && entry.step === "answered"),
