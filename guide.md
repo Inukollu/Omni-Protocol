@@ -987,8 +987,8 @@ is held with `validateSendResult`, every other command's with `validateResult`.
 
 ### Who decides what an agent may do
 
-An agent computer has two managers, not one. **The queue** — a process, a work type — is owned by a
-process manager and **allows** a set of capabilities: hold, connect back, dial, add to call,
+An agent computer has two managers, not one. **The queue** — the line of work a task arrives on — is
+owned by whoever runs it and **allows** a set of capabilities: hold, connect back, dial, add to call,
 whether the number is visible, the actions it offers, the skills it needs. **The people** are
 managed through the organisation's structure — a team, a location, the organisation itself, in
 whatever combination the structure defines for a person — and **decide** per capability within
@@ -1729,7 +1729,7 @@ agent's languages:
 ```ts
 const DEFAULT_HISTORY_STEP_LABELS = {
   arrived: "Incoming call",
-  "self-service": "Self-service",
+  "self-service": "In the phone menu",
   queued: "Queued",
   offered: "Offered",
   answered: "Answered",
@@ -1737,7 +1737,7 @@ const DEFAULT_HISTORY_STEP_LABELS = {
   muted: "Muted",
   transferred: "Transferred",
   added: "Added",
-  unanswered: "Unanswered",
+  unanswered: "No answer",
   "connected-back": "Reconnected",
   "callback-requested": "Callback requested",
 } as const satisfies Readonly<Record<HistoryStep, string>>;
@@ -1761,14 +1761,14 @@ const DEFAULT_TASK_PHASE_LABELS = {
     pending: "Incoming Chat",
     confirmed: "Accepted",
     "in-progress": "In Chat",
-    paused: "Paused",
+    paused: "On Hold",
     completing: "Wrap-up",
   },
   email: {
     pending: "Assigned",
     confirmed: "Accepted",
     "in-progress": "Working",
-    paused: "Paused",
+    paused: "Set Aside",
     completing: "Wrap-up",
   },
 } as const satisfies {
@@ -2629,7 +2629,8 @@ languages that person reads: `languages`, BCP 47 tags in order of preference, on
 the same value in each. It is stated, never assumed, as the zone is, and never empty. The
 provider's own default is the fallback only when no tag it was given matches. The provider picks a language the way
 `localizedText()` does -- each tag whole, then without its last subtag, in the agent's order -- and
-words its messages in the first it has. The harness holds the host to the shape (`validateLanguages`).
+words its messages in the first it has. Each is a full, plain sentence for the agent, never a code
+or a system's internal name. The harness holds the host to the shape (`validateLanguages`).
 
 ### Who the agent is
 
@@ -3115,8 +3116,8 @@ and not for ever: `applied` to a `complete` says the
 provider has completed the task, and its `task-ended` follows within the
 manifest's `settleMs`. A provider never answers `applied` for a completion it has not yet
 performed. Past the bound the agent application calls `snapshot()`: a snapshot still carrying the task is a task
-held open by a provider that said it was done, and the agent computer shows it as unsettled -- "Completing...
-the provider has not confirmed" -- naming the command; a snapshot no longer carrying it clears the
+held open by a provider that said it was done, and the agent computer shows it as unsettled -- "Closing this call...
+not confirmed yet" -- naming the command; a snapshot no longer carrying it clears the
 task. The test holds a provider to the same bound
 (`test.completion.unsettled`). The `task-audio-ended` event and the `completing` phase are likewise
 non-terminal. A replacement
@@ -3309,7 +3310,7 @@ Whether two sessions declare the same capabilities, field by field — key order
 ### `historySpans(steps)`
 
 Groups a record's consecutive entries of one step into a `HistorySpan` each — `step`, the first
-entry's `at`, and the `entries` themselves — so every agent application shows *Self-service*
+entry's `at`, and the `entries` themselves — so every agent application shows *In the phone menu*
 once where the record has two self-service entries in a row, with each entry's own `seconds`.
 A span states no total. Only neighbours are grouped: a hold, an answer and another hold
 are three spans. See **Shown as spans** in `guide/agent.md`.

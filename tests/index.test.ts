@@ -78,6 +78,8 @@ describe("Omni protocol", () => {
       expect(DEFAULT_TASK_TYPE_PRESENTATION[channel].singular).not.toBe(DEFAULT_TASK_TYPE_PRESENTATION[channel].plural);
     }
     expect(DEFAULT_TASK_PHASE_LABELS.voice["in-progress"]).toBe("On Call");
+    expect(DEFAULT_TASK_PHASE_LABELS.chat.paused).toBe("On Hold");
+    expect(DEFAULT_TASK_PHASE_LABELS.email.paused).toBe("Set Aside");
     expect(DEFAULT_TASK_TYPE_PRESENTATION.email).toEqual({ singular: "Email", plural: "Emails", referenceLabel: "Email ID" });
   });
 
@@ -87,6 +89,8 @@ describe("Omni protocol", () => {
     for (const label of Object.values(DEFAULT_HISTORY_STEP_LABELS)) expect(label.trim()).not.toBe("");
     expect(DEFAULT_HISTORY_STEP_LABELS.arrived).toBe("Incoming call");
     expect(DEFAULT_HISTORY_STEP_LABELS["connected-back"]).toBe("Reconnected");
+    expect(DEFAULT_HISTORY_STEP_LABELS["self-service"]).toBe("In the phone menu");
+    expect(DEFAULT_HISTORY_STEP_LABELS.unanswered).toBe("No answer");
   });
 });
 

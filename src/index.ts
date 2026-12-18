@@ -2196,11 +2196,11 @@ export const DEFAULT_TASK_PHASE_LABELS = {
   },
   chat: {
     pending: "Incoming Chat", confirmed: "Accepted",
-    "in-progress": "In Chat", paused: "Paused", completing: "Wrap-up",
+    "in-progress": "In Chat", paused: "On Hold", completing: "Wrap-up",
   },
   email: {
     pending: "Assigned", confirmed: "Accepted",
-    "in-progress": "Working", paused: "Paused", completing: "Wrap-up",
+    "in-progress": "Working", paused: "Set Aside", completing: "Wrap-up",
   },
 } as const satisfies {
   // Preview is voice only.
@@ -2216,8 +2216,8 @@ export const DEFAULT_TASK_TYPE_PRESENTATION = {
 } as const satisfies Readonly<Record<Channel, { singular: string; plural: string; referenceLabel: string }>>;
 
 export const DEFAULT_HISTORY_STEP_LABELS = {
-  arrived: "Incoming call", "self-service": "Self-service", queued: "Queued", offered: "Offered", answered: "Answered", held: "On hold",
-  muted: "Muted", transferred: "Transferred", added: "Added", unanswered: "Unanswered",
+  arrived: "Incoming call", "self-service": "In the phone menu", queued: "Queued", offered: "Offered", answered: "Answered", held: "On hold",
+  muted: "Muted", transferred: "Transferred", added: "Added", unanswered: "No answer",
   "connected-back": "Reconnected", "callback-requested": "Callback requested",
 } as const satisfies Readonly<Record<HistoryStep, string>>;
 

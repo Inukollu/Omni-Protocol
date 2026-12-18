@@ -47,7 +47,7 @@ publication that carried them and restated on every later one, and exactly one t
 
 The agent may press Call early in either fixed-preparation dialing mode, or at any time in
 `waits` mode. With `waits`, the countdown is a preparation target, not an expiry: when it reaches
-zero the UI says "Waiting for agent" and keeps Call available. There is no automatic task-ended,
+zero the UI says "Ready when you are: press Call" and keeps Call available. There is no automatic task-ended,
 completion, dialing or phase change. No repeating timer action occurs on later snapshots. This differs
 from unlimited preparation only by displaying a preparation target. Elapsed preparation must not withdraw the task. For `provider-dials` and `host-dials`, the deadline ends
 preparation and triggers initiation; it does not promise ringing, playable audio or customer
@@ -194,11 +194,11 @@ const immediateProviderCompletion = {
 | --- | --- | --- |
 | `decline` | Pending-task button: Decline | The provider can decline a pending voice offer. Omni shows it only when local policy also permits declining. |
 | `hold` | Primary toggle: Hold | Omni may issue voice-task `hold` and `resume` commands. Hold holds the caller: while the task is `paused` the party waits on hold and the agent keeps talking with everyone else on the call -- an added colleague, a lead who joined -- and `onCall` marks the party `held: true`. |
-| `endCall` | Primary button: End call | The provider ends the agent's channel and every channel the agent added; the caller continues on the provider's path. The task goes to its wrap. See **Ending a call, and removing one person from it**. |
-| `terminateCall` | Primary button: Terminate call | The provider ends the whole call: every channel on it, the agent's, the caller's, any colleague's and anyone else's. The task goes to its wrap. See **Ending a call, and removing one person from it**. |
+| `endCall` | Primary button: Leave call | The provider ends the agent's channel and every channel the agent added; the caller continues on the provider's path. The task goes to its wrap. See **Ending a call, and removing one person from it**. |
+| `terminateCall` | Primary button: End call for everyone | The provider ends the whole call: every channel on it, the agent's, the caller's, any colleague's and anyone else's. The task goes to its wrap. See **Ending a call, and removing one person from it**. |
 | `connectBack` | Completing-task button: Reconnect | Omni may have the provider connect the agent back to the task's party while the task is `completing`, returning it to `in-progress` on the same task. Not offered where there is no `completing` window: `provider-automatic` with a zero allowance completes the task at provider end. See **Connecting back during completion**. |
 | `schedule` | Secondary menu item: Schedule | Omni may put a follow-up for this party on the calendar, from the call or from its wrap: a time, and a note. See **Scheduling a follow-up** in `guide/agent.md`. |
-| `leadAssist` | Secondary menu item: Lead assist | Omni may ask a lead to join this call, with a note. The lead's decision reaches the agent on `Task.leadAssist`. See **Lead assist** in `guide/lead.md`. |
+| `leadAssist` | Secondary menu item: Ask a lead | Omni may ask a lead to join this call, with a note. The lead's decision reaches the agent on `Task.leadAssist`. See **Lead assist** in `guide/lead.md`. |
 | `addToCall` | Secondary button: Add to call | Omni may dial a contact or a typed number into the active call (`add-to-call`). |
 | `removeFromCall` | Secondary button: Remove, on a person on the call | Omni may take one person off the call (`remove-from-call`) -- an added entry, one still ringing included, which calls the dial off, or the party, leaving the agent with the colleague. Offered with or without `addToCall`. See **Ending a call, and removing one person from it**. |
 | `newCall` | Secondary button: New call | With the party on hold, Omni may call somebody else for a moment (`new-call`): a contact or, under `any-number`, a typed number. The new call is part of this task, and the party does not hear it. See **A new call from a call**. |
@@ -265,7 +265,7 @@ added colleague, a lead who joined -- end, and the caller continues on the path 
 provider decides: another IVR, a queue, a survey, or the end of the call. Gated by `endCall`.
 
 **Never from hold.** The caller is taken off hold first: the agent computer holds the command back
-while the task is `paused` (`command.endCall.held`) and shows End call disabled on hold. A provider
+while the task is `paused` (`command.endCall.held`) and shows Leave call disabled on hold. A provider
 that receives it anyway answers `failed` with `omni.on-hold`, so the agent application can say
 resume first. Resume, then end. `terminate-call` needs no such gate: it ends the caller's channel
 with the rest, held or not.
