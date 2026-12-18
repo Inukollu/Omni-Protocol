@@ -220,7 +220,9 @@ type IdleCapabilities<C extends Channel = Channel> = {
   calendar?: true;
   contacts?: true;
   colleagueChat?: ColleagueChatCapability;
-} & (C extends "voice" ? { dial?: DialCapability; callHistory?: true } : { dial?: never; callHistory?: never });
+} & (C extends "voice"
+  ? { dial?: DialCapability; scheduleCall?: DialCapability; callHistory?: true }
+  : { dial?: never; scheduleCall?: never; callHistory?: never });
 
 type Manifest<C extends Channel = Channel> = {
   id: string;
@@ -552,6 +554,16 @@ type DialRequest = {
 
 type DialResult =
   | { status: "dialling"; dialId: DialId }
+  | { status: "failed"; failure: ProtocolFailure };
+
+type ScheduleCallRequest = {
+  destination: string;
+  at: IsoTimestamp;
+  note?: string;
+};
+
+type ScheduleCallResult =
+  | { status: "applied" }
   | { status: "failed"; failure: ProtocolFailure };
 
 type PastCall = {
@@ -1545,6 +1557,7 @@ type Connection<C extends Channel = Channel> = {
 
   getUserDetails?(ids: UserId[]): Promise<User[]>;
   dial?(request: DialRequest): Promise<DialResult>;
+  scheduleCall?(request: ScheduleCallRequest): Promise<ScheduleCallResult>;
   getCallHistory?(request: CallHistoryRequest): Promise<CallHistoryResult>;
   getTaskMessages?(request: TaskMessagesRequest): Promise<MessagesPage<TaskMessage<C>>>;
   getAttachment?(request: AttachmentRequest): Promise<AttachmentResult>;
@@ -1582,11 +1595,12 @@ type Adapter<C extends Channel = Channel> = {
 ```ts
 const ALLOWED_BROWSER_URL_SCHEMES = ["http:", "https:"] as const;
 
-const IDLE_CAPABILITIES = ["dial", "personalBrowser", "calendar", "contacts", "callHistory", "colleagueChat"] as const;
+const IDLE_CAPABILITIES = ["dial", "scheduleCall", "personalBrowser", "calendar", "contacts", "callHistory", "colleagueChat"] as const;
 type IdleCapability = (typeof IDLE_CAPABILITIES)[number];
 
 const IDLE_CAPABILITY_UI = {
   dial: "Dialpad",
+  scheduleCall: "Schedule a call",
   personalBrowser: "Browser",
   calendar: "Calendar",
   contacts: "Contacts",
@@ -2041,7 +2055,7 @@ compile time.
 | `dialOutcomes` | Voice only. How a dial can end on this platform, as it distinguishes them: `answered` and at least one way of not reaching the destination. Required of a provider that dials at all — an idle dialpad, or tasks that add to the call, call back or place a new call — and a `dial-outcome` carries only a declared member. See **Every dial has an outcome** in `guide/voice.md`. |
 | `timeCheck` | `true`: implements `checkTime` and states `providerTime` on every snapshot. Required of a provider that publishes an instant the agent computer renders as a running duration -- a member's `since`, a break's `since`, a `listening[].since`, an `onCall.since`, a task's `completingSince`, a shift's `signedInAt`, the `answered` step of a call under way, or a hold or mute still running -- so every screen counts from the provider's clock (`manifest.timeCheck.required`). See **Every screen counts from the provider's clock** and **`checkTime`**. |
 | `runningStepReports` | The provider takes running reports of an agent application-performed step — `recordStep` with `seconds` so far and no `ended`. Omitted, the agent application sends exactly two reports per leg, when it began and when it ended, and a running one is refused. See **The agent application records what it performs** in `guide/agent.md`. |
-| `settleMs` | Required. How long after `applied` the wire shows what the provider did: the `task-ended` after a `complete`, the `calendar-updated` after a `schedule`. A positive whole number of milliseconds (`manifest.settleMs`). Stated per provider, since platforms settle at different speeds. See **`task-ended`**. |
+| `settleMs` | Required. How long after `applied` the wire shows what the provider did: the `task-ended` after a `complete`, the `calendar-updated` after a `schedule` or a `scheduleCall`. A positive whole number of milliseconds (`manifest.settleMs`). Stated per provider, since platforms settle at different speeds. See **`task-ended`**. |
 
 ### Authentication methods
 
@@ -2074,6 +2088,7 @@ task.
 | Capability | Channel | Omni UI | Contract |
 | --- | --- | --- | --- |
 | `dial` | Voice | Dialpad | Contributes an idle-dashboard dialpad and declares whether destinations are restricted to known contacts. |
+| `scheduleCall` | Voice | Schedule a call | Lets the agent book a call for later with no task open, from the calendar; declares whether destinations are restricted to known contacts. Needs `calendar`, and requires `scheduleCall`. See **Booking a call with no task open** in `guide/voice.md`. |
 | `personalBrowser` | Voice, chat, email | Browser | Contributes Omni's managed personal browser and its allowed URL patterns. |
 | `calendar` | Voice, chat, email | Calendar | Contributes an idle-dashboard calendar of callbacks and other scheduled activities from this provider. |
 | `contacts` | Voice, chat, email | Contacts | Contributes an idle-dashboard contact list populated by this provider. |
@@ -2166,8 +2181,10 @@ Allow-lists are contributions and blocks are vetoes.
 
 `calendar` is available to voice, chat, and email providers. It contributes a calendar to the idle
 dashboard for callbacks and other scheduled activities associated with that provider. Calendar is
-the provider's: Omni displays activities and, where a task offers `schedule`, asks the provider to
-create one -- see **Scheduling a follow-up** in `guide/agent.md` -- but cannot reschedule, cancel, or complete them.
+the provider's: Omni displays activities and asks the provider to create one -- where a task offers
+`schedule`, see **Scheduling a follow-up** in `guide/agent.md`; with no task open, where the manifest
+declares `scheduleCall`, see **Booking a call with no task open** in `guide/voice.md` -- but cannot
+reschedule, cancel, or complete them.
 
 ```ts
 idleCapabilities: { calendar: true }
@@ -2667,6 +2684,7 @@ surface in one place, and what obliges an adapter to implement each one.
 | `execute(request)` | Always. Every channel has commands no capability gates — see **Which commands need a capability** in `guide/agent.md`. |
 | `getUserDetails(ids)` | The adapter publishes any `UserId`: on a lead's `PendingPrompt.by`, on `Ban.by` where a person placed it, a team member list, `history[].by`, colleague chat, or an agent who wrote a chat message. A `User` carries `timeZone` where the provider knows where that person last signed in from, and omits it where it does not. |
 | `dial(request)` | The manifest declares `idleCapabilities.dial`, and with it `dialOutcomes`. |
+| `scheduleCall(request)` | The manifest declares `idleCapabilities.scheduleCall`. See **Booking a call with no task open** in `guide/voice.md`. |
 | `getCallHistory(request)` | The manifest declares `idleCapabilities.callHistory`. See **The agent's call history** in `guide/voice.md`. |
 | `findColleagues(request)`, `sendColleagueMessage(request)`, `markColleagueRead(request)`, `setColleagueTyping(request)` | The manifest declares `idleCapabilities.colleagueChat`. The four stand together. |
 | `getColleagueMessages(request)` | The manifest declares `idleCapabilities.colleagueChat` with `history`. See `guide/colleague-chat.md`. |
@@ -3326,6 +3344,7 @@ same exported checks are used by Omni and adapter tests.
 | `validateAuthenticationResult(result, method, path, { levels })` | What `start()` or `complete()` answered: a challenge or a rejection, a session or a rejection. A rejection's failure is held to its rules -- an `omni.` code the contract lists, and `omni.phone-not-permitted` never retryable. `validateAuthenticationFailure(failure)` is the same check on a failure alone. |
 | `validateRedirectUri(uri, path?)` | A host's fixed redirect URI in one of RFC 8252's forms: `https`, a reverse-domain private-use scheme, or loopback http to `127.0.0.1` or `[::1]`, with no fragment (`redirectUri.*`). |
 | `validateTaskCommand(command, task?, path, { levels })` | What a command needs to be issuable, against the task it names: its own shape -- a dial's `dialId`, an add's contact or number, a schedule's time, a remove naming exactly one person -- and, with the task, the capability the table above gates it on (`command.capability.<name>`, `.locked`), the phase it belongs to (`command.phase.*`, `command.phase.interaction` for every control on the call or the conversation), and the state that has to stand: a lead requested, somebody else still on the call (`command.removeFromCall.alone`), the caller off hold before the agent's part ends (`command.endCall.held`). An agent application validates before sending and an adapter before acting. |
+| `validateScheduleCallRequest(request, manifest?)` | A call booked with no task open: a destination, a time and at most a note, and with the manifest, a declared `scheduleCall` (`scheduleCall.capability`). |
 | `validateResult(result, method)` | What a connection method answered: the status it gives, a failure where the status says so and nowhere else, the failure's shape, and that an `omni.` code is one this contract names. |
 | `validateAuthenticationState(state, path, { levels })` | The identity each state must carry, the capabilities a usable state declares for the user, and the expiry that only `authenticated` may. Omni applies it to every state a session publishes — the republished as much as the first. |
 

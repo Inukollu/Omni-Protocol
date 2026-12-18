@@ -71,6 +71,18 @@ export const chatManifest = {
   },
 } satisfies Manifest<"chat">;
 
+export const chatBooksNoCall = {
+  ...voiceManifest,
+  channel: "chat",
+  dialOutcomes: undefined,
+  phones: undefined,
+  idleCapabilities: {
+    calendar: true,
+    // @ts-expect-error Booking a call is available only to a voice provider.
+    scheduleCall: { destinations: "any-number" },
+  },
+} satisfies Manifest<"chat">;
+
 export const ladderedManifest = {
   ...voiceManifest,
   orgLevels: [

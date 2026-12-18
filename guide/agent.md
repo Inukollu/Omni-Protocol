@@ -838,7 +838,8 @@ it only under a manifest that declares the `calendar` idle capability
 `schedule` is still a declared one. The command carries a time and a note and nothing else
 (`command.schedule.at`, `command.schedule.note`, `command.field`): what the platform makes of a
 follow-up -- a campaign record, a reminder, a scheduled dial -- is its own, and the agent sees it
-on the calendar.
+on the calendar. With no task open, the agent books a call from the calendar instead: see
+**Booking a call with no task open** in `guide/voice.md`.
 
 **`applied` says the follow-up is on the calendar**, and the `calendar-updated` that shows it
 follows within the manifest's `settleMs`, as a `task-ended` follows an applied `complete`. Past

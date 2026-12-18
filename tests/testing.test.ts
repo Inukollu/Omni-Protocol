@@ -2018,6 +2018,31 @@ describe("testAdapter requires each method the declarations call for", () => {
       .not.toContain("connection.dial.required");
   });
 
+  it("scheduleCall(), when the manifest declares it, and books one call the calendar then shows within settleMs", async () => {
+    const declaring = { ...conformingManifest, idleCapabilities: { ...conformingManifest.idleCapabilities, scheduleCall: { destinations: "contacts-only" } } } satisfies Manifest<"voice">;
+    expect(await rules({ manifest: declaring, connection: { scheduleCall: undefined } })).toEqual(["connection.scheduleCall.required"]);
+    // A provider whose calendar shows the booking is clean.
+    const asked: unknown[] = [];
+    let booked: unknown[] = [];
+    const books = {
+      scheduleCall: async (request: { destination: string; at: string }) => {
+        asked.push(request);
+        booked = [{ id: "cb-2", title: "Call back", startsAt: request.at, party: { number: request.destination } }];
+        return { status: "applied" as const };
+      },
+      snapshot: async () => ({ ...conformingSnapshot, calendar: [...conformingSnapshot.calendar, ...booked] }),
+    };
+    expect(await rules({ manifest: declaring, connection: books })).toEqual([]);
+    expect(asked).toEqual([{ destination: "+919876543210", at: "2026-08-22T09:00:00.000Z", note: "Conformance check" }]);
+    // Applied and never shown, answered wrongly, or thrown.
+    expect(await rules({ manifest: declaring, connection: { scheduleCall: async () => ({ status: "applied" }) } })).toEqual(["test.scheduleCall.unsettled"]);
+    expect(await rules({ manifest: declaring, connection: { scheduleCall: async () => ({ status: "booked" }) } })).toEqual(["result.status"]);
+    expect(await rules({ manifest: declaring, connection: { scheduleCall: async () => { throw new Error("calendar down"); } } })).toEqual(["connection.scheduleCall.rejected"]);
+    // Refused, nothing is booked and nothing is owed.
+    const refused = { status: "failed" as const, failure: { code: "omni.destination-not-permitted", message: "Not a contact", retryable: false } };
+    expect(await rules({ manifest: declaring, connection: { scheduleCall: async () => refused } })).toEqual([]);
+  });
+
   it("getCallHistory(), when the manifest declares callHistory, and reads it a page at a time", async () => {
     const declaring = { ...conformingManifest, idleCapabilities: { ...conformingManifest.idleCapabilities, callHistory: true } } satisfies Manifest<"voice">;
     expect(await rules({ manifest: declaring })).toEqual(["connection.getCallHistory.required"]);

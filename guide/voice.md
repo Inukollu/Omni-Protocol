@@ -369,6 +369,39 @@ The resulting call is offered through the normal `task-offered` event, and how t
 arrives on `dial-outcome` under the same `dialId`. A `dialling` result does not manufacture a task
 inside Omni.
 
+### Booking a call with no task open
+
+The agent books a call for later from the calendar, with no task open: a promise made by email, a
+call they meant to book in wrap and did not, a customer from their call history. A voice provider
+that takes such bookings declares it, with the same destinations as the dialpad:
+
+```ts
+idleCapabilities: { calendar: true, scheduleCall: { destinations: "contacts-only" } }
+```
+
+A booked call lands on the calendar, so `scheduleCall` needs `calendar`
+(`manifest.scheduleCall.calendar`). `destinations` reads as on the dialpad
+(`manifest.scheduleCall.destinations`): `contacts-only`, a number from the provider's contacts;
+`any-number`, a number the agent types as well.
+
+```ts
+scheduleCall({ destination: "+919876543210", at: "2026-12-22T10:00:00Z", note: "Call back about the refund" })
+```
+
+- `destination` is the number the agent picked from contacts or call history, or typed
+  (`scheduleCall.destination`).
+- `at` is when the call is due, with an explicit timezone (`scheduleCall.at`); `note` is the agent's
+  note where they wrote one (`scheduleCall.note`). Nothing else travels (`scheduleCall.field`).
+- The provider holds `destination` to its declared `destinations`: under `contacts-only`, a
+  number that is not one of its contacts answers `failed` with `omni.destination-not-permitted`.
+- `applied` says the call is on the calendar, and the `calendar-updated` that shows it follows
+  within the manifest's `settleMs`, as it does after a task's `schedule`. `failed` contains a
+  `ProtocolFailure` and confirms nothing was booked.
+
+What the platform makes of the booking -- a reminder, a campaign record, a scheduled dial -- is its
+own, as it is for a follow-up booked from a task. The test books one call for a contact the snapshot
+publishes and holds the provider to the same bound (`test.scheduleCall.unsettled`).
+
 ### The agent's call history
 
 The agent's own past calls, so they can see what they missed, find a number and call it back. A

@@ -422,6 +422,7 @@ export async function testAdapter<C extends Channel>(
       requireMethod(on, "refused", "every connection is told what the host refused");
       // Dial is declared by the capability's presence.
       if (adapter.manifest.idleCapabilities?.dial !== undefined) requireMethod(on, "dial", "the manifest declares dial");
+      if (adapter.manifest.idleCapabilities?.scheduleCall !== undefined) requireMethod(on, "scheduleCall", "the manifest declares scheduleCall");
       if (adapter.manifest.idleCapabilities?.callHistory === true) requireMethod(on, "getCallHistory", "the manifest declares callHistory");
       if (adapter.manifest.channel !== "voice") requireMethod(on, "getTaskMessages", `a ${adapter.manifest.channel} provider pages back through each conversation`);
       const colleagueChat = adapter.manifest.idleCapabilities?.colleagueChat;
@@ -577,6 +578,35 @@ export async function testAdapter<C extends Channel>(
         violations.push(...validateCallHistory(answered, { since, limit: 20 }, declaredLevels(adapter.manifest), `connection.getCallHistory[${page}]`));
         before = isRecord(answered) && typeof answered.next === "string" ? answered.next : undefined;
         if (before === undefined) break;
+      }
+    }
+    // A declared scheduleCall books one call for a published contact, and the calendar shows it within settleMs.
+    const scheduling = adapter.manifest.idleCapabilities?.scheduleCall;
+    const contactNumber = (Array.isArray(snapshot?.contacts) ? snapshot.contacts : [])
+      .map(contact => (isRecord(contact) ? contact.number : undefined)).find((number): number is string => typeof number === "string" && number !== "");
+    if (scheduling !== undefined && typeof live.scheduleCall === "function" && contactNumber !== undefined) {
+      const from = Date.parse(String(snapshot?.providerTime ?? "2026-01-01T00:00:00Z"));
+      const at = new Date((Number.isNaN(from) ? Date.now() : from) + 24 * 60 * 60 * 1000).toISOString();
+      let applied: unknown;
+      try {
+        applied = await live.scheduleCall({ destination: contactNumber, at, note: "Conformance check" });
+      } catch (error) {
+        violations.push({ rule: "connection.scheduleCall.rejected", path: "connection.scheduleCall", message: `scheduleCall rejected rather than answered: ${String(error)}` });
+      }
+      if (applied !== undefined) violations.push(...validateResult(applied, "scheduleCall", "connection.scheduleCall"));
+      if (isRecord(applied) && applied.status === "applied") {
+        ruleTested("test.scheduleCall.unsettled");
+        const settle = Number(adapter.manifest.settleMs);
+        await new Promise<void>(resolve => setTimeout(resolve, settle));
+        let after: unknown;
+        try { after = await live.snapshot(); } catch (error) {
+          violations.push({ rule: "connection.snapshot.rejected", path: "connection.snapshot", message: `snapshot() after a booked call rejected: ${String(error)}` });
+        }
+        const shown = isRecord(after) && Array.isArray(after.calendar) && after.calendar.some(activity => isRecord(activity) && activity.startsAt === at);
+        if (after !== undefined && !shown) {
+          violations.push({ rule: "test.scheduleCall.unsettled", path: "connection.scheduleCall",
+            message: `scheduleCall was applied and ${settle}ms later the calendar has no activity at ${at}: applied says the call is on the calendar, and it is not` });
+        }
       }
     }
     // A declared colleague chat is exercised once: a send and a stop-typing where the agent may post, the newest page of a conversation where there is history, and a read.

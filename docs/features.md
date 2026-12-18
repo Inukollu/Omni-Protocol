@@ -79,6 +79,7 @@ The unit of work on every channel: one assignment, from offer through wrap.
 | Web pages opened with the work | `Task.browsers`, `TaskBrowser`, `BROWSER_ISOLATION_SCHEMES` (src/index.ts; guide/agent.md **Browser capability**) | screen pop, CRM pop, embedded browser, agent desktop tabs |
 | Provider-defined buttons | `TaskCapabilities.custom`, `CustomCapability`, `CustomTaskCommand` (src/index.ts; guide/agent.md **Custom capabilities**) | custom actions, scripted buttons, agent script |
 | Schedule a follow-up from the work | `schedule` command, `ScheduleCommand` (src/index.ts; guide/agent.md **Scheduling a follow-up**) | callback scheduling, follow-up, reminder |
+| Book a call with no task open | `IdleCapabilities.scheduleCall`, `scheduleCall()`, `ScheduleCallRequest` (src/index.ts; guide/voice.md **Booking a call with no task open**) | schedule a callback, book a call, follow-up from the calendar |
 | What the agent may do on this work, and who allowed it | `TaskCapabilities`, `capabilitySource`, `Lockable`, `Locked` (src/index.ts; guide/agent.md **Task capabilities**) | permissions per interaction, queue settings, locked setting |
 | Send a command on the work | `execute`, `TaskCommandRequest`, `TaskCommandResult` (src/index.ts; guide/agent.md **Task commands**) | CTI command, call control, agent action |
 | Hold and resume a chat | `hold`, `resume` chat commands (src/index.ts; guide/chat.md) | pause chat, park conversation |
