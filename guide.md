@@ -1680,7 +1680,9 @@ replaced whole by `labels-updated` when the admin changes them. Customer A's age
 call* where customer B's read *Entered*, on the same adapter. The manifest carries no labels.
 `labels` is omitted, or `labels-updated` carries `{}`, when the customer set nothing, and the agent
 application shows the protocol's defaults: `DEFAULT_TASK_PHASE_LABELS`, `DEFAULT_HISTORY_STEP_LABELS`
-and `DEFAULT_TASK_TYPE_PRESENTATION`.
+and `DEFAULT_TASK_TYPE_PRESENTATION`. The defaults are English. Like every word the agent application
+shows of its own -- its buttons, and the sentences this guide gives it -- the agent application
+translates them into the agent's languages.
 
 ```ts
 labels: {
@@ -2623,14 +2625,16 @@ No figure is cut by it.
 
 ### The agent's languages
 
-Everything the provider writes for the agent to read -- a failure's `message`, a transport
-`message`, a refusal's reason -- is written for one person, and the agent application says which
+Everything the provider writes for the agent to read is written for one person: a failure's
+`message`, a transport `message`, a task's title, an outcome's or a custom control's label, a break
+reason, a saved reply, a lock's reason, a calendar activity's title, and any other text it sends as a
+plain string. The agent application says which
 languages that person reads: `languages`, BCP 47 tags in order of preference, on both contexts and
 the same value in each. It is stated, never assumed, as the zone is, and never empty. The
 provider's own default is the fallback only when no tag it was given matches. The provider picks a language the way
 `localizedText()` does -- each tag whole, then without its last subtag, in the agent's order -- and
-words its messages in the first it has. Each is a full, plain sentence for the agent, never a code
-or a system's internal name. The harness holds the host to the shape (`validateLanguages`).
+words all of that text in the first it has. A message is a full, plain sentence for the agent and a
+label is plain words; neither is a code or a system's internal name. The harness holds the host to the shape (`validateLanguages`).
 
 ### Who the agent is
 
