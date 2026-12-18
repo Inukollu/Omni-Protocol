@@ -346,6 +346,7 @@ describe("every dial has an outcome", () => {
     expect(commandDialId({ type: "add-to-call", dialId: "dial-4", contactId: "tier2" })).toBe("dial-4");
     // The control: a remove, a schedule, a hold dial nowhere.
     expect(commandDialId({ type: "schedule", at: "2026-08-22T10:00:00Z" })).toBeUndefined();
+    expect(commandDialId({ type: "new-call", dialId: "dial-3", contactId: "c-17" })).toBe("dial-3");
     expect(commandDialId({ type: "remove-from-call", contactId: "tier2" })).toBeUndefined();
     expect(commandDialId({ type: "remove-from-call", party: true })).toBeUndefined();
     expect(commandDialId({ type: "end-call" })).toBeUndefined();

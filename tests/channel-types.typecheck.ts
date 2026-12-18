@@ -209,6 +209,11 @@ export const misplacedAgent: OnCall = { role: "agent", contactId: "tier2", since
 export const addToTheCall: TaskCommand<"voice"> = { type: "add-to-call", dialId: "dial-4", contactId: "tier2" };
 export const removeFromTheCall: TaskCommand<"voice"> = { type: "remove-from-call", contactId: "tier2" };
 export const removeTheCustomer: TaskCommand<"voice"> = { type: "remove-from-call", party: true };
+export const callSomebodyElse: TaskCommand<"voice"> = { type: "new-call", dialId: "dial-3", contactId: "c-17" };
+// @ts-expect-error A new call names a contact or a typed number, never both.
+export const callBoth: TaskCommand<"voice"> = { type: "new-call", dialId: "dial-3", contactId: "c-17", number: "+914023456789" };
+// @ts-expect-error A new call is voice only.
+export const chatNewCall: TaskCommand<"chat"> = { type: "new-call", dialId: "dial-3", contactId: "c-17" };
 // @ts-expect-error A remove names one person, not both.
 export const removeEverybody: TaskCommand<"voice"> = { type: "remove-from-call", party: true, contactId: "tier2" };
 // @ts-expect-error A remove names one person.

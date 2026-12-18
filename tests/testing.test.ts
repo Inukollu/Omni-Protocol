@@ -1155,6 +1155,11 @@ describe("testAdapter", () => {
       "task.audio", "task.acceptance", "task.outcomes", "task.destinations", "task.custom", "task.locked", "break.reasons", "break.pendingPrompt", "ban", "ban.signIn", "toolsNotReady", "team.members", "team.request", "team.tasks", "team.listening", "team.shift", "team.phone", "team.nextCall", "team.linedUp", "team.pendingPrompt", "team.ban", "team.toolsNotReady",
       "shift", "skills", "demand", "phone", "nextCall", "linedUp", "labels", "contacts", "calendar", "colleagueChat", "team.policies",
     ]);
+    // A call's own dialling terms count as destinations, from newCall as from addToCall.
+    const { addToCall: _added, ...withoutAdd } = conformingSnapshot.tasks[0]!.capabilities;
+    const newCallOnly = { ...conformingSnapshot, tasks: [{ ...conformingSnapshot.tasks[0]!, capabilities: { ...withoutAdd, newCall: { destinations: "contacts-only" } } }] } satisfies Snapshot<"voice">;
+    expect(await run({ snapshot: newCallOnly })).not.toContain("task.destinations");
+    expect(await run({ snapshot: { ...conformingSnapshot, tasks: [{ ...conformingSnapshot.tasks[0]!, capabilities: withoutAdd }] } })).toContain("task.destinations");
     // Each subject drops out when the run meets it.
     const reached = {
       ...conformingSnapshot,

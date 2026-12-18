@@ -201,6 +201,7 @@ const immediateProviderCompletion = {
 | `leadAssist` | Secondary menu item: Lead assist | Omni may ask a lead to join this call, with a note. The lead's decision reaches the agent on `Task.leadAssist`. See **Lead assist** in `guide/lead.md`. |
 | `addToCall` | Secondary button: Add to call | Omni may dial a contact or a typed number into the active call (`add-to-call`). |
 | `removeFromCall` | Secondary button: Remove, on a person on the call | Omni may take one person off the call (`remove-from-call`) -- an added entry, one still ringing included, which calls the dial off, or the party, leaving the agent with the colleague. Offered with or without `addToCall`. See **Ending a call, and removing one person from it**. |
+| `newCall` | Secondary button: New call | With the party on hold, Omni may call somebody else for a moment (`new-call`): a contact or, under `any-number`, a typed number. The new call is part of this task, and the party does not hear it. See **A new call from a call**. |
 | `recording` | Overflow menu item: Recording | Per-task provider and agent application policies expose only their permitted recording actions; each has independent state and routing. |
 | `outcomes` | Primary button: Complete | Omni may request task completion with a provider outcome and notes. |
 
@@ -294,6 +295,60 @@ it `failed`.
 so on the platform's own routing -- an IVR return, a queue, a lead's take-over -- with the record
 saying so in a `transferred` step and the `transfers` total. Nothing the agent commands moves the
 caller to somebody else.
+
+## A new call from a call
+
+The agent puts the party on hold and calls somebody else for a moment: a supplier to check a
+delivery, a branch to confirm stock. The party waits on hold and does not hear it. The agent is
+still on this call the whole time, and the new call is part of it. The task offers it when this
+call's terms allow it, whatever the idle dialpad says, since a queue or a dialer may forbid it on
+its own calls:
+
+```ts
+capabilities: {
+  hold: true,
+  newCall: { destinations: "contacts-only" },
+}
+```
+
+`destinations` reads as it does on the dialpad (`task.newCall.destinations`): `contacts-only`, an
+entry of this provider's contacts; `any-number`, a number the agent types as well. A provider that
+offers `newCall` offers `hold`, since the call is placed with the party on hold.
+
+```ts
+{ type: "new-call", dialId: "dial-3c1", contactId: "c-17" }          // from the contacts
+{ type: "new-call", dialId: "dial-5e8", number: "+914023456789" }    // typed
+```
+
+**With the party on hold, one at a time.** The command is held back while the task is
+`in-progress` (`command.newCall.held`): hold, then call. It is held back too while a new call is
+still on (`command.newCall.single`). A typed number on a `contacts-only` call is refused before it
+is sent (`command.newCall.number.contactsOnly`), and a new call names one of the two, never both
+(`command.newCall.number.both`). The provider rechecks either and may refuse it
+(`omni.destination-not-permitted`). A typed number becomes a contact, as it does on an add.
+
+**The person called joins this task's `onCall`.** Their `added` entry carries the `dialId` and
+`consulting: true`, and moves from `ringing` to `joined` as any dialled entry does. How the dial
+ended arrives on `dial-outcome` under the same `dialId`. There is no `task-offered`, no second
+task, no record or wrap of its own, and nothing counts against the agent's capacity: the agent is
+on one call, with its party on hold. One entry is consulting at a time
+(`task.onCall.consulting.single`), and the party stays on hold while it is
+(`task.onCall.consulting.held`).
+
+```ts
+onCall: [
+  { role: "party", since: "2026-12-18T10:02:00Z", held: true },
+  { role: "added", contactId: "c-17", stage: "joined", dialId: "dial-3c1", consulting: true, since: "2026-12-18T10:04:10Z" },
+]
+```
+
+**The agent ends the new call, then resumes the party.** `remove-from-call` naming the consulting
+entry ends it; `newCall` alone allows that, since ending a call is part of placing it. `resume` is
+held back while the entry is on (`command.resume.consulting`), so the party never joins a call
+they were not meant to hear. If the party hangs up while on hold, the new call carries on: the
+party's entry goes, nobody is held, and the task returns to `in-progress` with the agent and the
+person called. The agent ends it as any call with one person left, with `end-call`. If the person
+called hangs up, their entry goes and the agent resumes the party.
 
 ## Idle actions
 

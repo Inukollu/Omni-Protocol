@@ -106,6 +106,7 @@ What is true of a call and of nothing else.
 | Call the caller back during wrap | `connect-back` command, `TaskCapabilities.connectBack` (src/index.ts; guide/voice.md **Connecting back during completion**) | callback, call back, redial |
 | Add someone to the call | `add-to-call`, `AddToCallCapability` (src/index.ts; guide/voice.md **`addToCall`**) | conference, three-way call, consult and conference, warm transfer leg |
 | Remove one person from the call | `remove-from-call`, `TaskCapabilities.removeFromCall` (src/index.ts; guide/voice.md) | drop participant, leave conference, complete transfer |
+| Call somebody else while the party is on hold | `new-call`, `TaskCapabilities.newCall`, `OnCall.consulting` (src/index.ts; guide/voice.md **A new call from a call**) | consult call, consultation, make a new call while on a call |
 | Who is on the call now | `Task.onCall`, `OnCall` (src/index.ts) | participants, conference roster, legs |
 | How a dial ended | `dial-outcome`, `DialOutcome`, `Manifest.dialOutcomes` (src/index.ts; guide/voice.md **Every dial has an outcome**) | call result, SIP final response: 486 Busy Here, 480/408 no answer, 603 Decline, CANCEL / 487 |
 | Ask a lead onto the call | `lead-assist` command, `TaskLeadAssist`, `TaskCapabilities.leadAssist` (src/index.ts; guide/lead.md **Lead assist**) | raise hand, help request, supervisor assist, escalation |

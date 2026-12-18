@@ -924,9 +924,10 @@ is authorized by what the provider declared, or by the phase it is issued in:
 | Command | What makes it available |
 | --- | --- |
 | `accept` | Nothing. A task that was offered can be accepted, or offering it meant nothing. |
+| `hold`, `resume` | The `hold` capability. `resume` waits until a new call has ended (`command.resume.consulting`). |
 | `end-call` | The `endCall` capability: ends my part, the caller continues. Never from hold: a `paused` task is resumed first (`command.endCall.held`), or the caller is left in the hold. |
 | `terminate-call` | The `terminateCall` capability: ends the whole call, every channel on it. |
-| `remove-from-call` | The `removeFromCall` capability, and somebody else on the call: a remove that would leave the agent alone is `end-call`, and a provider answers it `failed`. |
+| `remove-from-call` | The `removeFromCall` capability, and somebody else on the call: a remove that would leave the agent alone is `end-call`, and a provider answers it `failed`. Ending a new call needs `newCall` alone. |
 | `decline` | The `decline` capability on any channel, **and** Omni local policy permitting it. One word for refusing an offer, whatever the channel. |
 | `dial` | The `preview` phase. A record put in front of an agent is there to be called, so the phase is the gate and there is no capability. It is a dial, with a `dialId` and a `dial-outcome`. |
 | `complete` | A wrap to cut short: any task but a `provider-automatic` one with `wrapAllowance: 0`, under either completion mode (`command.complete.wrapAllowance`), and none that another system is closing (`command.complete.externalClosure`). The `outcomes` capability decides whether a code travels with the command, never whether the command exists — a task Omni cannot complete never ends. What travels is what the capability published: a code from its list where it has one (`command.complete.outcome.unknown`), a code at all where it requires one (`.outcome.required`), notes as it said (`.notes.required`, `.notes.unexpected`), and neither where the task declares no outcomes (`.outcome.unexpected`). |
@@ -934,6 +935,7 @@ is authorized by what the provider declared, or by the phase it is issued in:
 | `schedule` | The `schedule` capability, on any channel, in `in-progress`, `paused` or `completing`: a follow-up is promised on the call and written up in wrap alike. The manifest declares `calendar` for it to land on. |
 | `lead-assist` with `action: "request"` or `"cancel"` | The `leadAssist` capability. `cancel` needs a request standing -- `Task.leadAssist` with `stage: "requested"`. |
 | `add-to-call` | The `addToCall` capability, and a `contactId` from the provider's contacts, or a typed `number` where the capability says `any-number` (`command.addToCall.number.contactsOnly`), never both (`command.addToCall.number.both`). |
+| `new-call` | The `newCall` capability, from a `paused` call (`command.newCall.held`), one at a time (`command.newCall.single`), and a `contactId` from the provider's contacts, or a typed `number` where the capability says `any-number` (`command.newCall.number.contactsOnly`), never both (`command.newCall.number.both`). |
 | `custom` | A control the task published under `capabilities.custom`, by its `id` (`command.capability.custom`), carrying a non-empty string for each `required` prompt field and strings for any optional fields supplied (`command.custom.prompt`). A toggle carries its target `on` boolean (`command.custom.on`). |
 | `send` | Nothing, in `in-progress` (`command.phase.conversation`): a chat or an email is there to be answered. A note needs `internalNotes`, a file `attachments` with `send`, and a `savedReplyId` a reply the task published. On an email, a reply to all needs `replyAll` and a forward `forward`. See **Sending** in `guide/chat.md` and **Replying and forwarding** in `guide/email.md`. |
 | `mark-read` | Nothing, in any phase, on a chat or an email. |
@@ -942,7 +944,7 @@ is authorized by what the provider declared, or by the phase it is issued in:
 | Everything else | Its own named capability. |
 
 **A control on the contact belongs to the interaction phases**, `in-progress` and `paused`:
-`hold` and `resume`, `end-call` and `terminate-call`, `add-to-call` and `remove-from-call`, and
+`hold` and `resume`, `end-call` and `terminate-call`, `add-to-call`, `remove-from-call` and `new-call`, and
 every `lead-assist` action; `schedule` alone reaches into `completing`, and `end-call` alone stops
 short of `paused` (`command.endCall.held`), since ending my part from hold leaves the caller in it. These controls act within this agent's current interaction.
 In `completing`, that interaction has ended and its wrap work remains. The caller may still be in

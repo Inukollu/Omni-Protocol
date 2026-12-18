@@ -136,7 +136,7 @@ const EXPLAINED_FAILURES: readonly DialOutcome[] = ["busy", "no-answer", "unreac
 const ON_CALL_ROLES = membersOf<OnCallRole>({ party: true, agent: true, added: true });
 const ON_CALL_STAGES = membersOf<OnCallStage>({ ringing: true, joined: true });
 /** The task capabilities under which a command dials, and so need the manifest to say how a dial ends. */
-const DIALLING_CAPABILITIES = ["connectBack", "addToCall"] as const;
+const DIALLING_CAPABILITIES = ["connectBack", "addToCall", "newCall"] as const;
 const SNAPSHOT_REASONS = membersOf<Extract<ProviderEvent, { type: "snapshot" }>["reason"]>({
   reconnected: true, "provider-requested": true,
 });
@@ -165,7 +165,7 @@ const ISOLATION_SCHEME_VALUES: readonly string[] = Object.values(BROWSER_ISOLATI
 const TASK_CAPABILITIES: Readonly<Record<Channel, readonly string[]>> = {
   voice: membersOf<keyof TaskCapabilities<"voice">>({
     browsers: true, outcomes: true, custom: true, decline: true, hold: true,
-    endCall: true, terminateCall: true, connectBack: true, schedule: true, leadAssist: true, addToCall: true, removeFromCall: true, recording: true,
+    endCall: true, terminateCall: true, connectBack: true, schedule: true, leadAssist: true, addToCall: true, removeFromCall: true, newCall: true, recording: true,
   }),
   chat: membersOf<keyof TaskCapabilities<"chat">>({
     browsers: true, outcomes: true, custom: true, decline: true, hold: true, schedule: true,
@@ -716,6 +716,14 @@ function validateAddToCallCapability(value: unknown, path: string, into: Collect
   });
 }
 
+function validateNewCallCapability(value: unknown, path: string, into: Collector): void {
+  if (!isPlainObject(value)) {
+    into.add("task.newCall.shape", path, "newCall says whom the agent may call from this call, as the dialpad does: { destinations: \"contacts-only\" | \"any-number\" }");
+    return;
+  }
+  into.oneOf(value.destinations, DIAL_DESTINATION_POLICIES, "task.newCall.destinations", `${path}.destinations`);
+}
+
 /** The provider's contacts, the agent computer's directory: each entry a contact with a unique id. */
 function validateContactEntriesInto(value: unknown[], path: string, into: Collector, levels: readonly string[]): void {
   const seen = new Set<string>();
@@ -1108,6 +1116,7 @@ function validateOnCall(value: unknown, channel: string, path: string, into: Col
     return;
   }
   let parties = 0;
+  let consulting = 0;
   value.forEach((entry: unknown, index: number) => {
     const at = `${path}[${index}]`;
     if (!isPlainObject(entry)) {
@@ -1124,6 +1133,11 @@ function validateOnCall(value: unknown, channel: string, path: string, into: Col
     if (entry.coaching !== undefined) {
       into.require(entry.coaching === true, "task.onCall.coaching", `${at}.coaching`, "coaching is stated by presence: send true or omit it");
       into.require(role === "agent", "task.onCall.coaching.unexpected", `${at}.coaching`, "only a lead, on the call as an agent, coaches");
+    }
+    if (entry.consulting !== undefined) {
+      into.require(entry.consulting === true, "task.onCall.consulting", `${at}.consulting`, "consulting is stated by presence: send true or omit it");
+      into.require(role === "added", "task.onCall.consulting.unexpected", `${at}.consulting`, "only somebody a new call dialled is consulted");
+      if (role === "added") consulting += 1;
     }
     if (role === "agent") {
       into.require(isUserId(entry.userId), "task.onCall.userId", `${at}.userId`, "an agent on the call is named by their user id");
@@ -1158,6 +1172,11 @@ function validateOnCall(value: unknown, channel: string, path: string, into: Col
     }
   });
   into.require(parties <= 1, "task.onCall.party.single", path, "a call has one party; a second is somebody else's role");
+  into.require(consulting <= 1, "task.onCall.consulting.single", path, "one new call at a time");
+  if (consulting > 0) {
+    into.require(value.every(entry => !isPlainObject(entry) || entry.role !== "party" || entry.held === true), "task.onCall.consulting.held", path,
+      "the party waits on hold while the agent consults: the new call ends before they are resumed");
+  }
 }
 
 const LEAD_STAGES = membersOf<TaskLeadAssist["stage"]>({ requested: true, joined: true });
@@ -1447,6 +1466,7 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
       case "outcomes": validateOutcomes(declared, `${path}.capabilities.outcomes`, into); break;
       case "custom": validateCustomCapabilities(declared, `${path}.capabilities.custom`, into); break;
       case "addToCall": validateAddToCallCapability(declared, `${path}.capabilities.${name}`, into); break;
+      case "newCall": validateNewCallCapability(declared, `${path}.capabilities.${name}`, into); break;
       case "attachments": validateChatAttachmentsCapability(declared, `${path}.capabilities.attachments`, into); break;
       case "transfer": case "invite": validateChatContactsCapability(declared, `${path}.capabilities.${name}`, into); break;
       case "forward": validateForwardCapability(declared, `${path}.capabilities.forward`, into); break;
@@ -3046,7 +3066,7 @@ export function validateTaskCommand(command: unknown, task?: unknown, path = "co
         fields.push("action");
         if (command.action === "request") fields.push("note");
         break;
-      case "add-to-call": fields.push("dialId", "contactId", "number"); break;
+      case "add-to-call": case "new-call": fields.push("dialId", "contactId", "number"); break;
       case "remove-from-call": fields.push("contactId", "party"); break;
       case "send":
         fields.push("sendId", "text", "internal", "attachmentIds", "savedReplyId");
@@ -3083,6 +3103,15 @@ export function validateTaskCommand(command: unknown, task?: unknown, path = "co
       } else {
         into.filled(command.number, "command.addToCall.number", `${path}.number`, "a typed number must not be empty");
         into.require(command.contactId === undefined, "command.addToCall.number.both", path, "an add names a contact or a typed number, never both");
+      }
+      break;
+    case "new-call":
+      dial("command.newCall.dialId");
+      if (command.number === undefined) {
+        into.filled(command.contactId, "command.newCall.contactId", `${path}.contactId`, "a new call names the contact it dials, or the number typed");
+      } else {
+        into.filled(command.number, "command.newCall.number", `${path}.number`, "a typed number must not be empty");
+        into.require(command.contactId === undefined, "command.newCall.number.both", path, "a new call names a contact or a typed number, never both");
       }
       break;
     case "remove-from-call": {
@@ -3177,6 +3206,7 @@ export function validateTaskCommand(command: unknown, task?: unknown, path = "co
   const interaction = () => inPhase("command.phase.interaction", "in-progress", "paused");
 
   const onCall = Array.isArray(task.onCall) ? task.onCall.filter(isPlainObject) : [];
+  const consultingEntry = onCall.find(entry => entry.role === "added" && entry.consulting === true);
   switch (type) {
     case "accept": case "decline":
       inPhase("command.phase.pending", "pending");
@@ -3187,7 +3217,11 @@ export function validateTaskCommand(command: unknown, task?: unknown, path = "co
     case "dial":
       inPhase("command.phase.preview", "preview");
       break;
-    case "hold": case "resume": offered("hold"); interaction(); break;
+    case "hold": case "resume":
+      offered("hold"); interaction();
+      if (type === "resume") into.require(!consultingEntry, "command.resume.consulting", path,
+        "the agent is on a new call: end it with remove-from-call, then resume the party");
+      break;
     case "end-call":
       offered("endCall"); interaction();
       into.require(task.phase !== "paused", "command.endCall.held", path, "the caller is on hold: resume before ending your part");
@@ -3236,9 +3270,25 @@ export function validateTaskCommand(command: unknown, task?: unknown, path = "co
       }
       break;
     }
+    case "new-call": {
+      interaction();
+      if (!offered("newCall")) break;
+      into.require(task.phase !== "in-progress", "command.newCall.held", path,
+        "a new call is placed from a held call: hold the party first, so they do not hear it");
+      into.require(!consultingEntry, "command.newCall.single", path, "one new call at a time: end this one first");
+      const declared = capabilities.newCall;
+      if (command.number !== undefined) {
+        into.require(isPlainObject(declared) && declared.destinations === "any-number", "command.newCall.number.contactsOnly", `${path}.number`,
+          "this call dials contacts only: a typed number needs any-number");
+      }
+      break;
+    }
     case "remove-from-call": {
       interaction();
-      if (!offered("removeFromCall")) break;
+      // Ending a new call is part of placing it.
+      const endsNewCall = command.contactId !== undefined && consultingEntry?.contactId === command.contactId
+        && capabilities.newCall !== undefined && !isLocked(capabilities.newCall);
+      if (!endsNewCall && !offered("removeFromCall")) break;
       const others = onCall.filter(entry => entry.role !== "agent");
       if (command.party === true) {
         into.require(others.some(entry => entry.role !== "party"), "command.removeFromCall.alone", path,
