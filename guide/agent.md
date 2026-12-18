@@ -844,8 +844,8 @@ on the calendar. With no task open, the agent books a call from the calendar ins
 **`applied` says the follow-up is on the calendar**, and the `calendar-updated` that shows it
 follows within the manifest's `settleMs`, as a `task-ended` follows an applied `complete`. Past
 the bound the agent application calls `snapshot()`: a calendar carrying an activity at that instant
-clears the wait; one without it shows the follow-up as unsettled -- "Scheduled... the provider has
-not confirmed" -- naming the command. The test schedules one follow-up where the task offers it,
+clears the wait; one without it shows the follow-up as unsettled -- "Follow-up booked... not on the
+calendar yet" -- naming the command. The test schedules one follow-up where the task offers it,
 at a time it takes from the provider's own publication, and holds the provider to the same bound
 (`test.schedule.unsettled`).
 
