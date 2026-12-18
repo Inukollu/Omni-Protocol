@@ -63,7 +63,7 @@ promises to assign, and a promise the provider can no longer keep goes:
 **The lined-up call is not a task, and rides no task event.** Until the offer there is no
 assignment and nothing to accept, so it has no phase, no capabilities and no history, and it
 rings nothing: the caller is still in the platform's queue, the phone has no channel for it, and
-the agent computer shows "Your next call is waiting" and nothing to act on but the release. It becomes a task by the
+the agent computer shows "Next call is waiting" and nothing to act on but the release. It becomes a task by the
 ordinary `task-offered`, with `acceptance: "automatic"` since the agent asked, and counts against
 capacity from that moment as any assignment does; the `queued` step in its history carries the
 caller's whole wait. One at a time: `linedUp` is an object, not a list. Nothing is guaranteed: the queue may give the call to whoever is free first,
