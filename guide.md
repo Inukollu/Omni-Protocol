@@ -1729,7 +1729,7 @@ agent's languages:
 ```ts
 const DEFAULT_HISTORY_STEP_LABELS = {
   arrived: "Incoming call",
-  "self-service": "In the phone menu",
+  "self-service": "Self-service",
   queued: "Queued",
   offered: "Offered",
   answered: "Answered",
@@ -3310,7 +3310,7 @@ Whether two sessions declare the same capabilities, field by field — key order
 ### `historySpans(steps)`
 
 Groups a record's consecutive entries of one step into a `HistorySpan` each — `step`, the first
-entry's `at`, and the `entries` themselves — so every agent application shows *In the phone menu*
+entry's `at`, and the `entries` themselves — so every agent application shows *Self-service*
 once where the record has two self-service entries in a row, with each entry's own `seconds`.
 A span states no total. Only neighbours are grouped: a hold, an answer and another hold
 are three spans. See **Shown as spans** in `guide/agent.md`.

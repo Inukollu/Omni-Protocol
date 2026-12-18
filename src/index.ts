@@ -2216,7 +2216,7 @@ export const DEFAULT_TASK_TYPE_PRESENTATION = {
 } as const satisfies Readonly<Record<Channel, { singular: string; plural: string; referenceLabel: string }>>;
 
 export const DEFAULT_HISTORY_STEP_LABELS = {
-  arrived: "Incoming call", "self-service": "In the phone menu", queued: "Queued", offered: "Offered", answered: "Answered", held: "On hold",
+  arrived: "Incoming call", "self-service": "Self-service", queued: "Queued", offered: "Offered", answered: "Answered", held: "On hold",
   muted: "Muted", transferred: "Transferred", added: "Added", unanswered: "No answer",
   "connected-back": "Reconnected", "callback-requested": "Callback requested",
 } as const satisfies Readonly<Record<HistoryStep, string>>;
