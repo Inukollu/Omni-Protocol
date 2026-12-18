@@ -1620,7 +1620,7 @@ describe("the other direction, everywhere", () => {
     // A queue callback is the caller's own choice; a reconnect is the agent's dial.
     expect(step({ step: "callback-requested" })).toEqual([]);
     expect(step({ step: "callback-requested", by: "A-1" })).toEqual(["task.history.by.unexpected"]);
-    expect(step({ step: "connected-back", by: "A-1", dialId: "dial-7", contactId: "c-17" })).toEqual([]);
+    expect(step({ step: "connected-back", by: "A-1", dialId: "dial-7", contactId: "c-17", outcome: "answered" })).toEqual([]);
   });
 
   it("starts the record where the call arrived, once", () => {
@@ -2291,16 +2291,48 @@ describe("every dial has an outcome", () => {
   it("lets a step that dialled say which dial and where, and no other step", () => {
     // One entry on a call in wrap, so no answer is owed.
     const step = (entry: Record<string, unknown>) => rules(validateTask(task({ phase: "completing", history: { steps: [{ at: "2026-08-21T09:00:00Z", by: "A-1", ...entry }] } }), { ...voice, levels: LEVELS }));
-    for (const dialled of ["transferred", "added", "unanswered"]) {
-      expect(step({ step: dialled, dialId: "dial-7f2", contactId: "tier2" })).toEqual([]);
-      expect(step({ step: dialled, contactId: "tier2" })).toEqual([]);
+    for (const [dialled, ended] of [["transferred", {}], ["added", { outcome: "answered" }], ["unanswered", { outcome: "no-answer" }]] as const) {
+      expect(step({ step: dialled, dialId: "dial-7f2", contactId: "tier2", ...ended })).toEqual([]);
+      expect(step({ step: dialled, contactId: "tier2", ...ended })).toEqual([]);
     }
     expect(step({ step: "transferred", dialId: "" })).toEqual(["task.history.dialId"]);
     expect(step({ step: "transferred", contactId: "" })).toEqual(["task.history.contactId"]);
     expect(step({ step: "held", seconds: 12, dialId: "dial-7f2" })).toEqual(["task.history.dialId.unexpected"]);
     expect(step({ step: "answered", contactId: "tier2" })).toEqual(["task.history.contactId.unexpected"]);
     // A typed number is recorded by the contact id the provider gave it.
-    expect(step({ step: "added", dialId: "dial-9b4", contactId: "c-88" })).toEqual([]);
+    expect(step({ step: "added", dialId: "dial-9b4", contactId: "c-88", outcome: "answered" })).toEqual([]);
+  });
+
+  it("has every step that ends a dial say how it ended", () => {
+    const history = (steps: Record<string, unknown>[], over: Record<string, unknown> = {}) => rules(validateTask(task({ phase: "completing",
+      history: { steps: steps.map(entry => ({ at: "2026-08-21T09:00:00Z", by: "A-1", ...entry })) }, ...over }), { ...voice, levels: LEVELS }));
+    const back = { step: "connected-back", dialId: "dial-5e1", contactId: "c-17" };
+    expect(history([{ ...back, outcome: "answered" }])).toEqual([]);
+    expect(history([{ step: "added", contactId: "c-88", outcome: "answered" }])).toEqual([]);
+    expect(history([{ step: "unanswered", contactId: "c-88", outcome: "busy" }])).toEqual([]);
+    // Every dial-ending step states it, from the closed set.
+    expect(history([back])).toEqual(["task.history.outcome.required"]);
+    expect(history([{ step: "added", contactId: "c-88" }])).toEqual(["task.history.outcome.required"]);
+    expect(history([{ step: "unanswered", contactId: "c-88" }])).toEqual(["task.history.outcome.required"]);
+    expect(history([{ ...back, outcome: "voicemail" }])).toEqual(["task.history.outcome"]);
+    // No other step ended a dial: a transfer is the platform's routing, not a dial.
+    expect(history([{ step: "transferred", contactId: "tier2", outcome: "answered" }])).toEqual(["task.history.outcome.unexpected"]);
+    expect(history([{ step: "answered", outcome: "answered" }])).toEqual(["task.history.outcome.unexpected"]);
+    // The step and its outcome agree.
+    expect(history([{ step: "added", contactId: "c-88", outcome: "busy" }])).toEqual(["task.history.outcome.added"]);
+    expect(history([{ step: "unanswered", contactId: "c-88", outcome: "answered" }])).toEqual(["task.history.outcome.unanswered"]);
+    // A reconnect that rang out is one dial ending once: both steps say the same.
+    const rangOut = { step: "unanswered", dialId: "dial-5e1", contactId: "c-17" };
+    expect(history([{ ...back, outcome: "no-answer" }, { ...rangOut, outcome: "no-answer" }])).toEqual([]);
+    expect(history([{ ...back, outcome: "no-answer" }, { ...rangOut, outcome: "busy" }])).toEqual(["task.history.outcome.agrees"]);
+    // While the reconnect still rings on onCall, its outcome is not stated yet.
+    // A reconnect brings the task back in progress while the party rings.
+    const ringing = { phase: "in-progress", onCall: [{ role: "party", since: "2026-08-21T09:00:00Z", stage: "ringing", dialId: "dial-5e1" }] };
+    const answered = { step: "answered" };
+    expect(history([answered, back], ringing)).toEqual([]);
+    expect(history([answered, { ...back, outcome: "answered" }], ringing)).toEqual(["task.history.outcome.ringing"]);
+    // Ringing names this dial: another dial ringing leaves this one owed.
+    expect(history([answered, back], { ...ringing, onCall: [{ ...ringing.onCall[0], dialId: "dial-000" }] })).toEqual(["task.history.outcome.required"]);
   });
 });
 

@@ -645,7 +645,7 @@ describe("TaskStream places a dial outcome", () => {
 
   it("knows a dial from the record or from who is on the call, which is how a dial made before a take-over is placed", () => {
     const inherited: Task<"voice"> = { ...voiceTask, onCall: [{ role: "added", contactId: "tier2", dialId: "dial-3c9", stage: "joined", since: at }],
-      history: { steps: [{ step: "unanswered", at, by: "A-1", dialId: "dial-1a0", contactId: "tier3" }] } };
+      history: { steps: [{ step: "added", at, by: "A-1", dialId: "dial-1a0", contactId: "tier3", outcome: "answered" }] } };
     const s = new TaskStream();
     s.seed({ tasks: [inherited] });
     expect(rulesOf(s.apply(outcome("dial-3c9")))).toEqual([]);
@@ -656,6 +656,26 @@ describe("TaskStream places a dial outcome", () => {
     const offered: ProviderEventEnvelope<"voice"> = { id: "e4", sessionId: "session-1", occurredAt: at, event: { type: "task-offered", task: { ...inherited, assignmentId: "alloc-99", phase: "pending", acceptance: "consent", onCall: [{ role: "added", contactId: "tier2", dialId: "dial-off", stage: "ringing", since: at }] } } };
     expect(rulesOf(s.apply(offered))).toEqual([]);
     expect(rulesOf(s.apply(outcome("dial-off", "e5")))).toEqual([]);
+  });
+
+  it("holds the record's outcome to the dial-outcome, whichever comes first", () => {
+    const back = (outcome: string): Task<"voice"> => ({ ...voiceTask, phase: "completing",
+      history: { steps: [...voiceTask.history!.steps, { step: "connected-back", at, by: "A-1", dialId: "dial-5e1", contactId: "c-17", outcome }] } } as unknown as Task<"voice">);
+    const updated = (task: Task<"voice">, id: string): ProviderEventEnvelope<"voice"> => ({ id, sessionId: "session-1", occurredAt: at, event: { type: "task-updated", task } });
+    // The event first, then the record.
+    const first = new TaskStream();
+    first.seed({ tasks: [{ ...voiceTask, phase: "completing" }] });
+    first.dialled("dial-5e1");
+    expect(rulesOf(first.apply(outcome("dial-5e1")))).toEqual([]);
+    expect(rulesOf(first.apply(updated(back("answered"), "e2")))).toEqual([]);
+    expect(rulesOf(first.apply(updated(back("busy"), "e3")))).toEqual(["stream.history.outcome"]);
+    // The record first, then the event.
+    const later = new TaskStream();
+    later.seed({ tasks: [back("busy")] });
+    expect(rulesOf(later.apply(outcome("dial-5e1")))).toEqual(["stream.history.outcome"]);
+    const agreeing = new TaskStream();
+    agreeing.seed({ tasks: [back("answered")] });
+    expect(rulesOf(agreeing.apply(outcome("dial-5e1")))).toEqual([]);
   });
 
   it("lets an update restate a joined entry after its answered outcome, and refuses one that joins it alone", () => {

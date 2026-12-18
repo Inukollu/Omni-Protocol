@@ -399,8 +399,10 @@ second `queued`. A customer that words it *IVR* for its agents does so in `label
 **A reconnect is a dial on the same call.** When the agent dials a dropped caller back into the same
 interaction -- the `connect-back` command, shown as *Reconnect* -- the provider writes a
 `connected-back` step: `by` is the agent, `dialId` the command's, and `contactId` the contact dialled
-where the provider has one. A reconnect that rings out reads as any dial does: its outcome, and an
-`unanswered` step.
+where the provider has one. The step is written when the dial is placed, so Omni shows it as *Called
+back*: it says the agent called, not that the customer picked up. Its `outcome` is absent while the
+party rings on `onCall` and stated once the dial ends. A reconnect that rings out reads as any dial
+does: its outcome, and an `unanswered` step with the same `dialId` and the same `outcome`.
 
 **A queue callback carries the call it comes back to.** When a waiting caller asks to be called back
 once an agent is free, the provider writes a `callback-requested` step. It is the caller's own choice,
@@ -491,6 +493,18 @@ it went to and, where an agent application placed the dial, the `dialId` the age
 (`task.history.dialId.unexpected`). This is how a dial made before a take-over is placeable
 by whoever holds the task now: a `dial-outcome` naming a `dialId` the agent application never minted is looked
 up in the record, not discarded.
+
+**A step that ends a dial says how it ended.** `added`, `unanswered` and `connected-back` each carry
+`outcome`, the same word the dial's `dial-outcome` said (`task.history.outcome`,
+`stream.history.outcome`). The event is gone after a reload, and the record is what an agent
+application reads then. `added` is always `answered` (`task.history.outcome.added`), and `unanswered`
+never is (`task.history.outcome.unanswered`). A dial ends once, so every step naming its `dialId`
+states the same outcome (`task.history.outcome.agrees`). The outcome is required
+(`task.history.outcome.required`), with one exception: it is absent while a reconnect still rings,
+which `onCall` shows as the party at `stage: "ringing"` with that `dialId`
+(`task.history.outcome.ringing`). The provider then restates the step with its outcome, as it
+restates a hold with its `seconds`. `transferred` is the platform's routing, not a dial, and has no
+outcome (`task.history.outcome.unexpected`).
 
 Four rules a provider has to keep:
 

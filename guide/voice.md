@@ -463,8 +463,8 @@ expect(result).toEqual({ status: "dialling", dialId: "dial-7f2" });
 // 3. On the outcome, however late, against the task it belonged to.
 const outcome: ProviderEvent<"voice"> = { type: "dial-outcome", dialId: "dial-7f2", assignmentId, contactId: "c-17", outcome: "no-answer", reason: "No route to destination" };
 
-// 4. In the record, so a dial made before a take-over is placeable by whoever holds the task now.
-const step: TaskHistoryStep = { step: "unanswered", at: "2026-08-21T09:15:30Z", by: "A-12", dialId: "dial-7f2", contactId: "c-17" };
+// 4. In the record, with how it ended, so a dial made before a take-over or a reload is placeable.
+const step: TaskHistoryStep = { step: "unanswered", at: "2026-08-21T09:15:30Z", by: "A-12", dialId: "dial-7f2", contactId: "c-17", outcome: "no-answer" };
 ```
 
 The identity is a correlation handle between agent application and provider and **is never shown to the

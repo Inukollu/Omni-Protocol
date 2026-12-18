@@ -88,7 +88,7 @@ describe("Omni protocol", () => {
     expect(Object.keys(DEFAULT_HISTORY_STEP_LABELS).sort()).toEqual([...steps].sort());
     for (const label of Object.values(DEFAULT_HISTORY_STEP_LABELS)) expect(label.trim()).not.toBe("");
     expect(DEFAULT_HISTORY_STEP_LABELS.arrived).toBe("Incoming call");
-    expect(DEFAULT_HISTORY_STEP_LABELS["connected-back"]).toBe("Reconnected");
+    expect(DEFAULT_HISTORY_STEP_LABELS["connected-back"]).toBe("Called back");
     expect(DEFAULT_HISTORY_STEP_LABELS.unanswered).toBe("No answer");
   });
 });

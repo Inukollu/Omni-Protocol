@@ -808,6 +808,11 @@ export interface TaskHistoryStep {
   /** On a step that dialled, the host's dial id and the contact dialled. Absent on other steps. */
   dialId?: DialId;
   contactId?: string;
+  /**
+   * How the dial ended, as its `dial-outcome` said: on `added`, `unanswered` and `connected-back`,
+   * and only there. Absent only while a reconnect still rings.
+   */
+  outcome?: DialOutcome;
   /** Reported, never derived; omitted while the leg is still running. */
   seconds?: DurationSeconds;
   /** Who took part. Absent where nobody does, or where the provider could not attribute it. */
@@ -2222,7 +2227,7 @@ export const DEFAULT_TASK_TYPE_PRESENTATION = {
 export const DEFAULT_HISTORY_STEP_LABELS = {
   arrived: "Incoming call", "self-service": "Self-service", queued: "Queued", offered: "Offered", answered: "Answered", held: "On hold",
   muted: "Muted", transferred: "Transferred", added: "Added", unanswered: "No answer",
-  "connected-back": "Reconnected", "callback-requested": "Callback requested",
+  "connected-back": "Called back", "callback-requested": "Callback requested",
 } as const satisfies Readonly<Record<HistoryStep, string>>;
 
 /**
@@ -2267,6 +2272,9 @@ export const HISTORY_STEPS_WITH_A_PERSON = [
 
 /** The steps a dial writes, and so the only ones that carry a `dialId` and a `contactId`. */
 export const HISTORY_STEPS_THAT_DIAL = ["transferred", "added", "unanswered", "connected-back"] as const satisfies readonly HistoryStep[];
+
+/** The steps that end in a dial outcome, and so the only ones that carry `outcome`. */
+export const HISTORY_STEPS_WITH_OUTCOME = ["added", "unanswered", "connected-back"] as const satisfies readonly HistoryStep[];
 
 export const historyStepDials = (step: HistoryStep): boolean =>
   (HISTORY_STEPS_THAT_DIAL as readonly HistoryStep[]).includes(step);
