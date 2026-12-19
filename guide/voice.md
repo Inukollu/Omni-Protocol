@@ -374,7 +374,8 @@ declares `dial`.
 - `failed` contains a `ProtocolFailure` and confirms no call was placed.
 
 The resulting call is offered through the normal `task-offered` event, and how the dial ended
-arrives on `dial-outcome` under the same `dialId`. A `dialling` result does not manufacture a task
+arrives on `dial-outcome` under the same `dialId`. Its party carries the number the agent entered
+as `party.number`, shown and never locked, since the agent typed it (`task.party.dialpad`). A `dialling` result does not manufacture a task
 inside Omni.
 
 ### Booking a call with no task open

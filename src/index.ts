@@ -550,9 +550,16 @@ export interface Contact {
   name?: string;
   /** The number, or `{ lockedBy }` when the agent may not see it. */
   number?: Lockable<string>;
+  /** The agent may see the number, but the screen hides it from anyone looking on. Only beside a shown number. */
+  numberMask?: NumberMask;
   /** The email, or `{ lockedBy }` when the agent may not see it. */
   email?: Lockable<string>;
   attributes?: Attribute[];
+}
+
+/** How a shown number is masked on screen: every digit but the last `visibleDigits` hidden. */
+export interface NumberMask {
+  visibleDigits: number;
 }
 
 /** One entry in the provider's contacts. `id` is how the wire names this contact. */
@@ -2370,6 +2377,13 @@ export function normalizeContactNumber(number: string): string {
     .replace(/^00/, "+");
   const digits = compact.replace(/\D/g, "");
   return compact.startsWith("+") ? `+${digits}` : digits;
+}
+
+/** A number as a masked screen shows it: every digit but the last `visibleDigits` as a dot, the rest of its writing kept. */
+export function maskContactNumber(number: string, visibleDigits: number): string {
+  const total = [...number.matchAll(/\p{Nd}/gu)].length;
+  let seen = 0;
+  return number.replace(/\p{Nd}/gu, digit => (seen++ < total - visibleDigits ? "•" : digit));
 }
 
 /** The comparison key for a contact email. Never for display. */

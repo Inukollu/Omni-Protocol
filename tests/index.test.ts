@@ -28,6 +28,7 @@ import {
   negotiateProtocolVersion,
   normalizeContactEmail,
   normalizeContactNumber,
+  maskContactNumber,
   assignmentKey,
   userKey,
   type BrowserProfileKeyInput,
@@ -131,6 +132,14 @@ describe("localizedText", () => {
   it("normalizes contact indexes without changing display values", () => {
     expect(normalizeContactNumber(" +91 (98765) 432-10 ")).toBe("+919876543210");
     expect(normalizeContactEmail(" Asha@Example.COM ")).toBe("asha@example.com");
+  });
+
+  it("masks every digit of a number but the last few, keeping how it is written", () => {
+    expect(maskContactNumber("+91 98765 43210", 4)).toBe("+•• ••••• •3210");
+    expect(maskContactNumber("+91 98765 43210", 0)).toBe("+•• ••••• •••••");
+    expect(maskContactNumber("(415) 555-0111", 20)).toBe("(415) 555-0111");
+    // A digit in any script is a digit.
+    expect(maskContactNumber("٠٥٠ ١٢٣ ٤٥٦٧", 4)).toBe("••• ••• ٤٥٦٧");
   });
 
   it("merges the international prefixes and separators providers actually send", () => {

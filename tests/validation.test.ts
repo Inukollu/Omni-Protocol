@@ -135,7 +135,7 @@ const manifest = (over: Record<string, unknown> = {}) => ({
 
 const task = (over: Record<string, unknown> = {}) => {
   const capabilities = (over.capabilities ?? { browsers: true, hold: true }) as Record<string, unknown>;
-  return {
+  const built: Record<string, unknown> = {
     title: "Customer call",
     channel: "voice",
     taskType: "Customer Support",
@@ -158,6 +158,8 @@ const task = (over: Record<string, unknown> = {}) => {
     ...(over.channel === "chat" ? { conversation: chatConversation } : over.channel === "email" ? { conversation: emailConversation } : {}),
     ...over,
   };
+  // A call that went out was dialled to a number.
+  return built.direction === "outbound" && !("party" in over) ? { ...built, party: { name: "Maya Rao", number: "+919876543210" } } : built;
 };
 
 const chatConversation = { presence: { state: "present", since: "2026-08-21T09:00:00Z" }, unread: 0 };
@@ -343,6 +345,19 @@ describe("validateTask", () => {
     expect(contact({ name: "Asha", email: { lockedBy: "person" } })).toEqual(["contact.email.locked.lockedBy.person"]);
     expect(contact({ name: { lockedBy: "org" } })).toEqual(["contact.name"]);
     expect(contact({ name: "Asha", number: "" })).toEqual(["contact.number"]);
+  });
+  it("masks a number the agent may see, so nobody looking on reads it", () => {
+    const contact = (value: unknown) => rules(validateTask(task({ party: value }), { levels: LEVELS, channel: "voice" }));
+    expect(contact({ number: "+14155550111", numberMask: { visibleDigits: 4 } })).toEqual([]);
+    expect(contact({ number: "+14155550111", numberMask: { visibleDigits: 0 } })).toEqual([]);
+    // A mask hides what the agent may see: a locked or missing number has nothing to mask.
+    expect(contact({ number: { lockedBy: "org" }, numberMask: { visibleDigits: 4 } })).toEqual(["contact.numberMask.number"]);
+    expect(contact({ name: "Asha", numberMask: { visibleDigits: 4 } })).toEqual(["contact.numberMask.number"]);
+    for (const visibleDigits of [-1, 2.5, "4", undefined]) {
+      expect(contact({ number: "+14155550111", numberMask: { visibleDigits } }), String(visibleDigits)).toEqual(["contact.numberMask.visibleDigits"]);
+    }
+    expect(contact({ number: "+14155550111", numberMask: true })).toEqual(["contact.numberMask.visibleDigits"]);
+    expect(contact({ number: "+14155550111", numberMask: null })).toEqual(["contact.numberMask.visibleDigits"]);
   });
   it("lets a custom action ask for what it needs and say where it renders", () => {
     const custom = (over: Record<string, unknown>) => rules(validateTask(task({ capabilities: { custom: [{ id: "transfer-out", ui: { control: "button", label: "Transfer out", placement: "secondary", render: "inline" }, ...over }] } }), { levels: LEVELS, channel: "voice" }));
@@ -1641,12 +1656,26 @@ describe("the other direction, everywhere", () => {
     expect(check({ phase: "preview", direction: "inbound" })).toEqual(["task.direction.outbound"]);
     const dialled = { phase: "pending", acceptance: "automatic", onCall: [{ role: "party", stage: "ringing", dialId: "dial-7f2", since: "2026-08-21T09:00:00Z" }] };
     expect(check({ ...dialled, direction: "outbound" })).toEqual([]);
-    expect(check({ ...dialled, direction: "inbound" })).toEqual(["task.direction.outbound"]);
+    expect(check({ ...dialled, direction: "inbound", party: { number: "+919876543210" } })).toEqual(["task.direction.outbound"]);
     // An offer the queue routed may be either, as the provider says.
     expect(check({ phase: "pending", acceptance: "consent", direction: "inbound" })).toEqual([]);
     expect(check({ phase: "pending", acceptance: "consent", direction: "outbound" })).toEqual([]);
     // A caller waiting on an offer is no dial of the agent's.
     expect(check({ phase: "pending", acceptance: "consent", direction: "inbound", onCall: [{ role: "party", since: "2026-08-21T09:00:00Z" }] })).toEqual([]);
+    // Any other call's number is the provider's to show, lock or leave out: a scheduled call another agent takes among them.
+    expect(check({ direction: "outbound", party: undefined })).toEqual([]);
+    expect(check({ direction: "outbound", party: { name: "Maya Rao" } })).toEqual([]);
+    expect(check({ direction: "outbound", party: { number: { lockedBy: "team" } } })).toEqual([]);
+    // The agent entered a dialpad call's number, so it is shown, never locked.
+    expect(check({ ...dialled, direction: "outbound", party: { name: "Maya Rao", number: "+919876543210" } })).toEqual([]);
+    expect(check({ ...dialled, direction: "outbound", party: { number: { lockedBy: "team" } } })).toEqual(["task.party.dialpad"]);
+    expect(check({ ...dialled, direction: "outbound", party: { name: "Maya Rao" } })).toEqual(["task.party.dialpad"]);
+    expect(check({ ...dialled, direction: "outbound", party: undefined })).toEqual(["task.party.dialpad"]);
+    // A preview's number came from the queue, and may be locked.
+    expect(check({ phase: "preview", direction: "outbound", party: { number: { lockedBy: "team" } } })).toEqual([]);
+    // A caller who withheld their number is an inbound call's party, or no party at all.
+    expect(check({ direction: "inbound", party: undefined })).toEqual([]);
+    expect(check({ direction: "inbound", party: { name: "Maya Rao" } })).toEqual([]);
     // A call that went out never arrived: no Incoming call in its record.
     const arrived = { step: "arrived", at: "2026-08-21T08:58:40Z" };
     const answered = { step: "answered", at: "2026-08-21T08:59:41Z", by: "a-17" };

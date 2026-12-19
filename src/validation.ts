@@ -316,6 +316,13 @@ function validateContactInto(contact: unknown, path: string, into: Collector, le
     }
     into.filled(contact[field], `contact.${field}`, `${path}.${field}`, `${field} must not be empty when present`);
   }
+  if (contact.numberMask !== undefined) {
+    into.require(typeof contact.number === "string", "contact.numberMask.number", `${path}.numberMask`,
+      "a mask hides a number the agent may see: it stands beside a shown number, never a locked or missing one");
+    const mask = contact.numberMask;
+    into.require(isPlainObject(mask) && Number.isSafeInteger(mask.visibleDigits) && (mask.visibleDigits as number) >= 0, "contact.numberMask.visibleDigits",
+      `${path}.numberMask.visibleDigits`, "visibleDigits is how many trailing digits stay shown: a whole number, 0 or more");
+  }
   validateAttributes(contact.attributes, `${path}.attributes`, into);
 }
 
@@ -1290,10 +1297,13 @@ function validateTaskDirection(task: Record<string, unknown>, context: TaskValid
   }
   if (task.direction === undefined && context.member === true) return;
   if (!into.oneOf(task.direction, CALL_DIRECTIONS, "task.direction", `${path}.direction`)) return;
-  const dialled = task.phase === "preview" || (task.phase === "pending" && Array.isArray(task.onCall)
-    && task.onCall.some(entry => isPlainObject(entry) && entry.role === "party" && typeof entry.dialId === "string"));
+  const dialpad = task.phase === "pending" && Array.isArray(task.onCall)
+    && task.onCall.some(entry => isPlainObject(entry) && entry.role === "party" && typeof entry.dialId === "string");
+  const dialled = task.phase === "preview" || dialpad;
   into.require(!dialled || task.direction === "outbound", "task.direction.outbound", `${path}.direction`,
     "a call placed to the party -- a preview, a dialpad call -- went out: it is outbound, and an agent application must not show it as incoming");
+  into.require(!dialpad || (isPlainObject(task.party) && typeof task.party.number === "string"), "task.party.dialpad", `${path}.party.number`,
+    "the agent entered this number on the dialpad: the party carries it as entered, never locked");
 }
 
 function originatedByTheAgent(task: Record<string, unknown>): boolean {

@@ -531,8 +531,13 @@ type CapacityResult = { status: "applied" };
 type Contact = {
   name?: string;
   number?: Lockable<string>;
+  numberMask?: NumberMask;
   email?: Lockable<string>;
   attributes?: Attribute[];
+};
+
+type NumberMask = {
+  visibleDigits: number;
 };
 
 type ContactEntry = Contact & {
@@ -2243,13 +2248,25 @@ Every other field is optional:
 | `id` | Required on every entry of the list, unique within it (`contact.id`, `contact.id.unique`). A typed number the provider dials becomes an entry under an id of its own. A task's party is not a list entry and carries none. |
 | `name` | Optional agent-facing display name. |
 | `number` | Optional original dialable address, preserved for display. |
+| `numberMask` | Optional, beside a shown `number` alone (`contact.numberMask.number`): the agent may see the number, but the screen keeps it from anyone looking on. `visibleDigits` is how many trailing digits stay shown, a whole number, 0 or more (`contact.numberMask.visibleDigits`). See **Masking a number**. |
 | `email` | Optional original email address, preserved for display. |
 | `attributes` | Optional ordered `Attribute` entries. Keys must be non-empty. |
 
 **Nothing on `Contact` is required.** Send what you can see, and never a placeholder such as
-"Unknown caller". The same shape serves a directory entry the agent reaches out to and the party
+"Unknown caller". The one call that always has something to send is the agent's own dialpad
+call: its party carries the number the agent entered (`task.party.dialpad`). The same shape serves a directory entry the agent reaches out to and the party
 already on a task. Omni shows the `name` where there is one and falls back to the number or email
 where there is not.
+
+**Masking a number.** A number is locked when the agent may not see it, and masked when the agent
+may see it but somebody looking over their shoulder should not. A masked number is sent whole. The
+agent computer shows it as `maskContactNumber()` writes it, every digit but the last
+`visibleDigits` as a dot -- `+•• ••••• •3210` -- and shows the whole number while the agent
+hovers over it, and copies the whole number. Either side may mask: the provider by `numberMask`, and
+the agent computer by a policy of its own, even where the provider asks for none. Where both do, the
+fewer visible digits win. The agent computer may hide more than the provider asked, never less, and
+a number the provider masked is never written out whole anywhere the agent is not looking at it on
+purpose.
 
 `normalizeContactNumber()` and `normalizeContactEmail()` produce the internal comparison keys.
 Adapters may use these exported helpers when they need identical indexing behavior, but must keep
