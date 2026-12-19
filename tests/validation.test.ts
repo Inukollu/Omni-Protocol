@@ -135,7 +135,7 @@ const manifest = (over: Record<string, unknown> = {}) => ({
 
 const task = (over: Record<string, unknown> = {}) => {
   const capabilities = (over.capabilities ?? { browsers: true, hold: true }) as Record<string, unknown>;
-  return {
+  const built: Record<string, unknown> = {
     title: "Customer call",
     channel: "voice",
     taskType: "Customer Support",
@@ -158,6 +158,8 @@ const task = (over: Record<string, unknown> = {}) => {
     ...(over.channel === "chat" ? { conversation: chatConversation } : over.channel === "email" ? { conversation: emailConversation } : {}),
     ...over,
   };
+  // A call that went out was dialled to a number.
+  return built.direction === "outbound" && !("party" in over) ? { ...built, party: { name: "Maya Rao", number: "+919876543210" } } : built;
 };
 
 const chatConversation = { presence: { state: "present", since: "2026-08-21T09:00:00Z" }, unread: 0 };
@@ -1647,6 +1649,13 @@ describe("the other direction, everywhere", () => {
     expect(check({ phase: "pending", acceptance: "consent", direction: "outbound" })).toEqual([]);
     // A caller waiting on an offer is no dial of the agent's.
     expect(check({ phase: "pending", acceptance: "consent", direction: "inbound", onCall: [{ role: "party", since: "2026-08-21T09:00:00Z" }] })).toEqual([]);
+    // A call that went out was dialled to a number, and never shows as an unknown one.
+    expect(check({ direction: "outbound", party: undefined })).toEqual(["task.party.outbound"]);
+    expect(check({ direction: "outbound", party: { name: "Maya Rao" } })).toEqual(["task.party.outbound"]);
+    expect(check({ direction: "outbound", party: { number: { lockedBy: "team" } } })).toEqual([]);
+    // A caller who withheld their number is an inbound call's party, or no party at all.
+    expect(check({ direction: "inbound", party: undefined })).toEqual([]);
+    expect(check({ direction: "inbound", party: { name: "Maya Rao" } })).toEqual([]);
     // A call that went out never arrived: no Incoming call in its record.
     const arrived = { step: "arrived", at: "2026-08-21T08:58:40Z" };
     const answered = { step: "answered", at: "2026-08-21T08:59:41Z", by: "a-17" };

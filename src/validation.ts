@@ -1294,6 +1294,8 @@ function validateTaskDirection(task: Record<string, unknown>, context: TaskValid
     && task.onCall.some(entry => isPlainObject(entry) && entry.role === "party" && typeof entry.dialId === "string"));
   into.require(!dialled || task.direction === "outbound", "task.direction.outbound", `${path}.direction`,
     "a call placed to the party -- a preview, a dialpad call -- went out: it is outbound, and an agent application must not show it as incoming");
+  into.require(task.direction !== "outbound" || (isPlainObject(task.party) && task.party.number !== undefined), "task.party.outbound", `${path}.party`,
+    "a call that went out was dialled to a number: the party carries it, locked where the agent may not see it, and is never shown as an unknown number");
 }
 
 function originatedByTheAgent(task: Record<string, unknown>): boolean {

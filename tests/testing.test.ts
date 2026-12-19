@@ -2773,7 +2773,7 @@ describe("testAdapter requires each method the declarations call for", () => {
     expect(await rules({ snapshot: idle, emitOnCapacity: listener => { listener(offer("call-77")); listener(offer("call-78")); } })).toEqual(["stream.taskOffered.overCapacity"]);
     // A second task over a capacity of one is refused, unless it is the host's own dial.
     expect(await rules({ emitOnCapacity: listener => listener(offer("call-78")) })).toEqual(["stream.taskOffered.overCapacity"]);
-    const dialled = { acceptance: "automatic", direction: "outbound", onCall: [{ role: "party", dialId: "dial-1a0", stage: "ringing", since: "2026-08-21T09:00:00Z" }] };
+    const dialled = { acceptance: "automatic", direction: "outbound", party: { number: "+919876543210" }, onCall: [{ role: "party", dialId: "dial-1a0", stage: "ringing", since: "2026-08-21T09:00:00Z" }] };
     expect(await rules({ emitOnCapacity: listener => listener(offer("call-78", dialled)) })).toEqual([]);
   });
 

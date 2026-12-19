@@ -2247,7 +2247,8 @@ Every other field is optional:
 | `attributes` | Optional ordered `Attribute` entries. Keys must be non-empty. |
 
 **Nothing on `Contact` is required.** Send what you can see, and never a placeholder such as
-"Unknown caller". The same shape serves a directory entry the agent reaches out to and the party
+"Unknown caller". The one call that always has something to send is one that went out: an
+`outbound` task's party carries the number dialled (`task.party.outbound`). The same shape serves a directory entry the agent reaches out to and the party
 already on a task. Omni shows the `name` where there is one and falls back to the number or email
 where there is not.
 
