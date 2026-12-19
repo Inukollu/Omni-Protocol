@@ -429,3 +429,12 @@ export const breakRequestRetry: import("../src/index.js").BreakState = { status:
 export type UserDetailsMethod = import("../src/index.js").Connection["getUserDetails"];
 export const testOptions: TestAdapterOptions = { withCall: true, timeoutMs: 5000 };
 export const testEntry: typeof testAdapter = testAdapter;
+export const dialPastCall: import("../src/index.js").DialRequest = { dialId: "dial-1", pastCallId: "call-9" };
+export const bookContact: import("../src/index.js").ScheduleCallRequest = { contactId: "c-17", at: "2026-12-22T10:00:00Z" };
+// @ts-expect-error A dial names whom it is for once.
+export const dialTwice: import("../src/index.js").DialRequest = { dialId: "dial-1", destination: "+919876543210", pastCallId: "call-9" };
+// @ts-expect-error A booking names whom it is for.
+export const bookNobody: import("../src/index.js").ScheduleCallRequest = { at: "2026-12-22T10:00:00Z" };
+export const lockedTail: import("../src/index.js").Contact = { number: { lockedBy: "org", lastDigits: "3210" } };
+// @ts-expect-error A locked email shows no last digits.
+export const lockedEmailTail: import("../src/index.js").Contact = { email: { lockedBy: "org", lastDigits: "3210" } };

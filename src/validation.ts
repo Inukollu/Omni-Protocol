@@ -311,7 +311,13 @@ function validateContactInto(contact: unknown, path: string, into: Collector, le
   for (const field of ["name", "number", "email"] as const) {
     if (contact[field] === undefined) continue;
     if ((field === "number" || field === "email") && isLocked(contact[field])) {
-      validateLockedInto(contact[field] as Record<string, unknown>, `contact.${field}.locked`, `${path}.${field}`, levels, into);
+      const locked = contact[field] as Record<string, unknown>;
+      validateLockedInto(locked, `contact.${field}.locked`, `${path}.${field}`, levels, into);
+      if (locked.lastDigits !== undefined) {
+        into.require(field === "number" && typeof locked.lastDigits === "string" && /^\p{Nd}{1,4}$/u.test(locked.lastDigits),
+          `contact.${field}.locked.lastDigits`, `${path}.${field}.lastDigits`,
+          "lastDigits shows the end of a locked number: one to four digits and nothing else, never on an email");
+      }
       continue;
     }
     into.filled(contact[field], `contact.${field}`, `${path}.${field}`, `${field} must not be empty when present`);
@@ -1302,8 +1308,8 @@ function validateTaskDirection(task: Record<string, unknown>, context: TaskValid
   const dialled = task.phase === "preview" || dialpad;
   into.require(!dialled || task.direction === "outbound", "task.direction.outbound", `${path}.direction`,
     "a call placed to the party -- a preview, a dialpad call -- went out: it is outbound, and an agent application must not show it as incoming");
-  into.require(!dialpad || (isPlainObject(task.party) && typeof task.party.number === "string"), "task.party.dialpad", `${path}.party.number`,
-    "the agent entered this number on the dialpad: the party carries it as entered, never locked");
+  into.require(!dialpad || (isPlainObject(task.party) && (typeof task.party.number === "string" || isLocked(task.party.number))), "task.party.dialpad", `${path}.party.number`,
+    "a dialpad call carries its party's number: as the agent typed it, or as the past call or contact they picked shows it");
 }
 
 function originatedByTheAgent(task: Record<string, unknown>): boolean {
@@ -3459,19 +3465,52 @@ export function validateTaskCommand(command: unknown, task?: unknown, path = "co
 export function validateScheduleCallRequest(request: unknown, manifest?: unknown, path = "scheduleCall"): ProtocolViolation[] {
   const into = new Collector();
   if (!isPlainObject(request)) {
-    into.add("scheduleCall.shape", path, "scheduleCall takes { destination, at, note? }");
+    into.add("scheduleCall.shape", path, "scheduleCall takes { destination | pastCallId | contactId, at, note? }");
     return into.violations;
   }
   for (const field of Object.keys(request)) {
-    into.require(["destination", "at", "note"].includes(field), "scheduleCall.field", `${path}.${field}`,
-      `scheduleCall carries a destination, a time and a note, not ${field}`);
+    into.require([...CALL_TARGETS, "at", "note"].includes(field), "scheduleCall.field", `${path}.${field}`,
+      `scheduleCall carries whom the call is for, a time and a note, not ${field}`);
   }
-  into.filled(request.destination, "scheduleCall.destination", `${path}.destination`, "a booked call names the number it is for");
+  validateCallTargetInto(request, "scheduleCall", path, into);
   into.timestamp(request.at, "scheduleCall.at", `${path}.at`);
   if (request.note !== undefined) into.filled(request.note, "scheduleCall.note", `${path}.note`, "a note must not be empty when present");
   if (manifest !== undefined) {
     const declared = isPlainObject(manifest) && isPlainObject(manifest.idleCapabilities) ? manifest.idleCapabilities.scheduleCall : undefined;
     into.require(declared !== undefined, "scheduleCall.capability", path, "the manifest does not declare scheduleCall");
+  }
+  return into.violations;
+}
+
+const CALL_TARGETS = ["destination", "pastCallId", "contactId"] as const;
+
+/** Exactly one of a typed or picked number, a past call's id or a contact's id, and that one filled. */
+function validateCallTargetInto(request: Record<string, unknown>, rule: string, path: string, into: Collector): void {
+  const named = CALL_TARGETS.filter(field => request[field] !== undefined);
+  into.require(named.length === 1, `${rule}.target`, path,
+    `name whom the call is for once: a destination, a pastCallId or a contactId, not ${named.length === 0 ? "none" : named.join(" and ")}`);
+  for (const field of named) into.filled(request[field], `${rule}.${field}`, `${path}.${field}`, `${field} must not be empty`);
+}
+
+/**
+ * What a dial from the idle dialpad needs: the agent application's `dialId` and whom it is for,
+ * held to the manifest's `dial` where one is given.
+ */
+export function validateDialRequest(request: unknown, manifest?: unknown, path = "dial"): ProtocolViolation[] {
+  const into = new Collector();
+  if (!isPlainObject(request)) {
+    into.add("dial.shape", path, "dial takes { dialId, destination | pastCallId | contactId }");
+    return into.violations;
+  }
+  for (const field of Object.keys(request)) {
+    into.require([...CALL_TARGETS, "dialId"].includes(field), "dial.field", `${path}.${field}`,
+      `dial carries a dialId and whom the call is for, not ${field}`);
+  }
+  into.filled(request.dialId, "dial.dialId", `${path}.dialId`, "a dial carries the agent application's dialId");
+  validateCallTargetInto(request, "dial", path, into);
+  if (manifest !== undefined) {
+    const declared = isPlainObject(manifest) && isPlainObject(manifest.idleCapabilities) ? manifest.idleCapabilities.dial : undefined;
+    into.require(declared !== undefined, "dial.capability", path, "the manifest does not declare dial");
   }
   return into.violations;
 }

@@ -366,16 +366,21 @@ Starts one outbound call from the idle dialpad. It is present only when the voic
 declares `dial`.
 
 - `dialId` is the agent application's identity for this dial, minted before the request leaves.
-- `destination` is the original number selected or entered by the agent.
-- The provider holds `destination` to its declared `destinations`: under `contacts-only`, a
-  number that is not one of its contacts answers `failed` with `omni.destination-not-permitted`.
+- Whom the call is for is named once (`dial.target`): `destination`, the number the agent typed
+  or picked as shown; `pastCallId`, a call from their history by its `id`; or `contactId`, a
+  contact by its `id`. The provider finds the number behind an id, so a locked number is called
+  without the agent application ever holding it.
+- The provider holds the call to its declared `destinations`: under `contacts-only`, a number
+  that is not one of its contacts answers `failed` with `omni.destination-not-permitted`, as does
+  a past call whose party is not one, or an id the provider cannot find.
 - `dialling` says the request was accepted and the call is being placed, and restates the
   `dialId`. It says nothing about whether anyone will answer.
 - `failed` contains a `ProtocolFailure` and confirms no call was placed.
 
 The resulting call is offered through the normal `task-offered` event, and how the dial ended
-arrives on `dial-outcome` under the same `dialId`. Its party carries the number the agent entered
-as `party.number`, shown and never locked, since the agent typed it (`task.party.dialpad`). A `dialling` result does not manufacture a task
+arrives on `dial-outcome` under the same `dialId`. Its party always carries the number
+(`task.party.dialpad`): a `destination` as the agent entered it, shown and never locked, and a
+past call's or a contact's as that entry shows it, locked where it was locked. A `dialling` result does not manufacture a task
 inside Omni.
 
 ### Booking a call with no task open
@@ -398,14 +403,16 @@ A booked call lands on the calendar, so `scheduleCall` needs `calendar`
 declare const scheduleCall: NonNullable<Connection<"voice">["scheduleCall"]>;
 
 await scheduleCall({ destination: "+919876543210", at: "2026-12-22T10:00:00Z", note: "Call back about the refund" })
+await scheduleCall({ pastCallId: "call-9", at: "2026-12-22T10:00:00Z" })
 ```
 
-- `destination` is the number the agent picked from contacts or call history, or typed
-  (`scheduleCall.destination`).
+- Whom the call is for is named once, as on a dial (`scheduleCall.target`): `destination`, the
+  number the agent typed or picked as shown (`scheduleCall.destination`); `pastCallId`, a call
+  from their history (`scheduleCall.pastCallId`); or `contactId`, a contact
+  (`scheduleCall.contactId`). A locked number is booked by its id.
 - `at` is when the call is due, with an explicit timezone (`scheduleCall.at`); `note` is the agent's
   note where they wrote one (`scheduleCall.note`). Nothing else travels (`scheduleCall.field`).
-- The provider holds `destination` to its declared `destinations`: under `contacts-only`, a
-  number that is not one of its contacts answers `failed` with `omni.destination-not-permitted`.
+- The provider holds the booking to its declared `destinations`, as it holds a dial.
 - `applied` says the call is on the calendar, and the `calendar-updated` that shows it follows
   within the manifest's `settleMs`, as it does after a task's `schedule`. `failed` contains a
   `ProtocolFailure` and confirms nothing was booked.
@@ -438,7 +445,7 @@ Each call:
 | --- | --- |
 | `id` | Required. The provider's id for the call, unique on the page (`callHistory.call.id.unique`). |
 | `direction` | `inbound` or `outbound`. Absent where the platform did not record one. |
-| `party` | Required. The other side, as a `Contact`; the number may be locked, as on a live task. Where the provider declares `dial`, its number is a destination for `dial()`. |
+| `party` | Required. The other side, as a `Contact`; the number may be locked, as on a live task. Where the provider declares `dial`, the agent calls it back by the call's `id` as `pastCallId`, shown number or locked, and books it the same way. |
 | `startedAt` | Required. When the call was offered or placed. Never before `since` (`callHistory.call.since`), newest first (`callHistory.order`). |
 | `answered` | Whether the agent and the other side were connected. Absent where the platform did not record it. |
 | `talkSeconds` | The agent's time on the call, in whole seconds. Only on an answered call (`callHistory.call.talkSeconds.answered`). |
