@@ -1643,16 +1643,23 @@ describe("the other direction, everywhere", () => {
     expect(check({ phase: "preview", direction: "inbound" })).toEqual(["task.direction.outbound"]);
     const dialled = { phase: "pending", acceptance: "automatic", onCall: [{ role: "party", stage: "ringing", dialId: "dial-7f2", since: "2026-08-21T09:00:00Z" }] };
     expect(check({ ...dialled, direction: "outbound" })).toEqual([]);
-    expect(check({ ...dialled, direction: "inbound" })).toEqual(["task.direction.outbound"]);
+    expect(check({ ...dialled, direction: "inbound", party: { number: "+919876543210" } })).toEqual(["task.direction.outbound"]);
     // An offer the queue routed may be either, as the provider says.
     expect(check({ phase: "pending", acceptance: "consent", direction: "inbound" })).toEqual([]);
     expect(check({ phase: "pending", acceptance: "consent", direction: "outbound" })).toEqual([]);
     // A caller waiting on an offer is no dial of the agent's.
     expect(check({ phase: "pending", acceptance: "consent", direction: "inbound", onCall: [{ role: "party", since: "2026-08-21T09:00:00Z" }] })).toEqual([]);
-    // A call that went out was dialled to a number, and never shows as an unknown one.
-    expect(check({ direction: "outbound", party: undefined })).toEqual(["task.party.outbound"]);
-    expect(check({ direction: "outbound", party: { name: "Maya Rao" } })).toEqual(["task.party.outbound"]);
+    // Any other call's number is the provider's to show, lock or leave out: a scheduled call another agent takes among them.
+    expect(check({ direction: "outbound", party: undefined })).toEqual([]);
+    expect(check({ direction: "outbound", party: { name: "Maya Rao" } })).toEqual([]);
     expect(check({ direction: "outbound", party: { number: { lockedBy: "team" } } })).toEqual([]);
+    // The agent entered a dialpad call's number, so it is shown, never locked.
+    expect(check({ ...dialled, direction: "outbound", party: { name: "Maya Rao", number: "+919876543210" } })).toEqual([]);
+    expect(check({ ...dialled, direction: "outbound", party: { number: { lockedBy: "team" } } })).toEqual(["task.party.dialpad"]);
+    expect(check({ ...dialled, direction: "outbound", party: { name: "Maya Rao" } })).toEqual(["task.party.dialpad"]);
+    expect(check({ ...dialled, direction: "outbound", party: undefined })).toEqual(["task.party.dialpad"]);
+    // A preview's number came from the queue, and may be locked.
+    expect(check({ phase: "preview", direction: "outbound", party: { number: { lockedBy: "team" } } })).toEqual([]);
     // A caller who withheld their number is an inbound call's party, or no party at all.
     expect(check({ direction: "inbound", party: undefined })).toEqual([]);
     expect(check({ direction: "inbound", party: { name: "Maya Rao" } })).toEqual([]);

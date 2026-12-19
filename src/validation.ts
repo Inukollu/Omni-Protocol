@@ -1290,12 +1290,13 @@ function validateTaskDirection(task: Record<string, unknown>, context: TaskValid
   }
   if (task.direction === undefined && context.member === true) return;
   if (!into.oneOf(task.direction, CALL_DIRECTIONS, "task.direction", `${path}.direction`)) return;
-  const dialled = task.phase === "preview" || (task.phase === "pending" && Array.isArray(task.onCall)
-    && task.onCall.some(entry => isPlainObject(entry) && entry.role === "party" && typeof entry.dialId === "string"));
+  const dialpad = task.phase === "pending" && Array.isArray(task.onCall)
+    && task.onCall.some(entry => isPlainObject(entry) && entry.role === "party" && typeof entry.dialId === "string");
+  const dialled = task.phase === "preview" || dialpad;
   into.require(!dialled || task.direction === "outbound", "task.direction.outbound", `${path}.direction`,
     "a call placed to the party -- a preview, a dialpad call -- went out: it is outbound, and an agent application must not show it as incoming");
-  into.require(task.direction !== "outbound" || (isPlainObject(task.party) && task.party.number !== undefined), "task.party.outbound", `${path}.party`,
-    "a call that went out was dialled to a number: the party carries it, locked where the agent may not see it, and is never shown as an unknown number");
+  into.require(!dialpad || (isPlainObject(task.party) && typeof task.party.number === "string"), "task.party.dialpad", `${path}.party.number`,
+    "the agent entered this number on the dialpad: the party carries it as entered, never locked");
 }
 
 function originatedByTheAgent(task: Record<string, unknown>): boolean {
