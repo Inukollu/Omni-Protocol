@@ -3,6 +3,7 @@ import { BREAK_KINDS, BROWSER_ISOLATION_SCHEMES, IDLE_CAPABILITIES, isMissedCall
 import {
   assertNoViolations,
   validateScheduleCallRequest,
+  validateDialRequest,
   ProtocolConformanceError,
   validateAuthenticationState,
   validateAuthenticationFailure,
@@ -358,6 +359,16 @@ describe("validateTask", () => {
     }
     expect(contact({ number: "+14155550111", numberMask: true })).toEqual(["contact.numberMask.visibleDigits"]);
     expect(contact({ number: "+14155550111", numberMask: null })).toEqual(["contact.numberMask.visibleDigits"]);
+  });
+  it("shows the last digits of a locked number, at most four, and never of an email", () => {
+    const contact = (value: unknown) => rules(validateTask(task({ party: value }), { levels: LEVELS, channel: "voice" }));
+    expect(contact({ number: { lockedBy: "org", lastDigits: "0111" } })).toEqual([]);
+    expect(contact({ number: { lockedBy: "org", lastDigits: "1" } })).toEqual([]);
+    expect(contact({ number: { lockedBy: "org", lastDigits: "\u0663\u0662" } })).toEqual([]);
+    for (const lastDigits of ["", "50111", "01-1", "+111", 111, null]) {
+      expect(contact({ number: { lockedBy: "org", lastDigits } }), String(lastDigits)).toEqual(["contact.number.locked.lastDigits"]);
+    }
+    expect(contact({ email: { lockedBy: "org", lastDigits: "0111" } })).toEqual(["contact.email.locked.lastDigits"]);
   });
   it("lets a custom action ask for what it needs and say where it renders", () => {
     const custom = (over: Record<string, unknown>) => rules(validateTask(task({ capabilities: { custom: [{ id: "transfer-out", ui: { control: "button", label: "Transfer out", placement: "secondary", render: "inline" }, ...over }] } }), { levels: LEVELS, channel: "voice" }));
@@ -1666,9 +1677,9 @@ describe("the other direction, everywhere", () => {
     expect(check({ direction: "outbound", party: undefined })).toEqual([]);
     expect(check({ direction: "outbound", party: { name: "Maya Rao" } })).toEqual([]);
     expect(check({ direction: "outbound", party: { number: { lockedBy: "team" } } })).toEqual([]);
-    // The agent entered a dialpad call's number, so it is shown, never locked.
+    // A dialpad call always carries its party's number: typed, it is shown; picked from a past call or a contact, it may be locked.
     expect(check({ ...dialled, direction: "outbound", party: { name: "Maya Rao", number: "+919876543210" } })).toEqual([]);
-    expect(check({ ...dialled, direction: "outbound", party: { number: { lockedBy: "team" } } })).toEqual(["task.party.dialpad"]);
+    expect(check({ ...dialled, direction: "outbound", party: { number: { lockedBy: "team", lastDigits: "3210" } } })).toEqual([]);
     expect(check({ ...dialled, direction: "outbound", party: { name: "Maya Rao" } })).toEqual(["task.party.dialpad"]);
     expect(check({ ...dialled, direction: "outbound", party: undefined })).toEqual(["task.party.dialpad"]);
     // A preview's number came from the queue, and may be locked.
@@ -2130,6 +2141,32 @@ describe("the validators accept exactly what the contract publishes", () => {
     expect(rules(validateScheduleCallRequest({ ...request, note: "" }))).toEqual(["scheduleCall.note"]);
     expect(rules(validateScheduleCallRequest({ ...request, dialId: "dial-1" }))).toEqual(["scheduleCall.field"]);
     expect(rules(validateScheduleCallRequest("+919876543210"))).toEqual(["scheduleCall.shape"]);
+    // A locked number is booked by the past call or the contact it belongs to: the provider finds the number.
+    const when = { at: request.at };
+    expect(rules(validateScheduleCallRequest({ ...when, pastCallId: "call-9" }, declaring))).toEqual([]);
+    expect(rules(validateScheduleCallRequest({ ...when, contactId: "c-17" }, declaring))).toEqual([]);
+    expect(rules(validateScheduleCallRequest({ ...when, pastCallId: "" }))).toEqual(["scheduleCall.pastCallId"]);
+    expect(rules(validateScheduleCallRequest({ ...when, contactId: "" }))).toEqual(["scheduleCall.contactId"]);
+    expect(rules(validateScheduleCallRequest(when))).toEqual(["scheduleCall.target"]);
+    expect(rules(validateScheduleCallRequest({ ...request, pastCallId: "call-9" }))).toEqual(["scheduleCall.target"]);
+    expect(rules(validateScheduleCallRequest({ ...when, pastCallId: "call-9", contactId: "c-17" }))).toEqual(["scheduleCall.target"]);
+  });
+
+  it("dials from the idle dialpad: a dialId and one of a number, a past call or a contact, under a declared dial", () => {
+    const declaring = manifest({ idleCapabilities: { dial: { destinations: "any-number" } } });
+    const dialId = "dial-7f2";
+    expect(rules(validateDialRequest({ dialId, destination: "+919876543210" }, declaring))).toEqual([]);
+    expect(rules(validateDialRequest({ dialId, pastCallId: "call-9" }, declaring))).toEqual([]);
+    expect(rules(validateDialRequest({ dialId, contactId: "c-17" }))).toEqual([]);
+    expect(rules(validateDialRequest({ dialId, contactId: "c-17" }, manifest({ idleCapabilities: {} })))).toEqual(["dial.capability"]);
+    expect(rules(validateDialRequest({ destination: "+919876543210" }))).toEqual(["dial.dialId"]);
+    expect(rules(validateDialRequest({ dialId }))).toEqual(["dial.target"]);
+    expect(rules(validateDialRequest({ dialId, destination: "+919876543210", contactId: "c-17" }))).toEqual(["dial.target"]);
+    expect(rules(validateDialRequest({ dialId, destination: "" }))).toEqual(["dial.destination"]);
+    expect(rules(validateDialRequest({ dialId, pastCallId: "" }))).toEqual(["dial.pastCallId"]);
+    expect(rules(validateDialRequest({ dialId, contactId: "" }))).toEqual(["dial.contactId"]);
+    expect(rules(validateDialRequest({ dialId, contactId: "c-17", at: "2026-12-22T10:00:00Z" }))).toEqual(["dial.field"]);
+    expect(rules(validateDialRequest("+919876543210"))).toEqual(["dial.shape"]);
   });
 
   it("every published idle capability on voice, and dial, scheduleCall and callHistory on nothing else", () => {

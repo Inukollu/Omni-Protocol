@@ -548,13 +548,18 @@ export type TransportRecovery = "reconnect" | "reauthenticate" | "displaced";
 /** Every field is optional: a provider sends what it knows and omits what it does not. */
 export interface Contact {
   name?: string;
-  /** The number, or `{ lockedBy }` when the agent may not see it. */
-  number?: Lockable<string>;
+  /** The number, or `{ lockedBy, lastDigits? }` when the agent may not see it. */
+  number?: string | LockedNumber;
   /** The agent may see the number, but the screen hides it from anyone looking on. Only beside a shown number. */
   numberMask?: NumberMask;
   /** The email, or `{ lockedBy }` when the agent may not see it. */
   email?: Lockable<string>;
   attributes?: Attribute[];
+}
+
+/** A number the agent may not see, with at most its last four digits where the provider shows them. */
+export interface LockedNumber extends Locked {
+  lastDigits?: string;
 }
 
 /** How a shown number is masked on screen: every digit but the last `visibleDigits` hidden. */
@@ -1128,10 +1133,16 @@ export function commandDialId(command: TaskCommand): DialId | undefined {
   return undefined;
 }
 
-export interface DialRequest {
-  dialId: DialId;
-  destination: string;
-}
+/**
+ * Whom a dial or a booking is for, named once: a number the agent typed or picked, a call from their
+ * history by its id, or a contact by its id. The provider finds the number behind an id.
+ */
+export type CallTarget =
+  | { destination: string; pastCallId?: never; contactId?: never }
+  | { pastCallId: string; destination?: never; contactId?: never }
+  | { contactId: string; destination?: never; pastCallId?: never };
+
+export type DialRequest = { dialId: DialId } & CallTarget;
 
 /** `dialling` says accepted and being placed, nothing more; the outcome arrives on `dial-outcome`. */
 export type DialResult =
@@ -1139,11 +1150,10 @@ export type DialResult =
   | { status: "failed"; failure: ProtocolFailure };
 
 /** A call booked from the idle calendar, with no task open: whom, when, and the agent's note. */
-export interface ScheduleCallRequest {
-  destination: string;
+export type ScheduleCallRequest = CallTarget & {
   at: IsoTimestamp;
   note?: string;
-}
+};
 
 /** `applied` says the call is on the calendar; the `calendar-updated` showing it follows within `settleMs`. */
 export type ScheduleCallResult =

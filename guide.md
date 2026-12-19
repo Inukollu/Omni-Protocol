@@ -530,10 +530,14 @@ type CapacityResult = { status: "applied" };
 ```ts
 type Contact = {
   name?: string;
-  number?: Lockable<string>;
+  number?: string | LockedNumber;
   numberMask?: NumberMask;
   email?: Lockable<string>;
   attributes?: Attribute[];
+};
+
+type LockedNumber = Locked & {
+  lastDigits?: string;
 };
 
 type NumberMask = {
@@ -553,17 +557,18 @@ type ScheduledActivity = {
   attributes?: Attribute[];
 };
 
-type DialRequest = {
-  dialId: DialId;
-  destination: string;
-};
+type CallTarget =
+  | { destination: string; pastCallId?: never; contactId?: never }
+  | { pastCallId: string; destination?: never; contactId?: never }
+  | { contactId: string; destination?: never; pastCallId?: never };
+
+type DialRequest = { dialId: DialId } & CallTarget;
 
 type DialResult =
   | { status: "dialling"; dialId: DialId }
   | { status: "failed"; failure: ProtocolFailure };
 
-type ScheduleCallRequest = {
-  destination: string;
+type ScheduleCallRequest = CallTarget & {
   at: IsoTimestamp;
   note?: string;
 };
@@ -1034,8 +1039,11 @@ value would be — `recording: { lockedBy: "team", reason: "Nobody on this team 
 renders that control disabled, saying who decided. `lockedBy` is the discriminant: a value that carries it is the
 lock, so nothing that can be locked — a directory, a number — may carry that key itself. A
 contact's number and email are the same, since each identifies a person: where the queue says
-the agent may not see it, the provider sends `{ lockedBy }` in its place — the last digits or
-nothing — and a CRM link carries a token, never the value with a flag the agent computer is asked to honour.
+the agent may not see it, the provider sends `{ lockedBy }` in its place. A locked number may carry
+`lastDigits`, at most its last four digits, for the agent to recognise it by -- `{ lockedBy: "org",
+lastDigits: "3210" }`, shown as `•••• 3210` (`contact.number.locked.lastDigits`); an email carries
+none. The agent calls a locked number back by the past call or the contact it belongs to, never by
+the number (**Idle actions** in `guide/voice.md`). A CRM link carries a token, never the value with a flag the agent computer is asked to honour.
 **What the queue locks is locked on the whole task.** A number the agent may not see appears
 nowhere else they read — not in the title, the reference, an attribute, a custom control's label,
 or a browser URL the agent computer shows; a browser whose URL must carry it says `urlVisibility: "hidden"`.
@@ -2247,7 +2255,7 @@ Every other field is optional:
 | --- | --- |
 | `id` | Required on every entry of the list, unique within it (`contact.id`, `contact.id.unique`). A typed number the provider dials becomes an entry under an id of its own. A task's party is not a list entry and carries none. |
 | `name` | Optional agent-facing display name. |
-| `number` | Optional original dialable address, preserved for display. |
+| `number` | Optional original dialable address, preserved for display, or `{ lockedBy, reason?, lastDigits? }` where the agent may not see it. `lastDigits` is one to four digits, the end of the number, and nothing else (`contact.number.locked.lastDigits`). |
 | `numberMask` | Optional, beside a shown `number` alone (`contact.numberMask.number`): the agent may see the number, but the screen keeps it from anyone looking on. `visibleDigits` is how many trailing digits stay shown, a whole number, 0 or more (`contact.numberMask.visibleDigits`). See **Masking a number**. |
 | `email` | Optional original email address, preserved for display. |
 | `attributes` | Optional ordered `Attribute` entries. Keys must be non-empty. |
@@ -3390,7 +3398,8 @@ same exported checks are used by Omni and adapter tests.
 | `validateAuthenticationResult(result, method, path, { levels })` | What `start()` or `complete()` answered: a challenge or a rejection, a session or a rejection. A rejection's failure is held to its rules -- an `omni.` code the contract lists, and `omni.phone-not-permitted` never retryable. `validateAuthenticationFailure(failure)` is the same check on a failure alone. |
 | `validateRedirectUri(uri, path?)` | A host's fixed redirect URI in one of RFC 8252's forms: `https`, a reverse-domain private-use scheme, or loopback http to `127.0.0.1` or `[::1]`, with no fragment (`redirectUri.*`). |
 | `validateTaskCommand(command, task?, path, { levels })` | What a command needs to be issuable, against the task it names: its own shape -- a dial's `dialId`, an add's contact or number, a schedule's time, a remove naming exactly one person -- and, with the task, the capability the table above gates it on (`command.capability.<name>`, `.locked`), the phase it belongs to (`command.phase.*`, `command.phase.interaction` for every control on the call or the conversation, but for `end-call` while the agent application's own dial rings the party), and the state that has to stand: a lead requested, somebody else still on the call (`command.removeFromCall.alone`), the caller off hold before the agent's part ends (`command.endCall.held`). An agent application validates before sending and an adapter before acting. |
-| `validateScheduleCallRequest(request, manifest?)` | A call booked with no task open: a destination, a time and at most a note, and with the manifest, a declared `scheduleCall` (`scheduleCall.capability`). |
+| `validateDialRequest(request, manifest?)` | A dial from the idle dialpad: a `dialId` and exactly one of `destination`, `pastCallId` or `contactId` (`dial.target`), and with the manifest, a declared `dial` (`dial.capability`). |
+| `validateScheduleCallRequest(request, manifest?)` | A call booked with no task open: exactly one of `destination`, `pastCallId` or `contactId` (`scheduleCall.target`), a time and at most a note, and with the manifest, a declared `scheduleCall` (`scheduleCall.capability`). |
 | `validateResult(result, method)` | What a connection method answered: the status it gives, a failure where the status says so and nowhere else, the failure's shape, and that an `omni.` code is one this contract names. |
 | `validateAuthenticationState(state, path, { levels })` | The identity each state must carry, the capabilities a usable state declares for the user, and the expiry that only `authenticated` may. Omni applies it to every state a session publishes — the republished as much as the first. |
 
