@@ -316,6 +316,13 @@ function validateContactInto(contact: unknown, path: string, into: Collector, le
     }
     into.filled(contact[field], `contact.${field}`, `${path}.${field}`, `${field} must not be empty when present`);
   }
+  if (contact.numberMask !== undefined) {
+    into.require(typeof contact.number === "string", "contact.numberMask.number", `${path}.numberMask`,
+      "a mask hides a number the agent may see: it stands beside a shown number, never a locked or missing one");
+    const mask = contact.numberMask;
+    into.require(isPlainObject(mask) && Number.isSafeInteger(mask.visibleDigits) && (mask.visibleDigits as number) >= 0, "contact.numberMask.visibleDigits",
+      `${path}.numberMask.visibleDigits`, "visibleDigits is how many trailing digits stay shown: a whole number, 0 or more");
+  }
   validateAttributes(contact.attributes, `${path}.attributes`, into);
 }
 

@@ -135,6 +135,7 @@ What a provider adds to the screen when no task is selected.
 | Feature | Where | Also called |
 | --- | --- | --- |
 | Dialpad and outbound calls | `IdleCapabilities.dial`, `DialCapability`, `DialDestinations`, `dial()`, `DialRequest` (src/index.ts; guide/voice.md **Idle actions**) | manual dial, click to dial, outbound call, agent-initiated call |
+| Hide a number from onlookers | `Contact.numberMask`, `NumberMask`, `maskContactNumber()` (src/index.ts; guide.md **Masking a number**) | number masking, privacy mode, partial display, PII masking |
 | Call history and missed calls | `IdleCapabilities.callHistory`, `getCallHistory()`, `PastCall`, `isMissedCall()` (src/index.ts; guide/voice.md **The agent's call history**) | recent calls, call log, CDR, missed calls |
 | Messaging between agents and leads | `IdleCapabilities.colleagueChat`, `ColleagueChat`, `Conversation`, `findColleagues()`, `sendColleagueMessage()`, `getColleagueMessages()`, `markColleagueRead()`, `conversation-updated` (src/index.ts; guide/colleague-chat.md) | internal chat, team chat, agent-to-agent messaging, supervisor broadcast, people search |
 | Delivery and read receipts, typing | `ColleagueReceipt`, `Conversation.typing`, `setColleagueTyping()` (src/index.ts; guide/colleague-chat.md **Receipts**, **Typing**) | read receipts, seen, delivered, typing indicator |

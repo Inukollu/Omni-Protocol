@@ -346,6 +346,19 @@ describe("validateTask", () => {
     expect(contact({ name: { lockedBy: "org" } })).toEqual(["contact.name"]);
     expect(contact({ name: "Asha", number: "" })).toEqual(["contact.number"]);
   });
+  it("masks a number the agent may see, so nobody looking on reads it", () => {
+    const contact = (value: unknown) => rules(validateTask(task({ party: value }), { levels: LEVELS, channel: "voice" }));
+    expect(contact({ number: "+14155550111", numberMask: { visibleDigits: 4 } })).toEqual([]);
+    expect(contact({ number: "+14155550111", numberMask: { visibleDigits: 0 } })).toEqual([]);
+    // A mask hides what the agent may see: a locked or missing number has nothing to mask.
+    expect(contact({ number: { lockedBy: "org" }, numberMask: { visibleDigits: 4 } })).toEqual(["contact.numberMask.number"]);
+    expect(contact({ name: "Asha", numberMask: { visibleDigits: 4 } })).toEqual(["contact.numberMask.number"]);
+    for (const visibleDigits of [-1, 2.5, "4", undefined]) {
+      expect(contact({ number: "+14155550111", numberMask: { visibleDigits } }), String(visibleDigits)).toEqual(["contact.numberMask.visibleDigits"]);
+    }
+    expect(contact({ number: "+14155550111", numberMask: true })).toEqual(["contact.numberMask.visibleDigits"]);
+    expect(contact({ number: "+14155550111", numberMask: null })).toEqual(["contact.numberMask.visibleDigits"]);
+  });
   it("lets a custom action ask for what it needs and say where it renders", () => {
     const custom = (over: Record<string, unknown>) => rules(validateTask(task({ capabilities: { custom: [{ id: "transfer-out", ui: { control: "button", label: "Transfer out", placement: "secondary", render: "inline" }, ...over }] } }), { levels: LEVELS, channel: "voice" }));
     const destination = { name: "destination", label: "Number", type: "text" };
