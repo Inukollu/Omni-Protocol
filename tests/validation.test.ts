@@ -151,6 +151,9 @@ const task = (over: Record<string, unknown> = {}) => {
     ...((over.phase ?? "in-progress") === "in-progress" || over.phase === "paused" ? { history: { steps: [{ step: "answered", at: "2026-08-21T09:00:00Z", by: "A-12" }] } } : {}),
     // A completing task with an allowance says how much is left; the fixture's wrap has just begun.
     ...(over.phase === "completing" && (over.wrapAllowance !== undefined || !("wrapAllowance" in over)) && !("wrapEndsInSeconds" in over) ? { wrapEndsInSeconds: (over.wrapAllowance as number | undefined) ?? 15 } : {}),
+    // A call says which way it went: a preview, or a call the agent dialled, went out.
+    ...((over.channel ?? "voice") === "voice" ? { direction: over.phase === "preview" || (over.phase === "pending"
+      && Array.isArray(over.onCall) && over.onCall.some(entry => (entry as { role?: unknown; dialId?: unknown }).role === "party" && (entry as { dialId?: unknown }).dialId !== undefined)) ? "outbound" : "inbound" } : {}),
     // A chat carries its conversation.
     ...(over.channel === "chat" ? { conversation: chatConversation } : over.channel === "email" ? { conversation: emailConversation } : {}),
     ...over,
@@ -1623,6 +1626,34 @@ describe("the other direction, everywhere", () => {
     expect(step({ step: "connected-back", by: "A-1", dialId: "dial-7", contactId: "c-17", outcome: "answered" })).toEqual([]);
   });
 
+  it("says which way a call went, set by the provider, and holds the calls placed to the party to outbound", () => {
+    const check = (over: Record<string, unknown>, channel = "voice") => rules(validateTask(task({ ...over, ...(channel === "voice" ? {} : { channel, capabilities: {} }) }), { ...voice, channel, levels: LEVELS }));
+    expect(check({ direction: "inbound" })).toEqual([]);
+    // A call the platform dialled out, a dialler's, is outbound under way like any other.
+    expect(check({ direction: "outbound" })).toEqual([]);
+    expect(check({ direction: undefined })).toEqual(["task.direction"]);
+    expect(check({ direction: "sideways" })).toEqual(["task.direction"]);
+    // A chat or an email is not a call.
+    expect(check({ direction: undefined }, "chat")).toEqual([]);
+    expect(check({ direction: "inbound" }, "chat")).toEqual(["task.direction.channel"]);
+    expect(check({ direction: "outbound" }, "email")).toEqual(["task.direction.channel"]);
+    // A preview, and a dialpad call still ringing, went out.
+    expect(check({ phase: "preview", direction: "inbound" })).toEqual(["task.direction.outbound"]);
+    const dialled = { phase: "pending", acceptance: "automatic", onCall: [{ role: "party", stage: "ringing", dialId: "dial-7f2", since: "2026-08-21T09:00:00Z" }] };
+    expect(check({ ...dialled, direction: "outbound" })).toEqual([]);
+    expect(check({ ...dialled, direction: "inbound" })).toEqual(["task.direction.outbound"]);
+    // An offer the queue routed may be either, as the provider says.
+    expect(check({ phase: "pending", acceptance: "consent", direction: "inbound" })).toEqual([]);
+    expect(check({ phase: "pending", acceptance: "consent", direction: "outbound" })).toEqual([]);
+    // A caller waiting on an offer is no dial of the agent's.
+    expect(check({ phase: "pending", acceptance: "consent", direction: "inbound", onCall: [{ role: "party", since: "2026-08-21T09:00:00Z" }] })).toEqual([]);
+    // A call that went out never arrived: no Incoming call in its record.
+    const arrived = { step: "arrived", at: "2026-08-21T08:58:40Z" };
+    const answered = { step: "answered", at: "2026-08-21T08:59:41Z", by: "a-17" };
+    expect(check({ direction: "inbound", history: { steps: [arrived, answered] } })).toEqual([]);
+    expect(check({ direction: "outbound", history: { steps: [arrived, answered] } })).toEqual(["task.history.arrived.outbound"]);
+  });
+
   it("starts the record where the call arrived, once", () => {
     const history = (steps: unknown[]) => rules(validateTask(task({ history: { steps } }), { ...voice, levels: LEVELS }));
     const arrived = { step: "arrived", at: "2026-08-21T08:58:40Z", seconds: 20 };
@@ -2531,7 +2562,7 @@ describe("validateTaskCommand", () => {
       [{ type: "terminate-call" }, { capabilities: { terminateCall: true } }],
     ];
     for (const [command, state] of controls) {
-      const on = (phase: string) => task({ ...voice, ...state, phase, ...(phase === "completing" ? { onCall: [] } : {}) });
+      const on = (phase: string) => task({ ...voice, ...state, phase, ...(phase === "completing" ? { onCall: [] } : {}), ...(phase === "preview" ? { direction: "outbound" } : {}) });
       expect(cmd(command, on("in-progress")), `${JSON.stringify(command)} in-progress`).toEqual([]);
       // end-call alone waits for resume.
       expect(cmd(command, on("paused")), `${JSON.stringify(command)} paused`).toEqual((command as { type: string }).type === "end-call" ? ["command.endCall.held"] : []);
@@ -2560,7 +2591,7 @@ describe("validateTaskCommand", () => {
       expect(cmd({ type: "schedule", at: since }, task({ ...voice, phase, ...(phase === "completing" ? { onCall: [] } : {}) })), phase).toEqual([]);
     }
     for (const phase of ["pending", "confirmed", "preview"]) {
-      expect(cmd({ type: "schedule", at: since }, task({ ...voice, phase, ...(phase === "pending" ? { acceptance: "consent" } : {}) })), phase).toEqual(["command.phase.interaction"]);
+      expect(cmd({ type: "schedule", at: since }, task({ ...voice, phase, ...(phase === "pending" ? { acceptance: "consent" } : {}), ...(phase === "preview" ? { direction: "outbound" } : {}) })), phase).toEqual(["command.phase.interaction"]);
     }
     expect(cmd({ type: "schedule", at: since }, task({ capabilities: { hold: true } }))).toEqual(["command.capability.schedule"]);
     expect(cmd({ type: "schedule", at: since }, task({ capabilities: { schedule: { lockedBy: "team" } } }))).toEqual(["command.capability.locked"]);

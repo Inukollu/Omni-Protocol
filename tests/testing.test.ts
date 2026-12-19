@@ -11,6 +11,7 @@ const LEVELS = ["org", "site", "team", "person"];
 const voiceTask = {
   title: "Customer call",
   channel: "voice",
+  direction: "inbound",
   taskType: "Customer Support",
   capabilities: { hold: true },
   capabilitySource: "queue",
@@ -574,6 +575,13 @@ describe("TaskStream holds terms once read", () => {
     expect(rulesOf(seeded("nobody").apply(under("not-yet-read")))).toEqual(["stream.taskUpdated.capabilitySource"]);
   });
 
+  it("keeps a call's direction for the task's life", () => {
+    const going = (direction: string) => ({ id: "e1", sessionId: "session-1", occurredAt: at, event: { type: "task-updated", task: { ...voiceTask, direction } } }) as ProviderEventEnvelope<"voice">;
+    const fresh = () => { const s = new TaskStream(); s.seed({ tasks: [voiceTask] }); return s; };
+    expect(rulesOf(fresh().apply(going("inbound")))).toEqual([]);
+    expect(rulesOf(fresh().apply(going("outbound")))).toEqual(["stream.taskUpdated.direction"]);
+  });
+
   it("holds a snapshot to the same rule: a resync may not say a task lost the terms it had", () => {
     const resync = (capabilitySource: Task["capabilitySource"]): ProviderEventEnvelope<"voice"> =>
       ({ id: "s1", sessionId: "session-1", occurredAt: at, event: { type: "snapshot", reason: "reconnected", snapshot: { transport: "active", sessionId: "session-1", textLanguage: "en", break: { status: "not-requested", canRequestBreak: true }, tasks: [{ ...voiceTask, capabilitySource }] } } });
@@ -888,6 +896,7 @@ const conformingSnapshot = {
   tasks: [{
     title: "Customer call",
     channel: "voice",
+    direction: "inbound",
     taskType: "Customer Support",
     capabilities: {
       browsers: true,
@@ -1140,7 +1149,7 @@ describe("testAdapter", () => {
 
   it("catches a preview task that leaves preview still carrying its deadline, through the full run", async () => {
     // A task past preview cannot keep its deadline.
-    const previewed = { ...conformingSnapshot.tasks[0]!, assignmentId: "call-77", capabilities: {}, browsers: [], phase: "preview" as const, audio: undefined, history: undefined,
+    const previewed = { ...conformingSnapshot.tasks[0]!, assignmentId: "call-77", capabilities: {}, browsers: [], phase: "preview" as const, direction: "outbound" as const, audio: undefined, history: undefined,
       previewEndsInSeconds: 120, atDeadline: "provider-dials" as const };
     const withPreview = { ...conformingSnapshot, tasks: [previewed] } satisfies Snapshot<"voice">;
     const update = (task: Task<"voice">): ProviderEventEnvelope<"voice"> =>
@@ -1442,7 +1451,9 @@ describe("testAdapter tests one call", () => {
       const begun = over.phase !== "pending" && over.phase !== "confirmed";
       // A completing task says how much of its wrap is left; the fixture's wrap has just begun.
       const wrap = over.phase === "completing" ? { wrapEndsInSeconds: base.wrapAllowance } : {};
-      return { ...base, ...(begun ? { history: history() } : {}), ...wrap, ...over } as unknown as Task<"voice">;
+      // A preview is a call going out, from its offer on.
+      const direction = script.preview !== undefined ? { direction: "outbound" } : {};
+      return { ...base, ...direction, ...(begun ? { history: history() } : {}), ...wrap, ...over } as unknown as Task<"voice">;
     };
     const emit = (event: ProviderEventEnvelope<"voice">["event"]) => listener?.({ id: id(), sessionId: "session-1", occurredAt: at, event });
     const room = [{ role: "party" as const, since: at }, { role: "agent" as const, userId: "1042", since: at }];
@@ -2762,7 +2773,7 @@ describe("testAdapter requires each method the declarations call for", () => {
     expect(await rules({ snapshot: idle, emitOnCapacity: listener => { listener(offer("call-77")); listener(offer("call-78")); } })).toEqual(["stream.taskOffered.overCapacity"]);
     // A second task over a capacity of one is refused, unless it is the host's own dial.
     expect(await rules({ emitOnCapacity: listener => listener(offer("call-78")) })).toEqual(["stream.taskOffered.overCapacity"]);
-    const dialled = { acceptance: "automatic", onCall: [{ role: "party", dialId: "dial-1a0", stage: "ringing", since: "2026-08-21T09:00:00Z" }] };
+    const dialled = { acceptance: "automatic", direction: "outbound", onCall: [{ role: "party", dialId: "dial-1a0", stage: "ringing", since: "2026-08-21T09:00:00Z" }] };
     expect(await rules({ emitOnCapacity: listener => listener(offer("call-78", dialled)) })).toEqual([]);
   });
 

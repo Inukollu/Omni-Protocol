@@ -567,9 +567,11 @@ type ScheduleCallResult =
   | { status: "applied" }
   | { status: "failed"; failure: ProtocolFailure };
 
+type CallDirection = "inbound" | "outbound";
+
 type PastCall = {
   id: string;
-  direction?: "inbound" | "outbound";
+  direction?: CallDirection;
   party: Contact;
   startedAt: IsoTimestamp;
   answered?: boolean;
@@ -844,10 +846,10 @@ type Task<C extends Channel = Channel> = {
   history?: TaskHistory;
 } & TaskCompletion & (
   C extends "voice"
-    ? { recordings?: Recording[]; onCall?: OnCall[]; leadAssist?: TaskLeadAssist; takenOver?: TaskTakenOver; audio?: TaskAudioState; conversation?: never }
+    ? { direction: CallDirection; recordings?: Recording[]; onCall?: OnCall[]; leadAssist?: TaskLeadAssist; takenOver?: TaskTakenOver; audio?: TaskAudioState; conversation?: never }
     : C extends "chat"
-      ? { recordings?: never; onCall?: never; leadAssist?: never; takenOver?: never; audio?: never; conversation: ChatConversation }
-      : { recordings?: never; onCall?: never; leadAssist?: never; takenOver?: never; audio?: never; conversation: EmailConversation }
+      ? { direction?: never; recordings?: never; onCall?: never; leadAssist?: never; takenOver?: never; audio?: never; conversation: ChatConversation }
+      : { direction?: never; recordings?: never; onCall?: never; leadAssist?: never; takenOver?: never; audio?: never; conversation: EmailConversation }
 );
 
 type PreviewDeadline = "provider-dials" | "host-dials" | "waits";

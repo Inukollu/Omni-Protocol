@@ -147,6 +147,7 @@ time. Runtime conformance checks also require the task channel to match its prov
 | `browsers` | Named browser definitions for the task workspace: at least one when the task declares the `browsers` capability, empty when it does not. |
 | `party` | The person or entity on the other end of this task, as a `Contact`: often a name and one address; a withheld caller ID may leave nothing to send at all. Optional. The party is who the task is *with*; `contacts` is the directory. |
 | `phase` | Current canonical task phase: `pending`, `confirmed`, `preview`, `in-progress`, `paused`, or `completing`. `preview` is voice only. |
+| `direction` | Voice only, and required there. Which way the call went, as the provider states it: `inbound`, a call that came in to the agent, or `outbound`, a call that went out -- placed by the agent, a preview, or the platform's own dialler. It says how the call began and stays the same for the task's life, a connect-back on an inbound call included (`stream.taskUpdated.direction`). The agent application labels the call by it, *Incoming call* or *Outgoing call*, and never works it out from the phase or the room. A preview, and a dialpad call still `pending` with the agent application's `dialId` on its party, are `outbound` (`task.direction.outbound`). A chat or an email carries none (`task.direction.channel`). |
 | `audio` | Voice only. The task's real-time audio as the provider holds it: `started` while audio is attached, `ended` once it ended, omitted while none is. The provider's word — see **`task-audio-started`** in `guide.md`. Audio names a task whose work has begun, or whose party the agent application is dialling: on a `pending`, `confirmed` or `preview` task with nobody ringing it is refused (`task.audio.beforeWork`), on a snapshot as on the event, since an agent application opens the microphone on it; with the party ringing by an agent application dial or provider-triggered preview dial, actual ring-back audio may precede answer. |
 | `acceptance` | How this offer is accepted — `no-preference`, `consent`, or `automatic` — stated on the pending task so a reconnect snapshot says it too. Required while `pending` when `autoAcceptTasks` was `true`, forbidden when it was `false`, and absent past `pending`. See **Acceptance modes**. |
 | `expiresInSeconds` | In `pending` only: how long the offer has left, in whole seconds from this publication, restated on every publication that carries it. Absent, the offer stands until the provider says otherwise. See **Pending**. |
@@ -384,7 +385,8 @@ provider, before any menu or queue, and its `seconds`, when the provider measure
 long it took to move on to the next step. Nobody takes part in it, so it never has `by`. It is the
 first step and appears once (`task.history.arrived.first`); a provider that did not see the call
 arrive omits it rather than guessing an instant. Omni shows it as *Incoming call* unless the
-customer words it in `labels.historySteps`.
+customer words it in `labels.historySteps`. It belongs to an `inbound` call alone: a call that went
+out never arrived, and its record starts at its first real step (`task.history.arrived.outbound`).
 
 **Time the platform handles the customer before a queue is `self-service`.** The caller pressing
 through a menu, talking to a voice bot, hearing an announcement, or waiting while the platform

@@ -12,7 +12,7 @@ const recording = (status: Status = "recording", follows: "party" | "agent" = "p
     : { id, follows, status }) as Recording;
 const actions = { start: true, pause: true, resume: true, stop: true, cancel: true } as const;
 const task = (recordings: Recording[] = [recording()]): Task<"voice"> => ({
-  assignmentId: "assignment-1", channel: "voice", title: "Call", taskType: "call",
+  assignmentId: "assignment-1", channel: "voice", direction: "inbound", title: "Call", taskType: "call",
   phase: "in-progress", audio: "started", capabilitySource: "queue", completionMode: "agent-command", browsers: [],
   capabilities: { recording: actions },
   recordings, history: { steps: [{ step: "answered", at: "2026-08-21T09:00:00Z", by: "A-12" }] },

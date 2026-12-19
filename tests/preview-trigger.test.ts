@@ -7,7 +7,7 @@ const LEVELS = ["org", "site", "team", "person"];
 
 const at = "2026-09-11T10:00:00Z";
 const preview: Task<"voice"> = {
-  assignmentId: "interaction-1", title: "Preview", channel: "voice",
+  assignmentId: "interaction-1", title: "Preview", channel: "voice", direction: "outbound",
   taskType: "Campaign", capabilitySource: "queue", phase: "preview", capabilities: {}, browsers: [],
   completionMode: "agent-command", party: { number: "+919876543210" },
 };
