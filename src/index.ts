@@ -933,12 +933,13 @@ export type Task<C extends Channel = Channel> = {
 } & TaskCompletion
   // onCall is this interaction's current room. Voice only.
   & (C extends "voice"
-    ? { recordings?: Recording[]; onCall?: OnCall[]; leadAssist?: TaskLeadAssist; takenOver?: TaskTakenOver; audio?: TaskAudioState; conversation?: never }
+    // direction is how the call began, fixed for the task's life: an agent application labels it by this.
+    ? { direction: CallDirection; recordings?: Recording[]; onCall?: OnCall[]; leadAssist?: TaskLeadAssist; takenOver?: TaskTakenOver; audio?: TaskAudioState; conversation?: never }
     : C extends "chat"
       // The conversation with the party. Chat only.
-      ? { recordings?: never; onCall?: never; leadAssist?: never; takenOver?: never; audio?: never; conversation: ChatConversation }
+      ? { direction?: never; recordings?: never; onCall?: never; leadAssist?: never; takenOver?: never; audio?: never; conversation: ChatConversation }
       // The thread with the party. Email only.
-      : { recordings?: never; onCall?: never; leadAssist?: never; takenOver?: never; audio?: never; conversation: EmailConversation });
+      : { direction?: never; recordings?: never; onCall?: never; leadAssist?: never; takenOver?: never; audio?: never; conversation: EmailConversation });
 
 /** The group a borrowed task came from, by the name agents know it by. */
 export interface LentFrom {
@@ -1146,12 +1147,16 @@ export type ScheduleCallResult =
 // Call history.
 // ---------------------------------------------------------------------------
 
+/** Which way a call went: to the agent, or out from the agent or the platform. */
+export type CallDirection = "inbound" | "outbound";
+export const CALL_DIRECTIONS = ["inbound", "outbound"] as const satisfies readonly CallDirection[];
+
 /** One call from the agent's own history, newest first in a page. */
 export interface PastCall {
   /** The provider's id for the call, unique within the history. */
   id: string;
   /** Absent where the platform did not record one. */
-  direction?: "inbound" | "outbound";
+  direction?: CallDirection;
   /** The other side: their number, or `{ lockedBy }` where the agent may not see it. */
   party: Contact;
   /** When the call was offered to the agent, or placed by them, with an explicit offset. */

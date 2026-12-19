@@ -270,6 +270,14 @@ that receives it anyway answers `failed` with `omni.on-hold`, so the agent appli
 resume first. Resume, then end. `terminate-call` needs no such gate: it ends the caller's channel
 with the rest, held or not.
 
+**Hanging up before the party answers calls the dial off.** While the `party` entry is `ringing`
+under the agent application's own `dialId` -- a dialpad call, a preview Call, a connect-back --
+`end-call` is offered in whatever phase the task is in, `pending` and `preview` included. The
+provider stops the ringing, answers `applied`, and ends that dial with `dial-outcome` `cancelled`.
+The audio ends and the task goes to `completing`, as on any dial nobody answered. A dial the
+platform placed itself carries no agent application `dialId`, and is not the agent's to call off
+before the call.
+
 **`terminate-call` ends the whole call.** Every channel on it ends at the provider: the agent's,
 the caller's, any colleague the agent added, and anyone else on the call. Gated by
 `terminateCall`, a separate permission.
@@ -483,8 +491,8 @@ nothing, is refused (`result.status`). `validateResult(result, method, path, dia
 there was one, the contact it went to where there was one, and how the dial ended -- from a closed
 set: `answered`, `busy`, `no-answer`, `unreachable`, `rejected`, `cancelled`, `unexplained`.
 `answered` is stated, never read off somebody appearing on the call. `cancelled` is the dialler
-calling the dial off before anyone answered -- the agent hanging up while an added colleague still
-rings -- and is not a `no-answer`. `unexplained` is the switch dropping the call with no cause
+calling the dial off before anyone answered -- the agent hanging up while their own call or an
+added colleague still rings -- and is not a `no-answer`. `unexplained` is the switch dropping the call with no cause
 among those named here, sent instead of the nearest cause it did not give. `reason` is the
 switch's own words, optional, and shown to the agent attributed to the switch rather than to Omni.
 The two may travel together: `unexplained` with a `reason` is a dial the switch described but did

@@ -2,6 +2,7 @@
 // `unknown` and returns every violation it finds rather than throwing on the first.
 
 import {
+  CALL_DIRECTIONS,
   type ChatPresence,
   type MessageSender,
   RECORDING_ACTIONS,
@@ -1017,7 +1018,7 @@ function validateTaskAttributes(value: unknown, path: string, into: Collector, l
 /** Steps that belong to a call or a chat, and never to an email. */
 const NOT_EMAIL_STEPS: readonly HistoryStep[] = ["held", "muted", "added", "unanswered", "connected-back", "callback-requested"];
 
-function validateHistory(value: unknown, path: string, into: Collector, task: { phase?: unknown; audio?: unknown; channel?: string; onCall?: unknown } = {}): void {
+function validateHistory(value: unknown, path: string, into: Collector, task: { phase?: unknown; audio?: unknown; channel?: string; onCall?: unknown; direction?: unknown } = {}): void {
   if (value === undefined) return;
   if (!isPlainObject(value)) {
     into.add("task.history.shape", path, "history must be an object with its steps when present");
@@ -1051,6 +1052,8 @@ function validateHistory(value: unknown, path: string, into: Collector, task: { 
     if (entry.step === "arrived") {
       into.require(index === 0, "task.history.arrived.first", `${at}.step`,
         "arrived is when the call reached the provider: the first step, and only once");
+      into.require(task.direction !== "outbound", "task.history.arrived.outbound", `${at}.step`,
+        "arrived is a call coming in, shown as Incoming call: an outbound call has no such step");
     }
     if (into.timestamp(entry.at, "task.history.at", `${at}.at`)) {
       const instant = Date.parse(entry.at as string);
@@ -1280,6 +1283,19 @@ export interface TaskValidationContext {
 }
 
 /** Whether a task is the agent's own doing: a dial the host placed on its onCall, or a call a lead took over. */
+function validateTaskDirection(task: Record<string, unknown>, context: TaskValidationContext, path: string, into: Collector): void {
+  if (context.channel !== "voice") {
+    into.require(task.direction === undefined, "task.direction.channel", `${path}.direction`, `a ${context.channel} task is not a call and has no direction`);
+    return;
+  }
+  if (task.direction === undefined && context.member === true) return;
+  if (!into.oneOf(task.direction, CALL_DIRECTIONS, "task.direction", `${path}.direction`)) return;
+  const dialled = task.phase === "preview" || (task.phase === "pending" && Array.isArray(task.onCall)
+    && task.onCall.some(entry => isPlainObject(entry) && entry.role === "party" && typeof entry.dialId === "string"));
+  into.require(!dialled || task.direction === "outbound", "task.direction.outbound", `${path}.direction`,
+    "a call placed to the party -- a preview, a dialpad call -- went out: it is outbound, and an agent application must not show it as incoming");
+}
+
 function originatedByTheAgent(task: Record<string, unknown>): boolean {
   if (Array.isArray(task.onCall) && task.onCall.some(entry => isPlainObject(entry) && typeof entry.dialId === "string")) return true;
   return task.takenOver !== undefined;
@@ -1351,6 +1367,7 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
   } else if (task.phase === "pending" && context.autoAcceptTasks === true) {
     into.add("task.acceptance.required", `${path}.acceptance`, "autoAcceptTasks is on, so a pending task states how it is accepted");
   }
+  validateTaskDirection(task, context, path, into);
   if (context.member !== true || task.completionMode !== undefined) into.oneOf(task.completionMode, COMPLETION_MODES, "task.completionMode", `${path}.completionMode`);
   if (task.wrapAllowance === undefined) {
     if (context.member !== true) into.require(task.completionMode !== "provider-automatic", "task.wrapAllowance.required",
@@ -1433,7 +1450,7 @@ function validateTaskInto(task: unknown, context: TaskValidationContext, path: s
   }
   if (context.member !== true) validateBrowsers(task.browsers, `${path}.browsers`, into);
   validateTaskAttributes(task.attributes, `${path}.attributes`, into, context.levels);
-  validateHistory(task.history, `${path}.history`, into, { phase: task.phase, audio: task.audio, channel: context.channel, onCall: task.onCall });
+  validateHistory(task.history, `${path}.history`, into, { phase: task.phase, audio: task.audio, channel: context.channel, onCall: task.onCall, direction: task.direction });
   if (context.channel === "voice" && (task.phase === "in-progress" || task.phase === "paused")) {
     into.require(isPlainObject(task.history) && Array.isArray(task.history.steps)
       && task.history.steps.some((entry: unknown) => isPlainObject(entry) && entry.step === "answered"),
@@ -3272,7 +3289,9 @@ export function validateTaskCommand(command: unknown, task?: unknown, path = "co
         "the agent is on a new call: end it with remove-from-call, then resume the party");
       break;
     case "end-call":
-      offered("endCall"); interaction();
+      offered("endCall");
+      // The agent's own dial still ringing is called off in whatever phase it rings in.
+      if (!onCall.some(entry => entry.role === "party" && entry.stage === "ringing" && typeof entry.dialId === "string")) interaction();
       into.require(task.phase !== "paused", "command.endCall.held", path, "the caller is on hold: resume before ending your part");
       break;
     case "terminate-call": offered("terminateCall"); interaction(); break;
@@ -3598,7 +3617,7 @@ export function validateCallHistory(result: unknown, request: { since: string; l
       into.require(!ids.has(call.id as string), "callHistory.call.id.unique", `${at}.id`, `${call.id} appears twice`);
       ids.add(call.id as string);
     }
-    if (call.direction !== undefined) into.oneOf(call.direction, ["inbound", "outbound"], "callHistory.call.direction", `${at}.direction`);
+    if (call.direction !== undefined) into.oneOf(call.direction, CALL_DIRECTIONS, "callHistory.call.direction", `${at}.direction`);
     validateContactInto(call.party, `${at}.party`, into, levels);
     if (call.answered !== undefined) into.require(typeof call.answered === "boolean", "callHistory.call.answered", `${at}.answered`, "answered is true or false, or absent where the platform did not record it");
     if (into.timestamp(call.startedAt, "callHistory.call.startedAt", `${at}.startedAt`)) {
