@@ -2540,6 +2540,21 @@ describe("validateTaskCommand", () => {
         expect(cmd(command, on(phase)), `${JSON.stringify(command)} ${phase}`).toContain("command.phase.interaction");
       }
     }
+    // end-call calls off the agent application's own dial while it rings, whatever the phase.
+    const ringing = (phase: string, dialId?: string) => task({ ...voice, phase, ...(phase === "pending" ? { acceptance: dialId === undefined ? "consent" : "automatic" } : {}),
+      onCall: [{ role: "party", stage: "ringing", since, ...(dialId === undefined ? {} : { dialId }) }] });
+    for (const phase of ["pending", "confirmed", "preview", "in-progress"]) {
+      expect(cmd({ type: "end-call" }, ringing(phase, "dial-7f2")), phase).toEqual([]);
+    }
+    // A dial the platform placed is not the agent application's to call off before the call.
+    expect(cmd({ type: "end-call" }, ringing("preview"))).toEqual(["command.phase.interaction"]);
+    expect(cmd({ type: "end-call" }, ringing("pending"))).toEqual(["command.phase.interaction"]);
+    // A colleague ringing is not the agent's own call.
+    expect(cmd({ type: "end-call" }, task({ ...voice, phase: "preview", onCall: [{ role: "added", contactId: "c-17", stage: "ringing", dialId: "dial-3", since }] }))).toEqual(["command.phase.interaction"]);
+    // Once the dial is answered it is no longer ringing, and the phase rule speaks again.
+    for (const phase of ["confirmed", "preview"]) {
+      expect(cmd({ type: "end-call" }, task({ ...voice, phase, onCall: [{ role: "party", stage: "joined", dialId: "dial-7f2", since }] })), phase).toEqual(["command.phase.interaction"]);
+    }
     // schedule also reaches into completing.
     for (const phase of ["in-progress", "paused", "completing"]) {
       expect(cmd({ type: "schedule", at: since }, task({ ...voice, phase, ...(phase === "completing" ? { onCall: [] } : {}) })), phase).toEqual([]);

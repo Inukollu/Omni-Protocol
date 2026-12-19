@@ -940,7 +940,7 @@ is authorized by what the provider declared, or by the phase it is issued in:
 | --- | --- |
 | `accept` | Nothing. A task that was offered can be accepted, or offering it meant nothing. |
 | `hold`, `resume` | The `hold` capability. `resume` waits until a new call has ended (`command.resume.consulting`). |
-| `end-call` | The `endCall` capability: ends my part, the caller continues. Never from hold: a `paused` task is resumed first (`command.endCall.held`), or the caller is left in the hold. |
+| `end-call` | The `endCall` capability: ends my part, the caller continues. Never from hold: a `paused` task is resumed first (`command.endCall.held`), or the caller is left in the hold. While the agent application's own dial still rings the party, it calls that dial off in any phase. |
 | `terminate-call` | The `terminateCall` capability: ends the whole call, every channel on it. |
 | `remove-from-call` | The `removeFromCall` capability, and somebody else on the call: a remove that would leave the agent alone is `end-call`, and a provider answers it `failed`. Ending a new call needs `newCall` alone. |
 | `decline` | The `decline` capability on any channel, **and** Omni local policy permitting it. One word for refusing an offer, whatever the channel. |
@@ -967,7 +967,10 @@ an IVR, queue or another agent's interaction, and other channels may remain conn
 of this interaction does not establish that the caller or bridge ended. The capability stays
 declared while the task remains open; the phase prevents this task from controlling an interaction
 it no longer owns. Omni shows these controls only in the two interaction phases, and
-`validateTaskCommand` refuses them outside those phases (`command.phase.interaction`).
+`validateTaskCommand` refuses them outside those phases (`command.phase.interaction`). The one
+exception is the agent's own dial: while the `party` entry is `ringing` under the agent application's
+`dialId`, `end-call` calls it off whatever the phase -- a dialpad call still `pending`, a preview Call
+still `preview`. That is the Cancel on any phone.
 The commands with a phase of their own -- `accept` and `decline` in `pending`,
 `dial` in `preview`, `connect-back` in `completing`, `complete` in any -- are not among them.
 

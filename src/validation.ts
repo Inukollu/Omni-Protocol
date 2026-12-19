@@ -3272,7 +3272,9 @@ export function validateTaskCommand(command: unknown, task?: unknown, path = "co
         "the agent is on a new call: end it with remove-from-call, then resume the party");
       break;
     case "end-call":
-      offered("endCall"); interaction();
+      offered("endCall");
+      // The agent's own dial still ringing is called off in whatever phase it rings in.
+      if (!onCall.some(entry => entry.role === "party" && entry.stage === "ringing" && typeof entry.dialId === "string")) interaction();
       into.require(task.phase !== "paused", "command.endCall.held", path, "the caller is on hold: resume before ending your part");
       break;
     case "terminate-call": offered("terminateCall"); interaction(); break;
