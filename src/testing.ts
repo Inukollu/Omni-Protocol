@@ -423,6 +423,8 @@ export async function testAdapter<C extends Channel>(
       // Dial is declared by the capability's presence.
       if (adapter.manifest.idleCapabilities?.dial !== undefined) requireMethod(on, "dial", "the manifest declares dial");
       if (adapter.manifest.idleCapabilities?.scheduleCall !== undefined) requireMethod(on, "scheduleCall", "the manifest declares scheduleCall");
+      if (adapter.manifest.idleCapabilities?.cancelScheduledCall === true) requireMethod(on, "cancelScheduledCall", "the manifest declares cancelScheduledCall");
+      if (adapter.manifest.idleCapabilities?.rescheduleCall === true) requireMethod(on, "rescheduleCall", "the manifest declares rescheduleCall");
       if (adapter.manifest.idleCapabilities?.callHistory === true) requireMethod(on, "getCallHistory", "the manifest declares callHistory");
       if (adapter.manifest.channel !== "voice") requireMethod(on, "getTaskMessages", `a ${adapter.manifest.channel} provider pages back through each conversation`);
       const colleagueChat = adapter.manifest.idleCapabilities?.colleagueChat;
@@ -602,10 +604,47 @@ export async function testAdapter<C extends Channel>(
         try { after = await live.snapshot(); } catch (error) {
           violations.push({ rule: "connection.snapshot.rejected", path: "connection.snapshot", message: `snapshot() after a booked call rejected: ${String(error)}` });
         }
-        const shown = isRecord(after) && Array.isArray(after.calendar) && after.calendar.some(activity => isRecord(activity) && activity.startsAt === at);
-        if (after !== undefined && !shown) {
+        const calendarOf = (read: unknown): Record<string, unknown>[] => (isRecord(read) && Array.isArray(read.calendar) ? read.calendar.filter(isRecord) : []);
+        const booked = calendarOf(after).find(activity => activity.startsAt === at);
+        if (after !== undefined && booked === undefined) {
           violations.push({ rule: "test.scheduleCall.unsettled", path: "connection.scheduleCall",
             message: `scheduleCall was applied and ${settle}ms later the calendar has no activity at ${at}: applied says the call is on the calendar, and it is not` });
+        }
+        // The call just booked is moved, then cancelled, where the provider lets the agent: each shows on the calendar within settleMs.
+        const change = async (method: "rescheduleCall" | "cancelScheduledCall", request: Record<string, unknown>,
+          settled: (calendar: Record<string, unknown>[]) => boolean, expected: string): Promise<void> => {
+          const call = live[method] as ((request: never) => Promise<unknown>) | undefined;
+          if (typeof call !== "function") return;
+          let answered: unknown;
+          try { answered = await call(request as never); } catch (error) {
+            violations.push({ rule: `connection.${method}.rejected`, path: `connection.${method}`, message: `${method} rejected rather than answered: ${String(error)}` });
+            return;
+          }
+          violations.push(...validateResult(answered, method, `connection.${method}`));
+          if (!isRecord(answered) || answered.status !== "applied") return;
+          ruleTested(`test.${method}.unsettled`);
+          await new Promise<void>(resolve => setTimeout(resolve, settle));
+          let read: unknown;
+          try { read = await live.snapshot(); } catch (error) {
+            violations.push({ rule: "connection.snapshot.rejected", path: "connection.snapshot", message: `snapshot() after ${method} rejected: ${String(error)}` });
+            return;
+          }
+          if (!settled(calendarOf(read))) {
+            violations.push({ rule: `test.${method}.unsettled`, path: `connection.${method}`,
+              message: `${method} was applied and ${settle}ms later ${expected}: applied says the calendar has changed, and it has not` });
+          }
+        };
+        if (booked !== undefined && typeof booked.id === "string") {
+          const id = booked.id;
+          if (booked.canReschedule === true) {
+            const moved = new Date(Date.parse(at) + 60 * 60 * 1000).toISOString();
+            await change("rescheduleCall", { activityId: id, at: moved },
+              calendar => calendar.some(activity => activity.id === id && activity.startsAt === moved), `activity ${id} does not start at ${moved}`);
+          }
+          if (booked.canCancel === true) {
+            await change("cancelScheduledCall", { activityId: id },
+              calendar => !calendar.some(activity => activity.id === id), `activity ${id} is still on the calendar`);
+          }
         }
       }
     }

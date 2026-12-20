@@ -150,8 +150,11 @@ export interface PhoneState {
   channels?: PhoneChannel[];
 }
 
-/** Every idle capability a provider may declare. Only voice may `dial`, `scheduleCall` or keep a `callHistory`. */
-export const IDLE_CAPABILITIES = ["dial", "scheduleCall", "personalBrowser", "calendar", "contacts", "callHistory", "colleagueChat"] as const;
+/**
+ * Every idle capability a provider may declare. Only voice may `dial`, `scheduleCall`,
+ * `cancelScheduledCall`, `rescheduleCall` or keep a `callHistory`.
+ */
+export const IDLE_CAPABILITIES = ["dial", "scheduleCall", "cancelScheduledCall", "rescheduleCall", "personalBrowser", "calendar", "contacts", "callHistory", "colleagueChat"] as const;
 
 export type IdleCapability = (typeof IDLE_CAPABILITIES)[number];
 
@@ -159,6 +162,8 @@ export type IdleCapability = (typeof IDLE_CAPABILITIES)[number];
 export const IDLE_CAPABILITY_UI = {
   dial: "Dialpad",
   scheduleCall: "Schedule a call",
+  cancelScheduledCall: "Cancel a scheduled call",
+  rescheduleCall: "Reschedule a call",
   personalBrowser: "Browser",
   calendar: "Calendar",
   contacts: "Contacts",
@@ -173,8 +178,8 @@ export type IdleCapabilities<C extends Channel = Channel> = {
   contacts?: true;
   colleagueChat?: ColleagueChatCapability;
 } & (C extends "voice"
-  ? { dial?: DialCapability; scheduleCall?: DialCapability; callHistory?: true }
-  : { dial?: never; scheduleCall?: never; callHistory?: never });
+  ? { dial?: DialCapability; scheduleCall?: DialCapability; cancelScheduledCall?: true; rescheduleCall?: true; callHistory?: true }
+  : { dial?: never; scheduleCall?: never; cancelScheduledCall?: never; rescheduleCall?: never; callHistory?: never });
 
 /** A BCP 47 language tag: `en`, `hi`, `en-IN`. */
 export type LanguageTag = string;
@@ -580,6 +585,10 @@ export interface ScheduledActivity {
   /** The person the activity reaches -- a callback's customer. */
   party?: Contact;
   attributes?: Attribute[];
+  /** The agent may cancel this call. Only where the manifest declares `cancelScheduledCall`. */
+  canCancel?: true;
+  /** The agent may move this call to another time. Only where the manifest declares `rescheduleCall`. */
+  canReschedule?: true;
 }
 
 // ---------------------------------------------------------------------------
@@ -1157,6 +1166,22 @@ export type ScheduleCallRequest = CallTarget & {
 
 /** `applied` says the call is on the calendar; the `calendar-updated` showing it follows within `settleMs`. */
 export type ScheduleCallResult =
+  | { status: "applied" }
+  | { status: "failed"; failure: ProtocolFailure };
+
+/** A scheduled call the agent takes off the calendar, by its activity id. */
+export interface CancelScheduledCallRequest {
+  activityId: string;
+}
+
+/** A scheduled call the agent moves to a new time, by its activity id. */
+export interface RescheduleCallRequest {
+  activityId: string;
+  at: IsoTimestamp;
+}
+
+/** `applied` says the calendar has changed; the `calendar-updated` showing it follows within `settleMs`. */
+export type ScheduledCallChangeResult =
   | { status: "applied" }
   | { status: "failed"; failure: ProtocolFailure };
 
@@ -2116,6 +2141,8 @@ export const OMNI_FAILURE_CODES = [
   "omni.prompt-gone",
   /** The agent pressed Complete on a task another system is closing (`Task.externalClosure`). */
   "omni.closing-externally",
+  /** The calendar activity named is not one the provider holds: already called, cancelled or gone. */
+  "omni.activity-not-found",
 ] as const;
 
 export type OmniFailureCode = (typeof OMNI_FAILURE_CODES)[number];
@@ -2165,6 +2192,10 @@ export interface Connection<C extends Channel = Channel> {
   dial?(request: DialRequest): Promise<DialResult>;
   /** Required when the manifest declares `idleCapabilities.scheduleCall`. */
   scheduleCall?(request: ScheduleCallRequest): Promise<ScheduleCallResult>;
+  /** Required when the manifest declares `idleCapabilities.cancelScheduledCall`. */
+  cancelScheduledCall?(request: CancelScheduledCallRequest): Promise<ScheduledCallChangeResult>;
+  /** Required when the manifest declares `idleCapabilities.rescheduleCall`. */
+  rescheduleCall?(request: RescheduleCallRequest): Promise<ScheduledCallChangeResult>;
   /** Required when the manifest declares `idleCapabilities.callHistory`. */
   getCallHistory?(request: CallHistoryRequest): Promise<CallHistoryResult>;
   /** Required of every chat and email provider. */

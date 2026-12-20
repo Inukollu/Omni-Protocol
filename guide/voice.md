@@ -421,6 +421,44 @@ What the platform makes of the booking -- a reminder, a campaign record, a sched
 own, as it is for a follow-up booked from a task. The test books one call for a contact the snapshot
 publishes and holds the provider to the same bound (`test.scheduleCall.unsettled`).
 
+### Changing a scheduled call
+
+The agent cancels a call on the calendar, or moves it to another time: the customer asked for
+later, the agent will be away. A voice provider that lets them declares each, and marks every
+activity the agent may change:
+
+```ts
+idleCapabilities: { calendar: true, cancelScheduledCall: true, rescheduleCall: true }
+```
+
+Each needs `calendar` (`manifest.cancelScheduledCall.calendar`, `manifest.rescheduleCall.calendar`).
+Which calls the agent may change is the provider's to say, one activity at a time: `canCancel` and
+`canReschedule` are `true` or absent, and only under the matching declaration
+(`activity.canCancel.capability`, `activity.canReschedule.capability`). Omni offers Cancel and
+Reschedule on a marked activity and on no other.
+
+```ts
+// Present where the manifest declares each.
+declare const cancelScheduledCall: NonNullable<Connection<"voice">["cancelScheduledCall"]>;
+declare const rescheduleCall: NonNullable<Connection<"voice">["rescheduleCall"]>;
+
+const activity: ScheduledActivity = { id: "cb-1", title: "Call back", startsAt: "2026-12-22T10:00:00Z", canCancel: true, canReschedule: true };
+await rescheduleCall({ activityId: activity.id, at: "2026-12-23T10:00:00Z" })
+await cancelScheduledCall({ activityId: activity.id })
+```
+
+- `activityId` is the activity's `id` (`cancelScheduledCall.activityId`,
+  `rescheduleCall.activityId`); `at` is the new time, with an explicit timezone
+  (`rescheduleCall.at`). Nothing else travels (`cancelScheduledCall.field`, `rescheduleCall.field`).
+- `applied` says the calendar has changed, and the `calendar-updated` that shows it follows within
+  the manifest's `settleMs`: the activity under the same `id` at its new time, or gone.
+- `failed` contains a `ProtocolFailure` and confirms nothing changed: `omni.activity-not-found`
+  where the call was already placed, cancelled or is otherwise gone, and
+  `omni.capability-not-enabled` where the activity is not one the agent may change.
+
+The test moves, then cancels, the call it booked where the provider marks it, and holds each to the
+same bound (`test.rescheduleCall.unsettled`, `test.cancelScheduledCall.unsettled`).
+
 ### The agent's call history
 
 The agent's own past calls, so they can see what they missed, find a number and call it back. A

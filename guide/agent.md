@@ -1040,6 +1040,7 @@ react rather than only display the message:
 | `omni.banned` | The agent is banned on this provider: a dial, a break request, a prompt accepted, or an offer that raced the ban. Also a lead lifting a ban the platform placed, which the platform lifts. See **Bans** in `guide/breaks.md`. |
 | `omni.tools-not-ready` | The agent's tools are not ready for this provider's work: a dial, or an offer that raced it. See **Tools not ready** in `guide/breaks.md`. |
 | `omni.closing-externally` | The agent pressed Complete on a task another system is closing. See **Closed by another system**. |
+| `omni.activity-not-found` | The calendar activity named is not one the provider holds: already called, cancelled or gone. See **Changing a scheduled call** in `guide/voice.md`. |
 | `omni.prompt-gone` | The agent answered a prompt that no longer stands: answered already, withdrawn, or overtaken by a break of their own. See **A lead prompts a break** in `guide/breaks.md`. |
 
 They are published as `OMNI_FAILURE_CODES`.
