@@ -523,7 +523,10 @@ export type ConnectContext = {
   languages: readonly LanguageTag[];
   /** Where the adapter keeps this session's operational state across a reload of the host. */
   store: SessionStore;
-  /** How this session hears its calls, as in `AuthenticationContext.phone`. */
+  /**
+   * How this session hears its calls: `AuthenticationContext.phone`, or the phone the provider last
+   * moved the session to with `phone-changed`.
+   */
   phone?: Phone;
   /** The host's report of the agent's station; consult it before declaring the agent ready. */
   host: Host;
@@ -2105,6 +2108,8 @@ export type ProviderEvent<C extends Channel = Channel> =
   | { type: "demand-updated"; demand: Demand }
   /** The phone as the platform now sees it, whole. */
   | { type: "phone-updated"; phone: PhoneState }
+  /** The platform moved the session to another of the manifest's phones: this connection is finished, and the host connects again on `phone`. */
+  | { type: "phone-changed"; phone: Phone }
   /** The agent's ask for the next call; absent once met, withdrawn or outlived. */
   | { type: "next-call"; nextCall?: NextCallRequest }
   /** The agent's own queue as it now stands: the call lined up for them, or nothing. */
