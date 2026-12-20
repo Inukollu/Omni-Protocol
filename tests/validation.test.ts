@@ -4,6 +4,8 @@ import {
   assertNoViolations,
   validateScheduleCallRequest,
   validateDialRequest,
+  validateCancelScheduledCallRequest,
+  validateRescheduleCallRequest,
   ProtocolConformanceError,
   validateAuthenticationState,
   validateAuthenticationFailure,
@@ -1919,6 +1921,12 @@ describe("more rules", () => {
     expect(m({ idleCapabilities: { scheduleCall: { destinations: "contacts-only" } } })).toEqual(["manifest.scheduleCall.calendar"]);
     expect(m({ idleCapabilities: { calendar: true, scheduleCall: { destinations: "anyone" } } })).toEqual(["manifest.scheduleCall.destinations"]);
     expect(m({ idleCapabilities: { calendar: true, scheduleCall: true } })).toEqual(["manifest.scheduleCall.shape"]);
+    // The agent cancels or moves a call on the calendar, each declared by presence.
+    expect(m({ idleCapabilities: { calendar: true, cancelScheduledCall: true, rescheduleCall: true } })).toEqual([]);
+    expect(m({ idleCapabilities: { cancelScheduledCall: true } })).toEqual(["manifest.cancelScheduledCall.calendar"]);
+    expect(m({ idleCapabilities: { rescheduleCall: true } })).toEqual(["manifest.rescheduleCall.calendar"]);
+    expect(m({ idleCapabilities: { calendar: true, cancelScheduledCall: {} } })).toEqual(["manifest.cancelScheduledCall.shape"]);
+    expect(m({ idleCapabilities: { calendar: true, rescheduleCall: false } })).toEqual(["manifest.rescheduleCall.shape"]);
     // Which navigations the access applies to is required.
     expect(m({ idleCapabilities: { personalBrowser: { access: { mode: "block-all", allowList: [], blockList: [] }, accessAppliesTo: "initial-url" } } })).toEqual([]);
     expect(m({ idleCapabilities: { personalBrowser: { access: { mode: "block-all", allowList: [], blockList: [] } } } })).toEqual(["manifest.personalBrowser.accessAppliesTo"]);
@@ -2152,6 +2160,42 @@ describe("the validators accept exactly what the contract publishes", () => {
     expect(rules(validateScheduleCallRequest({ ...when, pastCallId: "call-9", contactId: "c-17" }))).toEqual(["scheduleCall.target"]);
   });
 
+  it("cancels or moves a scheduled call the provider marks, by its activity id, under a declared capability", () => {
+    const declaring = manifest({ idleCapabilities: { calendar: true, cancelScheduledCall: true, rescheduleCall: true } });
+    const calendarOnly = manifest({ idleCapabilities: { calendar: true } });
+    const activity = { id: "cb-1", title: "Call back", startsAt: "2026-12-22T10:00:00Z" };
+    // Which calls the agent may change is the provider's to mark, under what it declares.
+    const calendar = (entry: Record<string, unknown>, on = declaring) => rules(validateSnapshot(snapshot({ calendar: [entry] }), on));
+    expect(calendar({ ...activity, canCancel: true, canReschedule: true })).toEqual([]);
+    expect(calendar({ ...activity, canCancel: true }, calendarOnly)).toEqual(["activity.canCancel.capability"]);
+    expect(calendar({ ...activity, canReschedule: true }, calendarOnly)).toEqual(["activity.canReschedule.capability"]);
+    expect(calendar({ ...activity, canCancel: false })).toEqual(["activity.canCancel"]);
+    expect(calendar({ ...activity, canReschedule: "yes" })).toEqual(["activity.canReschedule"]);
+    const updated = (entry: Record<string, unknown>, on = declaring) =>
+      rules(validateEventEnvelope(envelope({ type: "calendar-updated", calendar: [entry] }), on));
+    expect(updated({ ...activity, canCancel: true })).toEqual([]);
+    expect(updated({ ...activity, canCancel: true }, calendarOnly)).toEqual(["activity.canCancel.capability"]);
+    expect(updated({ ...activity, canReschedule: true }, calendarOnly)).toEqual(["activity.canReschedule.capability"]);
+    // The requests.
+    expect(rules(validateCancelScheduledCallRequest({ activityId: "cb-1" }, declaring))).toEqual([]);
+    expect(rules(validateCancelScheduledCallRequest({ activityId: "cb-1" }, calendarOnly))).toEqual(["cancelScheduledCall.capability"]);
+    expect(rules(validateCancelScheduledCallRequest({ activityId: "" }))).toEqual(["cancelScheduledCall.activityId"]);
+    expect(rules(validateCancelScheduledCallRequest({ activityId: "cb-1", at: "2026-12-22T10:00:00Z" }))).toEqual(["cancelScheduledCall.field"]);
+    expect(rules(validateCancelScheduledCallRequest("cb-1"))).toEqual(["cancelScheduledCall.shape"]);
+    const move = { activityId: "cb-1", at: "2026-12-23T10:00:00Z" };
+    expect(rules(validateRescheduleCallRequest(move, declaring))).toEqual([]);
+    expect(rules(validateRescheduleCallRequest(move, calendarOnly))).toEqual(["rescheduleCall.capability"]);
+    expect(rules(validateRescheduleCallRequest({ ...move, at: "tomorrow" }))).toEqual(["rescheduleCall.at"]);
+    expect(rules(validateRescheduleCallRequest({ activityId: "cb-1" }))).toEqual(["rescheduleCall.at"]);
+    expect(rules(validateRescheduleCallRequest({ ...move, activityId: undefined }))).toEqual(["rescheduleCall.activityId"]);
+    expect(rules(validateRescheduleCallRequest({ ...move, note: "later" }))).toEqual(["rescheduleCall.field"]);
+    expect(rules(validateRescheduleCallRequest(null))).toEqual(["rescheduleCall.shape"]);
+    // Answered as a booking is.
+    expect(rules(validateResult({ status: "applied" }, "rescheduleCall"))).toEqual([]);
+    expect(rules(validateResult({ status: "applied" }, "cancelScheduledCall"))).toEqual([]);
+    expect(rules(validateResult({ status: "moved" }, "cancelScheduledCall"))).toEqual(["result.status"]);
+  });
+
   it("dials from the idle dialpad: a dialId and one of a number, a past call or a contact, under a declared dial", () => {
     const declaring = manifest({ idleCapabilities: { dial: { destinations: "any-number" } } });
     const dialId = "dial-7f2";
@@ -2176,12 +2220,13 @@ describe("the validators accept exactly what the contract publishes", () => {
         : name === "colleagueChat" ? {}
         : true;
       // Declaring dial on voice declares dialOutcomes too.
-      return manifest({ channel, idleCapabilities: { [name]: value, ...(name === "scheduleCall" ? { calendar: true } : {}) }, ...(name === "dial" && channel === "voice" ? { dialOutcomes: ["answered", "no-answer"] } : {}) });
+      const onCalendar = ["scheduleCall", "cancelScheduledCall", "rescheduleCall"].includes(name);
+      return manifest({ channel, idleCapabilities: { [name]: value, ...(onCalendar ? { calendar: true } : {}) }, ...(name === "dial" && channel === "voice" ? { dialOutcomes: ["answered", "no-answer"] } : {}) });
     };
     for (const name of IDLE_CAPABILITIES) {
       expect(rules(validateManifest(declaring(name, "voice")))).toEqual([]);
       const onChat = rules(validateManifest(declaring(name, "chat")));
-      if (name === "dial" || name === "scheduleCall" || name === "callHistory") expect(onChat).toContain("manifest.idleCapability.channel");
+      if (["dial", "scheduleCall", "cancelScheduledCall", "rescheduleCall", "callHistory"].includes(name)) expect(onChat).toContain("manifest.idleCapability.channel");
       else expect(onChat).toEqual([]);
     }
     expect(rules(validateManifest(manifest({ idleCapabilities: { audio: true } })))).toContain("manifest.idleCapability.channel");

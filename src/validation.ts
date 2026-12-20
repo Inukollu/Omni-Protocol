@@ -184,11 +184,13 @@ true satisfies [keyof IdleCapabilities<"voice">] extends [IdleCapability]
   ? ([IdleCapability] extends [keyof IdleCapabilities<"voice">] ? true : false)
   : false;
 
+const VOICE_ONLY_IDLE: readonly string[] = ["dial", "scheduleCall", "cancelScheduledCall", "rescheduleCall", "callHistory"];
+
 /** Idle capabilities each channel may declare. Only voice may dial. */
 const IDLE_CAPABILITIES_BY_CHANNEL: Readonly<Record<Channel, readonly string[]>> = {
   voice: IDLE_CAPABILITIES,
-  chat: IDLE_CAPABILITIES.filter(name => name !== "dial" && name !== "scheduleCall" && name !== "callHistory"),
-  email: IDLE_CAPABILITIES.filter(name => name !== "dial" && name !== "scheduleCall" && name !== "callHistory"),
+  chat: IDLE_CAPABILITIES.filter(name => !VOICE_ONLY_IDLE.includes(name)),
+  email: IDLE_CAPABILITIES.filter(name => !VOICE_ONLY_IDLE.includes(name)),
 };
 
 const isChannel = (value: string): value is Channel => (CHANNELS as readonly string[]).includes(value);
@@ -357,6 +359,24 @@ function validateScheduledActivityInto(activity: unknown, path: string, into: Co
   }
   if (activity.party !== undefined) validateContactInto(activity.party, `${path}.party`, into, levels);
   validateAttributes(activity.attributes, `${path}.attributes`, into);
+  for (const flag of ["canCancel", "canReschedule"] as const) {
+    if (activity[flag] !== undefined) {
+      into.require(activity[flag] === true, `activity.${flag}`, `${path}.${flag}`, `${flag} is declared by presence: send true or omit it`);
+    }
+  }
+}
+
+/** What an activity offers the agent, held to what the manifest declares. */
+function validateActivityChangesInto(activity: unknown, idle: Record<string, unknown>, path: string, into: Collector): void {
+  if (!isPlainObject(activity)) return;
+  if (activity.canCancel !== undefined) {
+    into.require(idle.cancelScheduledCall === true, "activity.canCancel.capability", `${path}.canCancel`,
+      "an activity the agent may cancel needs the cancelScheduledCall idle capability");
+  }
+  if (activity.canReschedule !== undefined) {
+    into.require(idle.rescheduleCall === true, "activity.canReschedule.capability", `${path}.canReschedule`,
+      "an activity the agent may move needs the rescheduleCall idle capability");
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -421,6 +441,12 @@ function validateIdleCapabilities(value: unknown, channel: string, path: string,
     }
     into.require(value.calendar === true, "manifest.scheduleCall.calendar", `${path}.scheduleCall`,
       "a booked call lands on the calendar: declare calendar with it");
+  }
+  for (const change of ["cancelScheduledCall", "rescheduleCall"] as const) {
+    if (value[change] === undefined) continue;
+    into.require(value[change] === true, `manifest.${change}.shape`, `${path}.${change}`, `${change} is declared by presence: send true or omit it`);
+    into.require(value.calendar === true, `manifest.${change}.calendar`, `${path}.${change}`,
+      "the agent changes a call on the calendar: declare calendar with it");
   }
   if (value.colleagueChat !== undefined) {
     if (!isPlainObject(value.colleagueChat)) {
@@ -2265,6 +2291,7 @@ export function validateSnapshot(snapshot: unknown, manifest: unknown, path = "s
       const seen = new Set<string>();
       snapshot.calendar.forEach((activity: unknown, index: number) => {
         validateScheduledActivityInto(activity, `${path}.calendar[${index}]`, into, levels);
+        validateActivityChangesInto(activity, idle, `${path}.calendar[${index}]`, into);
         if (isPlainObject(activity) && isFilled(activity.id)) {
           if (seen.has(activity.id as string)) {
             into.add("activity.id.unique", `${path}.calendar[${index}].id`, `duplicate activity id: ${activity.id}`);
@@ -2555,6 +2582,7 @@ export function validateEventEnvelope(envelope: unknown, manifest: unknown, path
         const ids = new Set<string>();
         event.calendar.forEach((activity: unknown, index: number) => {
           validateScheduledActivityInto(activity, `${at}.calendar[${index}]`, into, levels);
+          validateActivityChangesInto(activity, idle, `${at}.calendar[${index}]`, into);
           if (isPlainObject(activity) && isFilled(activity.id)) {
             if (ids.has(activity.id as string)) into.add("activity.id.unique", `${at}.calendar[${index}].id`, `duplicate activity id: ${activity.id}`);
             ids.add(activity.id as string);
@@ -3515,11 +3543,42 @@ export function validateDialRequest(request: unknown, manifest?: unknown, path =
   return into.violations;
 }
 
+/** A scheduled call the agent cancels: the activity's id, under a declared `cancelScheduledCall`. */
+export function validateCancelScheduledCallRequest(request: unknown, manifest?: unknown, path = "cancelScheduledCall"): ProtocolViolation[] {
+  return validateScheduledCallChange("cancelScheduledCall", ["activityId"], request, manifest, path);
+}
+
+/** A scheduled call the agent moves: the activity's id and the new time, under a declared `rescheduleCall`. */
+export function validateRescheduleCallRequest(request: unknown, manifest?: unknown, path = "rescheduleCall"): ProtocolViolation[] {
+  return validateScheduledCallChange("rescheduleCall", ["activityId", "at"], request, manifest, path);
+}
+
+function validateScheduledCallChange(method: "cancelScheduledCall" | "rescheduleCall", fields: readonly string[], request: unknown,
+  manifest: unknown, path: string): ProtocolViolation[] {
+  const into = new Collector();
+  if (!isPlainObject(request)) {
+    into.add(`${method}.shape`, path, `${method} takes { ${fields.join(", ")} }`);
+    return into.violations;
+  }
+  for (const field of Object.keys(request)) {
+    into.require(fields.includes(field), `${method}.field`, `${path}.${field}`, `${method} carries ${fields.join(" and ")}, not ${field}`);
+  }
+  into.filled(request.activityId, `${method}.activityId`, `${path}.activityId`, "name the calendar activity by its id");
+  if (fields.includes("at")) into.timestamp(request.at, `${method}.at`, `${path}.at`);
+  if (manifest !== undefined) {
+    const declared = isPlainObject(manifest) && isPlainObject(manifest.idleCapabilities) ? manifest.idleCapabilities[method] : undefined;
+    into.require(declared === true, `${method}.capability`, path, `the manifest does not declare ${method}`);
+  }
+  return into.violations;
+}
+
 /** The connection methods whose results `validateResult` knows. */
 export type ResultMethod =
   | "execute"
   | "dial"
   | "scheduleCall"
+  | "cancelScheduledCall"
+  | "rescheduleCall"
   | "setCapacity"
   | "requestBreak"
   | "commitBreak"
@@ -3539,6 +3598,8 @@ const RESULT_STATUSES: Record<ResultMethod, { success: string; failure: string |
   execute: { success: "applied", failure: "failed" },
   dial: { success: "dialling", failure: "failed" },
   scheduleCall: { success: "applied", failure: "failed" },
+  cancelScheduledCall: { success: "applied", failure: "failed" },
+  rescheduleCall: { success: "applied", failure: "failed" },
   // A statement, not a request: taken, never refused.
   setCapacity: { success: "applied", failure: undefined },
   requestBreak: { success: "requested", failure: "failed" },

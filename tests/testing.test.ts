@@ -2076,6 +2076,52 @@ describe("testAdapter requires each method the declarations call for", () => {
     expect(await rules({ manifest: declaring, connection: { scheduleCall: async () => refused } })).toEqual([]);
   });
 
+  it("cancelScheduledCall() and rescheduleCall(), when declared, and moves then cancels the call it booked where the provider lets the agent", async () => {
+    const declaring = { ...conformingManifest, idleCapabilities: { ...conformingManifest.idleCapabilities, scheduleCall: { destinations: "contacts-only" }, cancelScheduledCall: true, rescheduleCall: true } } satisfies Manifest<"voice">;
+    const books = () => {
+      const asked: unknown[] = [];
+      let booked: Record<string, unknown>[] = [];
+      return {
+        asked,
+        connection: {
+          scheduleCall: async (request: { at: string }) => {
+            booked = [{ id: "cb-2", title: "Call back", startsAt: request.at, canCancel: true, canReschedule: true }];
+            return { status: "applied" as const };
+          },
+          rescheduleCall: async (request: { activityId: string; at: string }) => {
+            asked.push(["reschedule", request]);
+            booked = booked.map(activity => (activity.id === request.activityId ? { ...activity, startsAt: request.at } : activity));
+            return { status: "applied" as const };
+          },
+          cancelScheduledCall: async (request: { activityId: string }) => {
+            asked.push(["cancel", request]);
+            booked = booked.filter(activity => activity.id !== request.activityId);
+            return { status: "applied" as const };
+          },
+          snapshot: async () => ({ ...conformingSnapshot, calendar: [...conformingSnapshot.calendar, ...booked] }),
+        },
+      };
+    };
+    const clean = books();
+    expect(await rules({ manifest: declaring, connection: clean.connection })).toEqual([]);
+    expect(clean.asked).toEqual([
+      ["reschedule", { activityId: "cb-2", at: "2026-08-22T10:00:00.000Z" }],
+      ["cancel", { activityId: "cb-2" }],
+    ]);
+    // Each method is owed where declared.
+    expect(await rules({ manifest: declaring, connection: { ...books().connection, cancelScheduledCall: undefined } })).toEqual(["connection.cancelScheduledCall.required"]);
+    expect(await rules({ manifest: declaring, connection: { ...books().connection, rescheduleCall: undefined } })).toEqual(["connection.rescheduleCall.required"]);
+    // Applied and never shown, answered wrongly, or thrown.
+    const applied = async () => ({ status: "applied" as const });
+    expect(await rules({ manifest: declaring, connection: { ...books().connection, rescheduleCall: applied } })).toEqual(["test.rescheduleCall.unsettled"]);
+    expect(await rules({ manifest: declaring, connection: { ...books().connection, cancelScheduledCall: applied } })).toEqual(["test.cancelScheduledCall.unsettled"]);
+    expect(await rules({ manifest: declaring, connection: { ...books().connection, cancelScheduledCall: async () => ({ status: "gone" }) } })).toEqual(["result.status"]);
+    expect(await rules({ manifest: declaring, connection: { ...books().connection, rescheduleCall: async () => { throw new Error("calendar down"); } } })).toEqual(["connection.rescheduleCall.rejected"]);
+    // Refused, nothing changed and nothing is owed.
+    const refused = async () => ({ status: "failed" as const, failure: { code: "omni.activity-not-found", message: "Already called", retryable: false } });
+    expect(await rules({ manifest: declaring, connection: { ...books().connection, cancelScheduledCall: refused, rescheduleCall: refused } })).toEqual([]);
+  });
+
   it("getCallHistory(), when the manifest declares callHistory, and reads it a page at a time", async () => {
     const declaring = { ...conformingManifest, idleCapabilities: { ...conformingManifest.idleCapabilities, callHistory: true } } satisfies Manifest<"voice">;
     expect(await rules({ manifest: declaring })).toEqual(["connection.getCallHistory.required"]);
