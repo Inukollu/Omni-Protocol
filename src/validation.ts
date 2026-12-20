@@ -2554,6 +2554,18 @@ export function validateEventEnvelope(envelope: unknown, manifest: unknown, path
     case "lined-up":
       if (event.linedUp !== undefined) validateLinedUpInto(event.linedUp, `${at}.linedUp`, into, levels);
       break;
+    case "phone-changed": {
+      const phones = isPlainObject(manifest) && Array.isArray(manifest.phones) ? manifest.phones : [];
+      if (!into.require(isPlainObject(manifest) && manifest.channel === "voice", "event.phoneChanged.channel", `${at}.phone`,
+        "phone-changed moves a voice session between phones: no other channel has one")) break;
+      if (into.oneOf(event.phone, PHONES, "event.phoneChanged.phone", `${at}.phone`)) {
+        into.require(phones.includes(event.phone), "event.phoneChanged.unsupported", `${at}.phone`,
+          `the session moves only to a phone the manifest lists: ${phones.length === 0 ? "none" : phones.map(describeValue).join(", ")}`);
+        into.require(event.phone !== context.phone, "event.phoneChanged.same", `${at}.phone`,
+          `the session is already on a ${describeValue(event.phone)}: a change names the other phone`);
+      }
+      break;
+    }
     case "phone-updated":
       into.require(isPlainObject(manifest) && manifest.phoneStatus === true, "event.phone.capability", `${at}.phone`,
         "phone-updated comes from a provider whose manifest declares phoneStatus");

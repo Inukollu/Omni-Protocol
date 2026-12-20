@@ -308,6 +308,25 @@ naming the other is the wrong phone (`phone.phone.mismatch`). The phone is the a
 is the agent's session with the provider, and what belongs to the session is that choice. `since` is when the status began, counted from the
 provider's clock like every running duration, and omitted rather than invented.
 
+**The platform moves the agent to the other phone.** The host chooses the phone at sign-in, and
+the platform may later move a signed-in agent to the other phone the manifest lists: a supervisor
+switches them from the browser to the desk phone, or back. The session stands, and the provider
+says so with `phone-changed`, naming the new phone:
+
+```ts
+const moved: ProviderEvent = { type: "phone-changed", phone: "hardphone" };
+```
+
+The connection that carries it is finished, since everything a phone decides is settled at
+connect: the host's audio report, its Mute, `openAudio`. The agent application disposes it and
+calls `connect()` again under the same `sessionId`, with no sign-in, passing the new phone as
+`ConnectContext.phone`, and tells the agent which phone their calls now ring on. The adapter
+publishes nothing more on the old connection, and from then on holds the session's phone to the
+new one -- a later reconnect passes it too. The provider moves the phone between calls, never with
+a task's audio started. A phone the manifest does not list is no move: the sign-in no longer
+allows the phone, and the session ends (**A sign-in the platform no
+longer allows is ended, not restored** in `guide.md`).
+
 **The channels.** The phone has one active audio channel and any number held
 (`phone.channel.active.single`), and a bridge is one channel: a call with people added is one entry, and its
 members are on the task's `onCall`, never repeated here. Each channel is `ringing`, `active` or

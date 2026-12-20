@@ -921,6 +921,21 @@ describe("validateTeamMembers", () => {
     expect(rules(validateTeamMembers({ members: [{ id: "A-2", availability: "on-task", phone: { ...idle, status: "busy" } }] }, "team", { levels: LEVELS }))).toEqual(["phone.status"]);
   });
 
+  it("moves a signed-in session to the other phone the manifest lists, and never to the one it is on", () => {
+    const both = manifest({ phones: ["softphone", "hardphone"] });
+    const moved = (phone: unknown, m: unknown = both, on?: "softphone" | "hardphone") =>
+      rules(validateEventEnvelope(envelope({ type: "phone-changed", phone }), m, "event", on === undefined ? {} : { phone: on }));
+    expect(moved("hardphone", both, "softphone")).toEqual([]);
+    expect(moved("softphone", both, "hardphone")).toEqual([]);
+    expect(moved("hardphone")).toEqual([]);
+    // Only to a phone the manifest lists, and never the one the session is on.
+    expect(moved("hardphone", manifest({ phones: ["softphone"] }), "softphone")).toEqual(["event.phoneChanged.unsupported"]);
+    expect(moved("softphone", both, "softphone")).toEqual(["event.phoneChanged.same"]);
+    expect(moved("headset", both, "softphone")).toEqual(["event.phoneChanged.phone"]);
+    // A chat or email session has no phone to move.
+    expect(moved("hardphone", manifest({ channel: "chat" }))).toEqual(["event.phoneChanged.channel"]);
+  });
+
   it("carries the customer's own words on the snapshot and on labels-updated, per language", () => {
     const singular = { en: "Support call", hi: "सहायता कॉल" };
     const plural = { en: "Support calls", hi: "सहायता कॉलें" };

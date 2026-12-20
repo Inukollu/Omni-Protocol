@@ -1173,7 +1173,7 @@ describe("testAdapter", () => {
       "event.snapshot", "event.transport-status", "event.break-state", "event.task-offered", "event.task-updated",
       "event.task-audio-started", "event.task-audio-ended", "event.task-ended", "event.dial-outcome", "event.announcement", "event.queue-summary",
       "event.diagnostic", "event.team-updated", "event.team-member-updated", "event.team-member-removed", "event.team-policies-updated",
-      "event.contacts-updated", "event.calendar-updated", "event.shift-updated", "event.skills-updated", "event.demand-updated", "event.phone-updated", "event.next-call", "event.lined-up",
+      "event.contacts-updated", "event.calendar-updated", "event.shift-updated", "event.skills-updated", "event.demand-updated", "event.phone-updated", "event.phone-changed", "event.next-call", "event.lined-up",
       "event.labels-updated", "event.task-message", "event.colleagues-updated", "event.conversation-updated", "event.conversation-removed",
     ];
     // The rich task lacks attributes, people on the call, a lead request and assistance.

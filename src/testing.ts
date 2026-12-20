@@ -113,7 +113,7 @@ const EVENT_TYPES: Record<ProviderEvent["type"], true> = {
   snapshot: true, "transport-status": true, "break-state": true, "task-offered": true, "task-updated": true,
   "task-audio-started": true, "task-audio-ended": true, "task-ended": true, "dial-outcome": true, announcement: true, "queue-summary": true, diagnostic: true,
   "team-updated": true, "team-member-updated": true, "team-member-removed": true, "team-policies-updated": true,
-  "contacts-updated": true, "calendar-updated": true, "shift-updated": true, "skills-updated": true, "demand-updated": true, "phone-updated": true, "next-call": true, "lined-up": true,
+  "contacts-updated": true, "calendar-updated": true, "shift-updated": true, "skills-updated": true, "demand-updated": true, "phone-updated": true, "phone-changed": true, "next-call": true, "lined-up": true,
    "labels-updated": true, "task-message": true, "colleagues-updated": true, "conversation-updated": true, "conversation-removed": true,
 };
 export type ContractSubject = (typeof STATE_SUBJECTS)[number] | `event.${ProviderEvent["type"]}`;

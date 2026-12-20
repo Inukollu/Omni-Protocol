@@ -1550,6 +1550,7 @@ type ProviderEvent<C extends Channel = Channel> =
   | { type: "skills-updated"; skills: Skills }
   | { type: "demand-updated"; demand: Demand }
   | { type: "phone-updated"; phone: PhoneState }
+  | { type: "phone-changed"; phone: Phone }
   | { type: "next-call"; nextCall?: NextCallRequest }
   | { type: "lined-up"; linedUp?: LinedUpCall }
   | { type: "labels-updated"; labels: Labels };
@@ -2397,7 +2398,9 @@ replaces the session" describes is a new `AuthenticationSession` under a new `se
 take away what the session was built on, such as a phone. The adapter deletes the secrets and publishes `terminated`, `by: "provider"`, with a failure
 in the agent's words: `{ code: "phone-not-allowed", message: "Your sign-in no longer allows a phone.
 Sign in again.", retryable: false }`. The agent application disposes the connection and shows that
-message on the sign-in.
+message on the sign-in. A move to the other phone the manifest lists is not this: the session
+stands, and the provider says so with `phone-changed` (**The platform moves the agent to the other
+phone** in `guide/phone.md`).
 
 ### What the user may do
 
@@ -2610,7 +2613,7 @@ Creates one live provider connection for the signed-in agent.
 | `autoAcceptTasks` | The one piece of local policy relayed to the provider, at connect, stated by the agent application on every connection and never assumed from its absence. When `true`, a pending task states its `acceptance`; when `false`, every task requires agent acceptance. Fixed for this connection, like everything else here: the provider states or omits `acceptance` by the value it was sent, and Omni validates by that same value, not by a policy that has since moved — a change reaches the provider through a fresh `connect()`. |
 | `timeZone` | The same value passed as `AuthenticationContext.timeZone`. The provider carries it on the identity and cuts every day-scoped figure this session reads by it. See **The agent's day**. |
 | `languages` | The same value passed as `AuthenticationContext.languages`. See **The agent's languages**. |
-| `phone` | The same value passed as `AuthenticationContext.phone`: how this session hears its calls. The type ties `host.mute` to it: a `softphone` session's agent application states what its Mute does, and a hardphone or conversation session's agent application cannot, and the omission is a compile error. See **The station is the agent application's** in `guide/phone.md`. |
+| `phone` | How this session hears its calls: the value passed as `AuthenticationContext.phone`, or the phone the provider last moved the session to with `phone-changed`. The type ties `host.mute` to it: a `softphone` session's agent application states what its Mute does, and a hardphone or conversation session's agent application cannot, and the omission is a compile error. See **The station is the agent application's** in `guide/phone.md`. |
 | `store` | The session's operational store, kept by the agent application for the life of the session, across a reload of the agent application, and cleared at sign-out: where an adapter that composes a record keeps what its platform cannot hold for it, such as the interaction legs an agent application reported. Three functions, by key. Never for anything sensitive, which is `AuthenticationContext.secrets`, a store an agent application may clear aggressively. **A task's keys carry its assignment id and go with the task**: a key written about a task names the assignment id in the key, and is deleted before the task's end is published, so that nothing of a closed task survives its ending. A session-scoped key carries no assignment id and outlives any task. The harness requires the store of every connection (`store.shape`, `store.get`, `.set`, `.delete`), watches the one it hands over, and names a task's key still held after `task-ended` (`test.store.retained`) or written about the task after its end (`test.store.late`). An agent application reports a leg without waiting for the answer, so an unmute can follow `complete` by a tick: the adapter answers a report about a task that has ended `failed` with `omni.assignment-not-found` and writes nothing. The agent application ends its own open legs at the task's end, reads every `recordStep` answer, and awaits the one for the leg it closes at a task's end. An adapter that names no task in its keys gets no cleanup check, but the obligation still holds: an adapter that keeps every open task in one session-scoped value removes a closed task from inside the value. Prefer one key per task, named for it. The store lists nothing, so an adapter that needs to find its tasks keeps a session-scoped index of ids beside them; at the task's end it deletes the body first and reindexes after. A reader of the index tolerates an id with no body as an ending that was underway, not as corruption. |
 | `host` | The agent application's report of the agent's station — devices, permissions, network — to consult before declaring the agent ready to the platform, and on every change. See **The agent application reports, the adapter decides** in `guide/phone.md`. |
 | `signal` | Optional cancellation signal: the agent application giving up on this sign-in. When it is aborted, stop startup promptly, begin no new work, and reject `connect()` with `signal.reason`. The harness hands `connect()` a signal already aborted and names a connection made anyway (`connect.signal.aborted`) or a failure with anything but `signal.reason` (`connect.signal.reason`). |
@@ -3339,6 +3342,17 @@ back, do-not-disturb pressed or cleared, the handset lifted with no call or repl
 phone's own mute. Emitted only by a provider whose manifest declares `phoneStatus`
 (`event.phone.capability`). The lead's member carries the same `PhoneState`, republished with the
 member. See **The phone's own view** in `guide/phone.md`.
+
+### `phone-changed`
+
+The platform moved the agent to the other phone the manifest lists -- browser to desk phone, or
+back -- and the session stands. The connection it arrives on is finished: the agent application
+disposes it and calls `connect()` again on the same session with `phone` as
+`ConnectContext.phone`, and runs the new phone's setup there. Voice only
+(`event.phoneChanged.channel`), one of the manifest's `phones` (`event.phoneChanged.phone`,
+`event.phoneChanged.unsupported`), and never the phone the session is on
+(`event.phoneChanged.same`). See **The platform moves the agent to the other phone** in
+`guide/phone.md`.
 
 ### `shift-updated`
 
